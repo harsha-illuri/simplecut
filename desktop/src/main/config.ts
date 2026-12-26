@@ -41,7 +41,7 @@ export function config(): Config {
     engineDir: env.SIMPLECUT_ENGINE_DIR ?? own.engineDir ?? (inside() || (fromMacApp('engineDir') ?? repo())),
     library: env.SIMPLECUT_LIBRARY ?? own.library ?? fromMacApp('library') ?? defaultLibrary(),
     port: Number(env.SIMPLECUT_PORT ?? own.port ?? fromMacApp('port') ?? 8765),
-    endpoint: env.SIMPLECUT_ENDPOINT ?? own.endpoint ?? fromMacApp('endpoint') ?? '',
+    endpoint: env.SIMPLECUT_ENDPOINT ?? own.endpoint ?? '',
   }
 }
 

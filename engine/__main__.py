@@ -33,6 +33,8 @@ from engine.library import Library, default_library, LibraryError
 
 def open_library(a) -> Library:
     cfg = load_config(a.config)
+    if a.cmd == "serve" and a.endpoint not in [e.name for e in cfg.endpoints]:
+        a.endpoint = None  # a machine the app remembers from an older setup must not keep SimpleCut from opening
     if a.endpoint:
         cfg.endpoint(a.endpoint)  # fails early on an unknown name
         cfg.default_endpoint = a.endpoint

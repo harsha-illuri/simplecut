@@ -270,3 +270,16 @@ def test_music_folders_are_watched_and_unwatched(lib, media, tmp_path):
     assert c.post("/music/folders/rescan", json={}).json() == {"added": 1}
     assert c.request("DELETE", "/music/folders", json={"path": str(folder.resolve())}).json() == {"removed": 2}
     assert c.get("/music/folders").json() == [] and lib.music.tracks() == []
+
+
+def test_the_app_opens_with_a_machine_that_is_gone(tmp_path):
+    from argparse import Namespace
+
+    from engine.__main__ import open_library
+    from spike.config import ConfigError
+
+    a = Namespace(config=str(tmp_path / "none.toml"), library=str(tmp_path / "library"), endpoint="gone", cmd="serve")
+    assert open_library(a).settings.machines() == []
+    a.endpoint, a.cmd = "gone", "events"  # a command that names a machine still hears that it's wrong
+    with pytest.raises(ConfigError):
+        open_library(a)
