@@ -1,0 +1,42 @@
+# Footage and anything made from it never enters git
+footage/
+runs/
+local.toml
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.insv
+*.lrf
+*.LRF
+*.wav
+*.m4a
+*.jpg
+*.JPG
+*.heic
+*.HEIC
+*.png
+!tests/fixtures/**
+.DS_Store
+.venv/
+__pycache__/
+# Generated synthetic fixtures (rebuilt by tests/fixtures/make_fixtures.py)
+tests/fixtures/media/
+.pytest_cache/
+# Your own inputs: brief, people notes, story spec, must-have list
+private/
+brief.txt
+people.txt
+story.toml
+must-haves.toml
+insta360.csv
+# Camera LUTs (vendor files, not ours to redistribute)
+luts/
+music/
+# Installable builds from `pnpm dist` in desktop/
+dist/
+desktop/release/
+
+# ffmpeg and Python, built for the installable app
+desktop/vendor/

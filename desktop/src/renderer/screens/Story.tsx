@@ -1,0 +1,123 @@
+import { useState } from 'react'
+import { Button, Checkbox, ChoiceCard, EmptyState, Icon, ListRow, MediaRow, Meter, More, OptionRows, Panel, Picture, ProgressRing, SegmentedControl } from '../components'
+import { isActive } from '../../shared/jobs'
+import type { Answer, Project, Question, Segment, Story } from '../../shared/types'
+import { act, frame, know, useData, useProjectJob } from '../app/api'
+import { useSegments, useSummaries } from '../app/library'
+import { capital, chapterTitle, dayRange, plural, timecode } from '../app/words'
+import { useMustHaves } from './Analyze'
+import { usePlan, useTimeline } from './Project'
+
+const LABELS: Record<string, string> = { balance: 'Split', chapters: 'Chapters', must_haves: 'Must-haves', shape: 'Order', tone: 'Tone', minutes: 'Length' }
+const HELP: Record<string, string> = {
+  chapters: 'Found from the days and places in your footage. Click one to leave it out.', must_haves: 'These will be in the first cut, whatever else changes.', shape: 'Clips keep their real order inside a chapter either way.',
+  tone: 'It guides which moments are picked and how fast they change.', minutes: 'The first cut lands between these two.',
+}
+const choiceOf = (s: Story, q: Question): Answer => s.answers[q.id] ?? q.default
+const minutesWords = (v: Answer) => Array.isArray(v) ? (v[0] === v[1] ? `${v[0]} min` : `${v[0]}–${v[1]} min`) : ''
+
+function inWords(q: Question, v: Answer): string {
+  if (q.kind === 'range') return minutesWords(v)
+  if (q.kind === 'one') return capital(String(v).split(',')[0] === 'upbeat' ? String(v) : String(v).split(/,| \(/)[0]!)
+  const picked = (v as number[]).flatMap((i) => q.options?.[i] ? [chapterTitle(q.options[i]!).split(' (')[0]!] : [])
+  return !picked.length ? 'None' : capital(picked.length > 3 ? `${picked.slice(0, 2).join(', ')} and ${picked.length - 2} more` : picked.join(', '))
+}
+
+/** A few questions, one at a time, then what the film will be. */
+export function StoryPage({ project: p }: { project: Project }) {
+  const story = useData<Story | null>(`projects/${p.id}/story`), job = useProjectJob(p, 'story'), busy = isActive(job)
+  if (story === undefined) return null
+  if (!story) return <main className="page scroll"><EmptyState icon="story" title={busy ? 'Reading the footage…' : 'Shape the film before cutting'}
+    action={busy ? <ProgressRing label="Reading the footage" value={30} size={28} /> : <Button variant="primary" size="lg" icon="suggest" disabled={!p.events_ready} data-testid="proposeStory" onClick={() => act('POST', `projects/${p.id}/story`)}>Propose the story</Button>}>
+    {p.events_ready ? 'SimpleCut proposes chapters, must-have moments and a balance from what it found, then asks a few short questions.' : "The story starts once this film's events are analyzed."}</EmptyState></main>
+  return <Questions project={p} story={story} />
+}
+
+function Questions({ project: p, story }: { project: Project; story: Story }) {
+  const [step, setStep] = useState(p.has_plan || story.questions.every((q) => story.answers[q.id] !== undefined) ? story.questions.length : 0)
+  const segments = useSegments(p.events), q = story.questions[step]
+  const answer = async (answers: Record<string, Answer>) => {
+    know(`projects/${p.id}/story`, { ...story, answers: { ...story.answers, ...answers } })  // shown at once; the engine's own answer follows
+    await act('PUT', `projects/${p.id}/story/answers`, { answers })
+  }
+  const n = story.questions.length, open = q && story.answers[q.id] === undefined
+  const next = () => { if (q && open) void answer({ [q.id]: choiceOf(story, q) }); setStep(step + 1) }
+  return <main className="beside film-page">
+    <Panel className="question grow">
+      <div className="question-body">{q ? <Ask key={q.id} question={q} value={choiceOf(story, q)} story={story} segments={segments} onAnswer={(v) => answer({ [q.id]: v })} /> : <Summary project={p} story={story} segments={segments} onAnswer={answer} />}</div>
+      <div className="row nowrap"><Button disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>
+        <span className="grow quiet center time">{q ? `Question ${step + 1} of ${n}` : ''}</span>
+        {q ? <>{open && <Button variant="ghost" title="Leave it to SimpleCut" onClick={() => setStep(step + 1)}>Skip</Button>}<Button variant="primary" data-testid="nextQuestion" onClick={next}>{step === n - 1 ? 'See the plan' : 'Next question'}</Button></> : <MakeCut project={p} story={story} />}</div>
+    </Panel>
+    <aside className="side"><Panel title="The film so far" className="side-scroll grow">
+      <Panel nested><p className="soft">{p.brief || p.title}</p></Panel>
+      <div role="listbox" aria-label="Your answers">{story.questions.map((x, i) => <ListRow key={x.id} selected={i === step} data-testid={`answer-${x.id}`} onClick={() => setStep(i)}><span className="answer-name quiet">{LABELS[x.id] ?? x.question}</span><span className="grow">{inWords(x, choiceOf(story, x))}</span></ListRow>)}
+        <ListRow selected={!q} data-testid="answer-plan" onClick={() => setStep(n)}><span className="answer-name quiet">The plan</span><span className="grow">{plural(story.spec.chapters.length, 'chapter')}, {plural(story.spec.must_include.length, 'must-have')}</span></ListRow></div>
+      <span className="grow" /><p className="note quiet">These become rules. If a first cut breaks one, SimpleCut fixes it before you see it.</p>
+    </Panel></aside>
+  </main>
+}
+
+/** The strongest shot of some kind, for a picture that stands for an answer. */
+const best = (segments: Segment[], fits: (s: Segment) => boolean): string | undefined => {
+  const s = segments.filter((x) => x.desc?.usable && fits(x)).sort((a, b) => b.desc!.brief_fit - a.desc!.brief_fit)[0]
+  return s && frame(s.proxy, (s.start + s.end) / 2, 900)
+}
+
+function Ask({ question: q, value, story, segments, onAnswer }: { question: Question; value: Answer; story: Story; segments: Segment[]; onAnswer: (v: Answer) => void }) {
+  const note = q.note ? `Your footage ${q.note.replace(/^the footage /, '')}.` : HELP[q.id], options = q.options ?? []
+  const body = () => {
+    if (q.id === 'balance') {
+      const people = [90, 70, 50][options.indexOf(String(value))] ?? 70
+      return <><div className="halves"><div className="pic half" style={{ flexGrow: people }}><Picture src={best(segments, (s) => s.desc!.focus !== 'place')} /><span className="scrim" /><span className="half-name type-narration">People</span></div>
+        <div className="pic half" style={{ flexGrow: 100 - people }}><Picture src={best(segments, (s) => s.desc!.focus === 'place')} /><span className="scrim" /><span className="half-name type-narration">Places</span></div></div>
+        <SegmentedControl label={q.question} value={String(value)} options={options.map((o) => ({ value: o, label: capital(o) }))} onChange={onAnswer} /></>
+    }
+    if (q.kind === 'one') return <OptionRows label={q.question} value={String(value)} options={options.map((o) => { const [, name, more] = /^([^(]+?)(?:, (day by day.*)| (\(.*))?$/.exec(o) ?? [, o]; return { value: o, label: capital(name ?? o), note: more ? capital(more) : undefined } })} onChange={onAnswer} />
+    if (q.kind === 'range') {
+      const now = (value as number[]).join(), usual = ['2,3', '4,6', '7,10']
+      const all = usual.includes(now) ? usual : [...usual, now].sort((a, b) => parseFloat(a) - parseFloat(b))
+      return <SegmentedControl label={q.question} value={now} options={all.map((v) => ({ value: v, label: minutesWords(v.split(',').map(Number)) }))} onChange={(v) => onAnswer(v.split(',').map(Number))} />
+    }
+    const picked = new Set(value as number[])
+    const image = (i: number) => {
+      if (q.id === 'chapters') { const days = story.proposal.chapters[i]?.days ?? []; return best(segments, (s) => days.some((d) => s.time?.startsWith(d))) }
+      const shots = story.proposal.must_haves[i]?.shots ?? []
+      return best(segments, (s) => shots.includes(s.id))
+    }
+    return <div className="choices">{options.map((o, i) => { const [, name, days] = /^(.+?)(?: \((.+)\))?$/.exec(chapterTitle(o)) ?? [, o]
+      return <ChoiceCard key={i} image={image(i)} name={capital(name ?? o)} note={days} selected={picked.has(i)} data-testid={`choice-${i}`} onChange={(on) => onAnswer([...picked].filter((x) => x !== i).concat(on ? i : []).sort((a, b) => a - b))} /> })}
+      {!options.length && <p className="quiet">SimpleCut found nothing to suggest here.</p>}</div>
+  }
+  return <section className="stack grow" style={{ gap: 'var(--space-7)' }} data-testid={`question-${q.id}`}><header><h1 className="type-question">{q.question}</h1>{note && <p className="quiet lead">{note}</p>}</header>{body()}</section>
+}
+
+function Summary({ project: p, story, segments, onAnswer }: { project: Project; story: Story; segments: Segment[]; onAnswer: (a: Record<string, Answer>) => void }) {
+  const plan = usePlan(p), must = useMustHaves(story, plan, segments), names = [...new Set(useSummaries(p.events).flatMap((s) => s.people ?? []))].sort()
+  const planned = new Map((plan?.chapters ?? []).map((c) => [c.name, c.slots.reduce((n, s) => n + s.out - s.in, 0)]))
+  const strong = new Map<string, number>()
+  for (const s of segments) if ((s.desc?.brief_fit ?? 0) >= 4 && s.time) strong.set(s.time.slice(0, 10), (strong.get(s.time.slice(0, 10)) ?? 0) + s.end - s.start)
+  const spec = story.spec, runtime = useTimeline(p)?.runtime_s ?? plan?.meta.runtime_s ?? 0, peak = plan && [...spec.chapters].sort((a, b) => (planned.get(b.name) ?? 0) - (planned.get(a.name) ?? 0))[0]?.name
+  return <div className="stack" style={{ gap: 'var(--space-6)' }}>
+    <header><h1 className="type-question">{plan ? 'The plan for this film' : 'Ready for a first cut'}</h1>
+      <p className="quiet lead" data-testid="storyTotals"><span className="time">{runtime ? timecode(runtime) : '—'}</span> of {minutesWords([spec.min_minutes, spec.max_minutes])} · {plan ? `${Math.round(plan.meta.places_share * 100)}% places` : 'places —'} (aim {Math.round(spec.places_share_min * 100)}–{Math.round(spec.places_share_max * 100)}%)</p></header>
+    <section><h2 className="type-panel-title" title="In trip order. Each bar shows the planned length inside the good footage available.">Chapters</h2>
+      {spec.chapters.map((c) => { const now = planned.get(c.name), have = Math.max((c.days ?? []).reduce((n, d) => n + (strong.get(d) ?? 0), 0), now ?? 0, 1), days = c.days?.length ? dayRange([c.days[0]!, c.days.at(-1)!]) : null
+        return <div key={c.name} className="chapter-line" data-testid={`chapter-${c.name}`}><div><p className="type-control-label row nowrap" style={{ gap: 6 }}>{chapterTitle(c.name)}{c.name === peak && spec.chapters.length > 1 && <span title="The film's biggest chapter"><Icon name="star-fill" size={16} label="The film's biggest chapter" /></span>}</p>
+          <p className="note quiet clip-text">{[days, c.hint].filter(Boolean).join(' · ')}</p></div>
+          <Meter label={`${chapterTitle(c.name)}: planned length of its good footage`} value={(now ?? 0) / have * 100} />
+          <div className="end"><p className="type-control-label time">{now ? timecode(now) : '—'}</p><p className="note quiet">of {Math.max(1, Math.round(have / 60))} min strong</p></div></div> })}
+    </section>
+    <div className="columns"><section className="stack grow" style={{ gap: 'var(--space-3)' }}><h2 className="type-panel-title">Must-haves</h2>{must.map((m) => <MediaRow key={m.name} image={m.image} pending={!m.image}><span>{capital(m.name)}</span></MediaRow>)}{!must.length && <p className="quiet">None chosen.</p>}</section>
+      <section className="stack grow" style={{ gap: 'var(--space-1)' }}><h2 className="type-panel-title">Featured people</h2>
+        {names.length ? names.map((n) => <Checkbox key={n} label={n} checked={spec.featured.includes(n)} data-testid={`feature-${n}`} onChange={(on) => onAnswer({ featured: names.filter((x) => x === n ? on : spec.featured.includes(x)) })} />)
+          : <p className="quiet">Name the people in this film's footage to feature them.</p>}</section></div>
+    {!!story.notes.length && <div data-testid="storyNotes"><More label={`SimpleCut adjusted ${plural(story.notes.length, 'thing')} to fit the footage`}><ul className="notes muted">{story.notes.map((t) => <li key={t}>{chapterTitle(t)}</li>)}</ul></More></div>}
+  </div>
+}
+
+function MakeCut({ project: p, story }: { project: Project; story: Story }) {
+  const busy = isActive(useProjectJob(p, 'plan'))
+  return <><span className="note quiet row nowrap">{busy ? <><ProgressRing label="Cutting" value={30} />Cutting… about a minute per chapter</> : `About ${Math.max(1, Math.floor(story.spec.chapters.length / 2) + 1)} min`}</span>
+    <Button variant="primary" size="lg" icon="suggest" disabled={busy} data-testid="makeCut" onClick={() => act('POST', `projects/${p.id}/plan`)}>{p.has_plan ? 'Cut again' : 'Make the cut'}</Button></>
+}

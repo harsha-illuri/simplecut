@@ -1,0 +1,137 @@
+import { useState } from 'react'
+import { Button, Checkbox, Composer, FilmCard, Icon, Mark, menuAt, Notice, Popover, Sheet, Status, Stepper, TextArea, TextField, type Dot } from '../components'
+import { fraction } from '../../shared/jobs'
+import type { FootageEvent, Project } from '../../shared/types'
+import { act, frame, useEvents, useJob, useJobs, useProjects, useSettings, useSummary } from '../app/api'
+import { confirm, newEvent, newProject, openProject } from '../app/state'
+import { useTimeline } from './Project'
+import { ago, capital, dayRange, list, minutes, plural, timecode, timeOfDay } from '../app/words'
+
+/** Say what the film is about and start it, or carry on with one. */
+export function Home() {
+  const projects = useProjects(), events = useEvents()
+  const newest = [...projects].sort((a, b) => b.created - a.created)
+  return <div className="page home">
+    <h1 className="type-display"><span className="ghost">Pick a folder.</span>Say what mattered.</h1>
+    <StartFilm key={events.map((e) => e.id).join()} events={events} />
+    <section className="stack" style={{ gap: 18 }}>
+      <div className="row between"><h2 className="type-panel-title">{projects.length ? 'Continue editing' : 'No films yet'}</h2>
+        <Button size="sm" variant="ghost" flush="end" icon="plus" data-testid="newProject" onClick={() => newProject.set(true)}>New film…</Button></div>
+      {!projects.length && <p className="quiet">Say what the film is about above, and SimpleCut makes a first cut once its footage is analyzed.</p>}
+      <div className="films">{newest.map((p) => <Film key={p.id} project={p} />)}</div>
+    </section>
+  </div>
+}
+
+const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', previews: 'Making previews' }
+
+function Film({ project: p }: { project: Project }) {
+  const events = useEvents(), job = useJobs().find((j) => j.target === p.id)
+  const length = useTimeline(p)?.runtime_s
+  const [words, dot]: [string, Dot] = job ? [`${KIND[job.kind] ?? capital(job.kind)} ${Math.floor(fraction(job) * 100)}%`, 'working']
+    : !p.events_ready ? ['Waiting for analysis', 'idle'] : p.has_render ? ['Exported', 'ready'] : p.has_plan ? ['Ready to review', 'attention'] : [p.has_story ? 'Story ready' : 'Ready', 'ready']
+  const names = p.events.map((id) => events.find((e) => e.id === id)?.name).filter(Boolean).join(', ')
+  const remove = async () => {
+    if (await confirm({ title: `Delete “${p.title}”?`, note: 'Its story and its cut go. Your footage and its analysis stay.', action: 'Delete film', danger: true })) await act('DELETE', `projects/${p.id}`)
+  }
+  return <FilmCard image={frame(p.poster?.proxy, p.poster?.at, 720)} name={p.title} note={<span className="film-note"><span className={`dot dot-${dot}`} />{words}</span>} time={length ? timecode(length) : undefined}
+    title={[names, ago(p.created)].filter(Boolean).join(' · ')} data-testid={`project-${p.title}`} onClick={() => openProject(p)}
+    onContextMenu={(e) => menuAt(e, p.title, [{ label: 'Open', onSelect: () => openProject(p) }, null, { label: 'Delete film…', danger: true, onSelect: remove }])} />
+}
+
+// MARK: starting one
+
+async function start(title: string, events: string[], brief: string, low: number, high: number): Promise<boolean> {
+  const made = await act<Project>('POST', 'projects', { title, events, brief, min_minutes: low, max_minutes: high })
+  if (made) openProject(made.data)
+  return !!made
+}
+
+/** The length and events a new film starts with: the first event that's ready, and what Settings › New films says. */
+function useStart(events: FootageEvent[]) {
+  const film = useSettings()?.film
+  const [picked, setPicked] = useState<string[] | null>(null)
+  const [length, setLength] = useState<[number, number] | null>(null)
+  const ready = events.find((e) => e.analysis === 'ready')
+  const chosen = (picked ?? (ready ? [ready.id] : [])).filter((id) => events.some((e) => e.id === id))
+  const [low, high] = length ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
+  const toggle = (id: string, on: boolean) => setPicked(events.map((e) => e.id).filter((x) => x === id ? on : chosen.includes(x)))
+  return { chosen, toggle, low, high, setLength, notReady: chosen.length > 0 && events.some((e) => chosen.includes(e.id) && e.analysis !== 'ready') }
+}
+
+function Length({ low, high, onChange }: { low: number; high: number; onChange: (v: [number, number]) => void }) {
+  return <>
+    <div className="row between"><span>Shortest</span><Stepper label="Shortest" value={low} min={1} max={high} format={(v) => `${v} min`} onChange={(v) => onChange([v, high])} /></div>
+    <div className="row between"><span>Longest</span><Stepper label="Longest" value={high} min={low} max={20} format={(v) => `${v} min`} onChange={(v) => onChange([low, v])} /></div>
+  </>
+}
+const lengthWords = (low: number, high: number) => low === high ? `${low} min` : `${low}–${high} min`
+
+function EventLine({ event, checked, onChange, prefix = 'pick' }: { event: FootageEvent; checked: boolean; onChange: (on: boolean) => void; prefix?: string }) {
+  const s = useSummary(event.id)
+  return <div className="event-line"><div className="grow"><Checkbox label={event.name} checked={checked} onChange={onChange} data-testid={`${prefix}-${event.name}`} />
+    <p className="note quiet">{[dayRange(s.dates), s.minutes !== undefined ? minutes(s.minutes) : null, s.files ? plural(s.files, 'clip') : null].filter(Boolean).join(' · ')}</p></div><Analysis event={event} /></div>
+}
+
+function StartFilm({ events }: { events: FootageEvent[] }) {
+  const [brief, setBrief] = useState(''), [busy, setBusy] = useState(false)
+  const { chosen, toggle, low, high, setLength, notReady } = useStart(events)
+  const named = events.filter((e) => chosen.includes(e.id))
+  const first = useSummary(named[0]?.id)
+  const words = !named.length ? 'Choose footage' : named.length > 1 ? plural(named.length, 'event') : [named[0]!.name, first.files ? plural(first.files, 'clip') : null].filter(Boolean).join(', ')
+  return <div className="stack" style={{ gap: 'var(--space-3)' }}>
+    <Composer label="What is this film about?" value={brief} onChange={setBrief} placeholder="Who was there, what happened, how long should it be?" data-testid="startBrief"
+      action={<Button variant="primary" size="lg" icon="suggest" disabled={!named.length || busy} title={named.length ? undefined : 'Choose the footage first'} data-testid="startFilm"
+        onClick={async () => { setBusy(true); if (!await start(list(named.map((e) => e.name)), chosen, brief, low, high)) setBusy(false) }}>Start the film</Button>}>
+      <Popover label="Footage" trigger={(p) => <Button {...p} variant={named.length ? 'solid' : 'neutral'} icon="folder" data-testid="startEvents">{words}</Button>}>
+        <h2 className="type-control-label">Which footage?</h2>
+        <div className="popover-list">{events.map((e) => <EventLine key={e.id} event={e} checked={chosen.includes(e.id)} onChange={(on) => toggle(e.id, on)} prefix="start" />)}</div>
+        <Button size="sm" icon="plus" onClick={() => newEvent.set({ paths: [] })}>New event…</Button>
+      </Popover>
+      <Popover label="Length" trigger={(p) => <Button {...p} icon="clock" data-testid="startLength">{lengthWords(low, high)}</Button>}>
+        <h2 className="type-control-label">How long?</h2><Length low={low} high={high} onChange={setLength} />
+      </Popover>
+    </Composer>
+    {notReady && <p className="note quiet">The film starts once its footage is analyzed.</p>}
+  </div>
+}
+
+/** The same with a title and room to choose: File › New Film. */
+export function NewProjectSheet({ onClose }: { onClose: () => void }) {
+  const events = useEvents()
+  const [title, setTitle] = useState(''), [brief, setBrief] = useState(''), [busy, setBusy] = useState(false)
+  const { chosen, toggle, low, high, setLength, notReady } = useStart(events)
+  const ok = !!title.trim() && !!chosen.length && !busy
+  const make = async () => { if (!ok) return; setBusy(true); await start(title.trim(), chosen, brief, low, high); onClose() }
+  return <Sheet open title="New film" width={680} onClose={onClose} onSubmit={make}
+    actions={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} title={!title.trim() ? 'Give the film a title first' : !chosen.length ? 'Pick at least one event' : undefined} data-testid="createProject" onClick={make}>Create film</Button></>}>
+    <TextField label="Title" value={title} onChange={setTitle} placeholder="Tahoe 2026" autoFocus data-testid="projectTitle" />
+    <div className="field"><span className="label">Events</span><div>{events.map((e) => <EventLine key={e.id} event={e} checked={chosen.includes(e.id)} onChange={(on) => toggle(e.id, on)} />)}</div></div>
+    <TextArea label="What is this film about?" value={brief} onChange={setBrief} rows={3} data-testid="projectBrief" />
+    <div className="field"><span className="label">Length</span><Length low={low} high={high} onChange={setLength} /></div>
+    {notReady && <Notice>The film starts once its events are analyzed.</Notice>}
+  </Sheet>
+}
+
+// MARK: shared by the library's pages
+
+/** How far an event's analysis is, as a dot and words. */
+export function Analysis({ event }: { event: FootageEvent }) {
+  const job = useJob(event.job)
+  const [words, dot]: [string, Dot] = {
+    ready: ['Ready', 'ready'], analysing: [`Analyzing ${Math.floor((job ? fraction(job) : 0) * 100)}%`, 'working'], scheduled: [`Tonight${job ? ` ${timeOfDay(job.not_before)}` : ''}`, 'working'], queued: ['Queued', 'working'],
+    paused: ['Paused', 'idle'], failed: ['Needs attention', 'trouble'], not_analysed: ['Not analyzed', 'idle'],
+  }[event.analysis] as [string, Dot]
+  return <Status dot={dot}>{words}</Status>
+}
+
+/** Nothing in the library yet. */
+export function FirstEvent() {
+  return <div className="first"><Mark size={72} />
+    <h1 className="type-question">Turn a folder of footage into a film</h1>
+    <p className="muted" style={{ maxWidth: 460 }}>Add the footage from one trip, party or month. SimpleCut drafts the film; you review it.</p>
+    <Button variant="primary" size="lg" data-testid="createFirstEvent" onClick={() => newEvent.set({ paths: [] })}>Create your first event</Button>
+    <p className="note quiet">or drop a folder anywhere in this window</p>
+    <p className="note quiet row"><Icon name="lock" size={16} />Footage and analysis stay on your own machines.</p>
+  </div>
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="9 9 82 82">
+<!-- "Split play" (docs/design/app-icon.svg): the amber left half of the play button -->
+<defs>
+<linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7B65E"/><stop offset="1" stop-color="#E8902A"/></linearGradient>
+<clipPath id="leftcut"><polygon points="0,0 37,0 67,100 0,100"/></clipPath>
+</defs>
+<g clip-path="url(#leftcut)"><path d="M38 30.5c0-2.3 2.5-3.7 4.5-2.5l28 16.6c1.9 1.1 1.9 3.9 0 5L42.5 72c-2 1.2-4.5-.2-4.5-2.5z" fill="url(#amber)"/></g>
+</svg>

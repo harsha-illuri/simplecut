@@ -1,0 +1,28 @@
+# `pnpm dist` (scripts/dist.mjs) packs the app with this.
+appId: dev.simplecut.app  # don't change it: macOS ties permissions to it
+productName: SimpleCut
+directories: { output: release }
+files: [out/**, package.json, "!node_modules/**"]  # everything the app needs is bundled in out/
+extraResources:
+  - { from: vendor/engine, to: engine }
+  - { from: ../LICENSE, to: licenses/LICENSE }
+  - { from: ../THIRD_PARTY.md, to: licenses/THIRD_PARTY.md }
+  - { from: src/renderer/design/OFL.txt, to: licenses/LICENSE-Onest }
+  - { from: node_modules/electron/dist/LICENSE, to: licenses/LICENSE-electron }
+  - { from: node_modules/electron/dist/LICENSES.chromium.html, to: licenses/LICENSES.chromium.html }
+  - { from: node_modules/mediabunny/LICENSE, to: licenses/LICENSE-mediabunny }
+  - { from: node_modules/react/LICENSE, to: licenses/LICENSE-react }
+  - { from: node_modules/@tanstack/react-query/LICENSE, to: licenses/LICENSE-tanstack-query }
+npmRebuild: false
+publish: null
+mac:
+  target: [{ target: dmg, arch: arm64 }]
+  identity: "-"  # signed ad hoc: no name in it, and not notarized (README says how to open it)
+  minimumSystemVersion: "15.0"
+  hardenedRuntime: false
+  icon: AppIcon.icon
+  category: public.app-category.video
+  extendInfo:
+    NSLocalNetworkUsageDescription: SimpleCut talks to the AI computers in your home that you add in Settings.
+dmg:
+  writeUpdateInfo: false

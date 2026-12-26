@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="9 9 82 82">
+<!-- "Split play" (docs/design/app-icon.svg): the white right half, cut and lifted -->
+<defs><clipPath id="rightcut"><polygon points="37,0 100,0 100,100 67,100"/></clipPath></defs>
+<g clip-path="url(#rightcut)" transform="translate(3.2 -2.2)"><path d="M38 30.5c0-2.3 2.5-3.7 4.5-2.5l28 16.6c1.9 1.1 1.9 3.9 0 5L42.5 72c-2 1.2-4.5-.2-4.5-2.5z" fill="#F3F3F5"/></g>
+</svg>

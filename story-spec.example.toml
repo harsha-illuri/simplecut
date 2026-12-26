@@ -1,0 +1,41 @@
+# Story spec: your answers to the opening questions, written by hand, for
+# running the steps yourself. Copy it to story.toml (gitignored) and set story_spec in
+# local.toml. Code checks every plan against it.
+
+min_minutes = 7
+max_minutes = 10
+
+# Share of runtime for places, scenery, wildlife, food and activities.
+# "An even mix" is the default answer.
+places_share_min = 0.33
+places_share_max = 0.6
+
+tone = "upbeat, warm"
+shape = "chronological, day by day in shooting order; the last evening as the high point"
+
+# Moments the plan must cover (checked: each needs a covering slot).
+must_include = [
+    "everyone in the waves",
+    "the sunset from the pier",
+]
+
+# People to feature, by the names used in people notes.
+featured = []
+
+# Chapters in order (keep these tables last: TOML puts any key after them inside
+# the last chapter). The hint helps the planner match shots to chapters.
+[[chapters]]
+name = "Arrival"
+hint = "airport, first drive, first look at the ocean"
+
+[[chapters]]
+name = "Beach days"
+hint = "sand, waves, pools"
+
+[[chapters]]
+name = "The last evening"
+hint = "dinner, singing, the pier; the peak of the film"
+
+[[chapters]]
+name = "Goodbye"
+hint = "last sunset, packing up"

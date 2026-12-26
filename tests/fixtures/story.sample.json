@@ -1,0 +1,157 @@
+{
+ "proposal": {
+  "title": "Trip",
+  "tone": "upbeat, warm",
+  "shape": "chronological",
+  "minutes": {
+   "min": 7,
+   "max": 10
+  },
+  "chapters": [
+   {
+    "name": "Arrival",
+    "days": [
+     "2026-03-01"
+    ],
+    "hint": "first look"
+   },
+   {
+    "name": "Beach",
+    "days": [
+     "2026-03-02"
+    ],
+    "hint": "sand"
+   },
+   {
+    "name": "March 3",
+    "days": [
+     "2026-03-03"
+    ],
+    "hint": ""
+   }
+  ],
+  "must_haves": [
+   {
+    "moment": "seeing the lighthouse",
+    "shots": [
+     "T001.01"
+    ]
+   }
+  ]
+ },
+ "questions": [
+  {
+   "id": "balance",
+   "kind": "one",
+   "question": "How should the film split between people and places?",
+   "options": [
+    "mostly people",
+    "an even mix",
+    "mostly places and sights"
+   ],
+   "default": "an even mix",
+   "note": "the footage supports up to about 30% places"
+  },
+  {
+   "id": "chapters",
+   "kind": "many",
+   "question": "Which chapters should the film have?",
+   "options": [
+    "Arrival (March 1)",
+    "Beach (March 2)",
+    "March 3"
+   ],
+   "default": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "must_haves",
+   "kind": "many",
+   "question": "Which moments must be in it?",
+   "options": [
+    "seeing the lighthouse"
+   ],
+   "default": [
+    0
+   ]
+  },
+  {
+   "id": "shape",
+   "kind": "one",
+   "question": "How should the story run?",
+   "options": [
+    "chronological, day by day in the order things happened",
+    "by theme (beaches, food, celebrations) rather than by day"
+   ],
+   "default": "chronological, day by day in the order things happened"
+  },
+  {
+   "id": "tone",
+   "kind": "one",
+   "question": "What tone?",
+   "options": [
+    "upbeat, warm",
+    "sentimental",
+    "calm"
+   ],
+   "default": "upbeat, warm"
+  },
+  {
+   "id": "minutes",
+   "kind": "range",
+   "question": "How long, in minutes?",
+   "default": [
+    7,
+    10
+   ]
+  }
+ ],
+ "answers": {
+  "tone": "calm"
+ },
+ "notes": [
+  "“Beach” now covers only days with footage that no other chapter uses.",
+  "March 3 had no chapter, so it got one of its own.",
+  "“a made-up moment” was left out of the must-haves: it isn't in the footage."
+ ],
+ "places_ceiling": 0.3,
+ "spec": {
+  "min_minutes": 7.0,
+  "max_minutes": 10.0,
+  "places_share_min": 0.3,
+  "places_share_max": 0.5,
+  "chapters": [
+   {
+    "name": "Arrival",
+    "days": [
+     "2026-03-01"
+    ],
+    "hint": "first look"
+   },
+   {
+    "name": "Beach",
+    "days": [
+     "2026-03-02"
+    ],
+    "hint": "sand"
+   },
+   {
+    "name": "March 3",
+    "days": [
+     "2026-03-03"
+    ],
+    "hint": ""
+   }
+  ],
+  "must_include": [
+   "seeing the lighthouse (shots T001.01)"
+  ],
+  "featured": [],
+  "tone": "calm",
+  "shape": "chronological, day by day in the order things happened",
+  "notes": ""
+ }
+}

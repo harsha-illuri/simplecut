@@ -1,0 +1,106 @@
+# SimpleCut
+
+**Describe the film. SimpleCut edits it.**
+
+SimpleCut is a Mac app that turns a folder of videos into a finished film with music. You say what you want in your own
+words. An AI that runs on your own computer watches every clip, picks the moments worth keeping, puts them in order and
+cuts them to a song. You don't need to know how to edit.
+
+![The introduction: a sentence about a weekend on the coast, twelve videos, and the film made from six of them](docs/images/describe.webp)
+
+- **No editing skills needed.** Write a sentence or two, answer a few questions, and watch the first cut.
+- **It does the slow part.** SimpleCut goes through hours of footage in the background, or overnight, and leaves out what's
+  shaky, too dark, or filmed in a pocket.
+- **Change anything.** Swap a clip, drag it longer, lock the ones you love, or ask in plain words.
+- **Private.** The AI runs on your Mac. There's no account and nothing to upload, and your original videos are never changed.
+- **Free and open source.** No cost per film, no watermark. Once the AI is downloaded, it works offline.
+
+![Asking for a change in plain words](docs/images/change.webp)
+
+## Install
+
+You need a Mac with Apple silicon (M1 or later) and macOS 15 or later.
+
+1. Download the `.dmg` from the [latest release](https://github.com/harsha-illuri/simplecut/releases/latest), open it, and
+   drag SimpleCut to Applications.
+2. Open SimpleCut. macOS says it can't check the app, because SimpleCut isn't signed with a paid Apple developer account.
+   Click **Done**.
+3. Open **System Settings › Privacy & Security**, scroll down to Security, and click **Open Anyway** next to SimpleCut.
+   Confirm with your password or Touch ID. The button is there for about an hour after you try to open the app.
+
+macOS asks once for each version you install.
+
+<details>
+<summary>The same from Terminal, and checking the download</summary>
+
+```sh
+shasum -a 256 ~/Downloads/SimpleCut-*.dmg    # compare with the .sha256 file in the release
+xattr -dr com.apple.quarantine /Applications/SimpleCut.app
+```
+
+The second line tells macOS you trust this copy. Only do that with a file you got from this page, or build the app
+yourself (below).
+</details>
+
+### The AI
+
+SimpleCut suggests a model that suits your Mac's memory and downloads it for you. You can pause the download and carry on.
+
+| Your Mac's memory | Model | Download |
+| --- | --- | --- |
+| 48 GB or more | Qwen3.6 35B | 24 GB |
+| 16 GB to 47 GB | Qwen3.5 9B | 7.5 GB |
+| Less than 16 GB | Connect another computer (below) | 1 GB |
+
+On a MacBook with an M5 Pro, looking at one shot takes about 4 to 5 seconds. An hour of footage is several hundred shots,
+so start it and do something else.
+
+You can also use another computer that runs an OpenAI-compatible server with a vision model (llama.cpp, Ollama, LM
+Studio): add it in **Settings › Machines**. If it's outside your home network, SimpleCut shows what would be sent there and
+asks you first.
+
+## What leaves your Mac
+
+Not your videos, unless you connect a computer or a service elsewhere yourself. SimpleCut goes online to:
+
+- download the AI, and look once a day for a newer version of the part that runs it (llama.cpp)
+- look for a newer SimpleCut when it opens and once a day; it only tells you, and never installs anything by itself
+- search [Openverse](https://openverse.org) for free music, only if you turn that on; only your search words are sent
+
+The first two have a switch in **Settings › Privacy**. There are no analytics.
+
+## Good to know
+
+This is an early version, made and tested mostly on one Mac. It reads MP4, MOV, M4V, MTS and MKV, and saves MP4 from 720p
+to 4K. The AI makes mistakes: watch the first cut and change what's wrong. Windows isn't supported yet.
+[Tell me what broke](https://github.com/harsha-illuri/simplecut/issues), but please don't attach private videos.
+
+## How it works
+
+Finding shots, sounds, faces and beats, describing each shot, planning the story and cutting are separate steps, and each
+one can stop and carry on. The AI describes and chooses. Plain code checks every choice against the footage and does the
+arithmetic. [How SimpleCut works](docs/architecture.md) explains the parts and why they're built that way.
+
+| Folder | What's in it |
+| --- | --- |
+| `desktop/` | The app: Electron, React, TypeScript, and its own player |
+| `engine/` | The local service behind it: library, jobs, music, faces, exports (Python, FastAPI, SQLite) |
+| `spike/` | The steps from footage to film (Python, ffmpeg, PyTorch) |
+| `tests/` | Tests, on made-up footage |
+
+## Build it yourself
+
+You need [uv](https://docs.astral.sh/uv/), Node 24 or later, [pnpm](https://pnpm.io), ffmpeg, and Xcode 26 or later.
+
+```sh
+uv sync --extra ml --extra audio
+cd desktop && pnpm install
+pnpm dev      # run it
+pnpm dist     # build the .dmg, with Python and ffmpeg inside
+```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the rules.
+
+## License
+
+Copyright © 2026 Harsha Illuri, under [GPL-3.0](LICENSE). [THIRD_PARTY.md](THIRD_PARTY.md) lists the software, models and pictures by others, with their licenses.

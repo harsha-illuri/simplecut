@@ -1,0 +1,35 @@
+# Copy to local.toml (gitignored) and edit. Never commit local.toml.
+
+# For running the steps by hand (python -m spike.<step>). The app doesn't need this file.
+
+# The folder of videos.
+footage_dir = "footage"
+# Where runs write proxies, catalog.jsonl, plan.json and renders (gitignored).
+runs_dir = "runs"
+run_name = "trip"
+
+proxy_encoder = "libx264"   # h264_videotoolbox on the Mac, h264_nvenc with an NVIDIA card
+proxy_height = 720
+shot_detector = "transnetv2" # "ffmpeg" is a fast fallback without the ml extra
+beat_tracker = "beat_this"   # "onset" is a simple fallback without the ml extra
+default_endpoint = "desktop"
+
+# llama.cpp servers (llama-server), or any OpenAI-compatible server. An address
+# outside the home network (a friend's machine, an API provider) also needs
+# remote = true: frames and descriptions of your footage are sent there.
+[endpoints.desktop]
+url = "http://192.168.1.20:8080/v1"
+model = "qwen3.6-35b"
+extra = { chat_template_kwargs = { enable_thinking = false } }
+# If the server wants a key, put it in an environment variable, never in this file.
+# api_key_env = "MY_SERVER_KEY"
+
+[endpoints.mac]
+url = "http://127.0.0.1:8080"
+model = "qwen3.6-35b"
+
+# Optional per-camera settings, keyed by the camera name ingest reports.
+# clock_offset_s fixes cameras whose clock was off or set to another zone.
+# [cameras."DJI Osmo Pocket 3"]
+# lut = "luts/dlog-to-rec709.cube"
+# clock_offset_s = 0

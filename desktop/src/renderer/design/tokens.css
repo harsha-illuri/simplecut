@@ -1,0 +1,74 @@
+/* Written by scripts/design.mjs from docs/design/tokens.json. Don't edit. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f0f0f0, #0e0e0e);
+  --well: light-dark(#ffffff, #141414);
+  --surface: light-dark(#ffffff, #181818);
+  --surface-raised: light-dark(#f2f2f2, #232323);
+  --control: light-dark(#dedede, #2e2e2e);
+  --control-strong: light-dark(#cbcbcb, #434343);
+  --track: light-dark(#b8b8b8, #4a4a4a);
+  --solid: light-dark(#141414, #f5f5f5);
+  --on-solid: light-dark(#f5f5f5, #141414);
+  --text: light-dark(#141414, #f5f5f5);
+  --text-soft: light-dark(#303030, #dadada);
+  --text-muted: light-dark(#454545, #c4c4c4);
+  --text-quiet: light-dark(#5c5c5c, #a8a8a8);
+  --text-ghost: light-dark(#6a6a6a, #8e8e8e);
+  --accent: #ffd43b;
+  --on-accent: #1c1600;
+  --accent-edge: light-dark(#1c1600, #ffd43b);
+  --accent-text: light-dark(#6b5300, #ffd43b);
+  --accent-wash: light-dark(#fff0b0, #38310f);
+  --danger: light-dark(#961a12, #ff9c8f);
+  --ready: light-dark(#1f7a3d, #6fd08c);
+  --family: #ff9a76;
+  --on-family: #3a1206;
+  --places: #2f8fa6;
+  --lane-title: #a9d3f2;
+  --on-lane-title: #0f2a3e;
+  --lane-music: #245c3d;
+  --lane-music-wave: #8fe0b0;
+  --lane-music-label: #143a26;
+  --on-lane-music: #d3f5e0;
+  --float: #0e0e0e;
+  --on-picture: #f5f5f5;
+  --on-picture-soft: #dadada;
+  --scrim: rgba(10,10,10,0.88);
+  --shade: rgba(14,14,14,0.74);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 40px;
+  --space-9: 56px;
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-xl: 36px;
+  --radius-pill: 999px;
+  --font-ui: Onest, system-ui, sans-serif;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --text-ghost: light-dark(#5c5c5c, #a8a8a8);
+    --text-quiet: light-dark(#454545, #c4c4c4);
+    --text-muted: light-dark(#303030, #dadada);
+    --text-soft: light-dark(#141414, #f5f5f5);
+    --track: light-dark(#5c5c5c, #a8a8a8);
+    --on-picture-soft: #f5f5f5;
+  }
+}
+.type-display { font-size: 72px; line-height: 1.04; font-weight: 400; letter-spacing: -0.04em; }
+.type-question { font-size: 44px; line-height: 1.1; font-weight: 400; letter-spacing: -0.035em; }
+.type-narration { font-size: 30px; line-height: 1.22; font-weight: 400; letter-spacing: -0.02em; }
+.type-stat { font-size: 64px; line-height: 1; font-weight: 300; letter-spacing: -0.04em; }
+.type-screen-title { font-size: 24px; line-height: 1.2; font-weight: 500; letter-spacing: -0.02em; }
+.type-panel-title { font-size: 20px; line-height: 1.25; font-weight: 500; letter-spacing: 0; }
+.type-card-title { font-size: 18px; line-height: 1.4; font-weight: 500; letter-spacing: 0; }
+.type-control-label { font-size: 16px; line-height: 1.4; font-weight: 500; letter-spacing: 0; }
+.type-body { font-size: 15px; line-height: 1.4; font-weight: 400; letter-spacing: 0; }
+.type-note { font-size: 14px; line-height: 1.4; font-weight: 400; letter-spacing: 0; }

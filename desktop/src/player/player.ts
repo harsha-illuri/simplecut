@@ -1,0 +1,382 @@
+import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, UrlSource } from 'mediabunny'
+import { clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, type PlacedClip, type Stretch } from './film'
+import duckWorklet from './duck.worklet.js?url'
+
+/**
+ * Plays a plan as a film, straight from the recordings' proxies: nothing is rendered first, so an edit is heard and
+ * seen at once. Mediabunny reads and decodes the files; this decides what plays when. The audio clock leads and the
+ * picture follows it, so the two can't drift apart.
+ */
+
+const WIDTH = 1280
+const HEIGHT = 720
+/** Frames decoded ahead of the picture, and seconds of sound ahead of the ear. */
+const FRAMES_AHEAD = 12
+const SOUND_AHEAD = 1.5
+/** The next clip's decoder opens this long before its cut. */
+const CLIP_AHEAD = 2.5
+
+interface Frame { at: number; canvas: CanvasImageSource; clip: PlacedClip }
+interface Source { input: Input; video: Promise<CanvasSink | null>; still: Promise<CanvasSink | null>; sound: Promise<AudioBufferSink | null> }
+type Frames = AsyncGenerator<{ canvas: CanvasImageSource; timestamp: number }, void, unknown>
+
+export interface PlayerStats { shown: number; skipped: number; lateSound: number; seekMs: number[]; startMs: number[] }
+
+export class FilmPlayer {
+  readonly context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  readonly stats: PlayerStats = { shown: 0, skipped: 0, lateSound: 0, seekMs: [], startMs: [] }
+  /** Everything the film sounds like, before the speakers. */
+  readonly output = this.context.createGain()
+  onframe: (t: number) => void = () => {}
+  onend: () => void = () => {}
+
+  playing = false
+  clips: PlacedClip[] = []
+  duration = 0
+
+  private readonly draw: CanvasRenderingContext2D
+  private readonly natural = this.context.createGain()
+  private readonly music = this.context.createGain()
+  private readonly naturalLevel = this.context.createGain()
+  private duck: AudioWorkletNode | null = null
+  private ready: Promise<void>
+  private film: Film | null = null
+  private songs: Stretch[] = []
+  private readonly sources = new Map<string, Source>()
+  /** Bumped by every play, pause and seek: older async work sees it changed and stops. */
+  private run = 0
+  private position = 0
+  private startedAt = 0
+  private queue: Frame[] = []
+  private readonly nodes = new Set<AudioBufferSourceNode>()
+  private wanted: number | null = null
+  private seeking = false
+  private ticking = 0
+  private skimming: object | null = null
+  private peeked: { url: string; t: number } | null = null
+  private peeking = false
+  /** 1 while playing with sound, more while running ahead without it. */
+  rate = 1
+
+  constructor(canvas: HTMLCanvasElement) {
+    canvas.width = WIDTH
+    canvas.height = HEIGHT
+    this.draw = canvas.getContext('2d', { alpha: false, desynchronized: false })!
+    this.natural.connect(this.naturalLevel).connect(this.output)
+    this.output.connect(this.context.destination)
+    this.ready = this.context.audioWorklet.addModule(duckWorklet)
+    const tick = () => { this.tick(); this.ticking = requestAnimationFrame(tick) }
+    this.ticking = requestAnimationFrame(tick)
+  }
+
+  /** Show another film, or the same one after an edit; keeps the place. */
+  async load(film: Film): Promise<void> {
+    await this.ready
+    const again = this.playing
+    this.pause()
+    this.film = film
+    this.clips = place(film.clips)
+    this.duration = this.clips.at(-1)?.end ?? 0
+    this.songs = musicStretches(film.music, this.duration)
+    this.naturalLevel.gain.value = film.naturalLevel
+    this.music.disconnect()
+    this.duck?.disconnect()
+    if (this.duck) this.natural.disconnect(this.duck)
+    this.duck = null
+    if (film.duck) {
+      this.duck = new AudioWorkletNode(this.context, 'duck', { numberOfInputs: 2, outputChannelCount: [2], processorOptions: { ratio: film.duck } })
+      this.music.connect(this.duck, 0, 0)
+      this.natural.connect(this.duck, 0, 1)
+      this.duck.connect(this.output)
+    } else {
+      this.music.connect(this.output)
+    }
+    const used = new Set([...this.clips, ...this.songs].map((c) => c.url))
+    for (const [url, s] of this.sources) if (!used.has(url)) { s.input.dispose(); this.sources.delete(url) }
+    this.position = Math.min(this.position, this.duration)
+    await this.seek(this.position)
+    if (again) await this.play()
+  }
+
+  /** Where the film is now, as heard. */
+  get time(): number {
+    if (!this.playing) return this.position
+    return Math.min(this.duration, Math.max(this.position, this.context.currentTime - this.context.outputLatency - this.startedAt))
+  }
+
+  async play(): Promise<void> {
+    this.skimming = null
+    if (this.playing || !this.clips.length) return
+    const asked = performance.now()
+    const run = ++this.run
+    if (this.position >= this.duration - 1 / FPS) this.position = 0
+    await this.context.resume()
+    const from = this.position
+    // One pump for the picture, one for the clips' sound, one per song (they overlap while crossfading).
+    const natural = this.clips.map((c) => ({ url: c.url, at: c.start, from: c.takeIn, length: c.end - c.start }))
+    const pumps = [this.pumpFrames(from, run), this.pumpSound(natural, from, run),
+      ...this.film!.music.map((_, i) => this.pumpSound(this.songs.filter((s) => s.piece === i), from, run))]
+    await Promise.all(pumps.map((p) => p.next()))  // the first picture and sounds are ready before the clock starts
+    if (run !== this.run) { for (const p of pumps) void p.return(undefined); return }
+    this.startedAt = this.context.currentTime + 0.05 - from
+    this.playing = true
+    this.rate = 1
+    this.stats.startMs.push(performance.now() - asked)
+    for (const p of pumps) void this.drain(p)
+  }
+
+  pause(): void {
+    this.skimming = null
+    this.position = this.time
+    this.stop()
+  }
+
+  /** Playing, or running ahead. */
+  get moving(): boolean { return this.playing || this.skimming !== null }
+
+  /** Run ahead without sound, `rate` times as fast, showing the frames there's time to decode. */
+  skim(rate: number): void {
+    this.pause()
+    this.rate = rate
+    const mine = this.skimming = {}, from = this.position, began = performance.now()
+    const go = () => {
+      if (this.skimming !== mine) return
+      const t = from + (performance.now() - began) / 1000 * rate
+      void this.look(t)
+      if (t < this.duration) requestAnimationFrame(go)
+      else { this.skimming = null; this.onend() }
+    }
+    go()
+  }
+
+  /** Show one frame of a recording without moving in the film, while a clip's edge is dragged. Null shows the film again. */
+  async peek(url: string | null, t = 0): Promise<void> {
+    if (url === null) { this.peeked = null; await this.look(this.position); return }
+    if (this.moving) this.pause()
+    this.peeked = { url, t }
+    if (this.peeking) return
+    this.peeking = true
+    try {
+      while (this.peeked) {
+        const now: { url: string; t: number } = this.peeked
+        const got = await (await this.source(now.url).still)?.getCanvas(now.t)
+        if (got && this.peeked) this.draw.drawImage(got.canvas, 0, 0)
+        if (this.peeked === now) break
+      }
+    } finally {
+      this.peeking = false
+    }
+  }
+
+  /** Go to a film time and show its frame. While dragging, only the latest place asked for is decoded. */
+  async seek(t: number): Promise<void> {
+    this.skimming = null
+    await this.look(t)
+  }
+
+  private async look(t: number): Promise<void> {
+    const again = this.playing
+    this.stop()
+    this.position = Math.max(0, Math.min(t, this.duration))
+    this.wanted = this.position
+    if (this.seeking) return
+    this.seeking = true
+    try {
+      while (this.wanted !== null) {
+        const at = this.wanted
+        this.wanted = null
+        const asked = performance.now()
+        const frame = await this.frame(at)
+        if (frame && !this.playing) this.show(frame)
+        this.stats.seekMs.push(performance.now() - asked)
+      }
+    } finally {
+      this.seeking = false
+    }
+    if (again) await this.play()
+  }
+
+  async destroy(): Promise<void> {
+    cancelAnimationFrame(this.ticking)
+    this.skimming = null
+    this.stop()
+    for (const s of this.sources.values()) s.input.dispose()
+    this.sources.clear()
+    await this.context.close()
+  }
+
+  // MARK: picture
+
+  private tick(): void {
+    if (!this.playing) return
+    const t = this.time
+    let next: Frame | undefined
+    let passed = 0
+    while (this.queue[0] && this.queue[0].at <= t + 1e-4) { next = this.queue.shift(); passed++ }
+    if (next) {
+      this.stats.skipped += passed - 1
+      this.show(next)
+    }
+    if (t >= this.duration) {
+      this.position = this.duration
+      this.stop()
+      this.onend()
+    }
+  }
+
+  private show(f: Frame): void {
+    this.draw.drawImage(f.canvas, 0, 0)
+    this.stats.shown++
+    this.onframe(f.at)
+  }
+
+  private async frame(t: number): Promise<Frame | null> {
+    const clip = clipAt(this.clips, t)
+    if (!clip) return null
+    const sink = await this.source(clip.url).still
+    const k = Math.min(clip.frames - 1, Math.floor((t - clip.start) * FPS + 1e-4))
+    const got = await sink?.getCanvas((clip.firstFrame + k + 0.5) / FPS)
+    return got ? { at: clip.start + k / FPS, canvas: got.canvas, clip } : null
+  }
+
+  private async drain(pump: AsyncGenerator<void>): Promise<void> {
+    for await (const _ of pump);
+  }
+
+  /** Decodes into the queue, one clip after another, opening each clip's decoder before the cut needs it. */
+  private async *pumpFrames(from: number, run: number): AsyncGenerator<void> {
+    const start = clipAt(this.clips, from)!
+    let next: Promise<Opened> | null = null
+    try {
+      for (let i = start.index; i < this.clips.length; i++) {
+        const clip = this.clips[i]!
+        const skip = i === start.index ? Math.floor((from - clip.start) * FPS + 1e-4) : 0
+        const { frames, first } = await (next ?? this.open(clip, skip))
+        next = null
+        for (let f = first; !f.done; f = await frames.next()) {
+          const at = clip.start + Math.round(f.value.timestamp * FPS - clip.firstFrame) / FPS
+          if (at >= clip.end - 1e-6) break
+          this.queue.push({ at, canvas: f.value.canvas, clip })
+          yield
+          while (this.queue.length >= FRAMES_AHEAD && run === this.run) await sleep(8)
+          if (run !== this.run) { await frames.return(); return }
+          const after = this.clips[i + 1]
+          if (after && !next && clip.end - this.time < CLIP_AHEAD) next = this.open(after, 0)
+        }
+        await frames.return()
+      }
+    } finally {
+      void next?.then((o) => o.frames.return())
+    }
+  }
+
+  private async open(clip: PlacedClip, skip: number): Promise<Opened> {
+    const sink = await this.source(clip.url).video
+    const frames: Frames = sink
+      ? sink.canvases((clip.firstFrame + skip + 0.5) / FPS, (clip.firstFrame + clip.frames) / FPS)
+      : (async function* () {})()
+    return { frames, first: await frames.next() }
+  }
+
+  // MARK: sound
+
+  /**
+   * Schedules stretches of files against the audio clock, a little ahead, cut to the sample at both ends. Yields once,
+   * when its first sound is decoded (or none is due yet), and schedules nothing until asked to go on.
+   */
+  private async *pumpSound(stretches: Stretch[], from: number, run: number): AsyncGenerator<void> {
+    let primed = false
+    const clock = () => primed ? this.context.currentTime - this.startedAt : from
+    for (const s of stretches) {
+      const end = s.at + s.length
+      if (end <= from) continue
+      if (s.at - clock() > CLIP_AHEAD) {
+        if (!primed) { yield; primed = true }
+        while (s.at - clock() > CLIP_AHEAD) { await sleep(50); if (run !== this.run) return }
+      }
+      const sink = await this.source(s.url).sound
+      if (run !== this.run) return
+      if (!sink) continue
+      const begin = s.from + Math.max(0, from - s.at)
+      for await (const { buffer, timestamp } of sink.buffers(begin, s.from + s.length)) {
+        if (!primed) { yield; primed = true }
+        if (run !== this.run) return
+        const into = s.piece === undefined ? this.natural : this.pieceBus(s.piece, Math.max(from, s.at))
+        const head = Math.max(0, begin - timestamp)
+        const tail = Math.min(buffer.duration, s.from + s.length - timestamp)
+        if (tail > head) this.schedule(buffer, s.at + timestamp + head - s.from, head, tail - head, into)
+        while (s.at + timestamp - s.from - clock() > SOUND_AHEAD) { await sleep(50); if (run !== this.run) return }
+      }
+    }
+  }
+
+  private schedule(buffer: AudioBuffer, at: number, offset: number, length: number, into: AudioNode): void {
+    const rate = this.context.sampleRate
+    let when = Math.round((this.startedAt + at) * rate) / rate
+    const late = this.context.currentTime - when
+    if (late > 0) {  // the machine fell behind: keep in step, lose the part that's gone
+      this.stats.lateSound++
+      when += late; offset += late; length -= late
+      if (length <= 0) return
+    }
+    const node = this.context.createBufferSource()
+    node.buffer = buffer
+    node.connect(into)
+    node.start(when, offset, length)
+    this.nodes.add(node)
+    node.onended = () => { this.nodes.delete(node); node.disconnect() }
+  }
+
+  private buses = new Map<number, GainNode>()
+
+  /** One gain per song, following its crossfades from wherever playing starts. */
+  private pieceBus(piece: number, from: number): GainNode {
+    const have = this.buses.get(piece)
+    if (have) return have
+    const film = this.film!
+    const p = film.music[piece]!
+    const g = this.context.createGain()
+    const level = (t: number) => film.musicLevel * pieceFade(film.music, piece, t)
+    const on = (t: number) => Math.max(this.context.currentTime, this.startedAt + t)
+    g.gain.setValueAtTime(level(from), on(from))
+    for (const t of [p.at, p.at + CROSSFADE, p.at + p.length, p.at + p.length + CROSSFADE].filter((t) => t > from).sort((a, b) => a - b)) {
+      g.gain.linearRampToValueAtTime(level(t), on(t))
+    }
+    g.connect(this.music)
+    this.buses.set(piece, g)
+    return g
+  }
+
+  // MARK: shared
+
+  private stop(): void {
+    this.run++
+    this.playing = false
+    this.queue = []
+    for (const n of this.nodes) { n.onended = null; n.stop(); n.disconnect() }
+    this.nodes.clear()
+    for (const g of this.buses.values()) g.disconnect()
+    this.buses.clear()
+  }
+
+  private source(url: string): Source {
+    const have = this.sources.get(url)
+    if (have) return have
+    const input = new Input({ source: new UrlSource(url, { maxCacheSize: 16 << 20 }), formats: ALL_FORMATS })
+    const video = input.getPrimaryVideoTrack()
+    const sink = (poolSize: number) => video.then(async (t) => t && await t.canDecode()
+      ? new CanvasSink(t, { width: WIDTH, height: HEIGHT, fit: 'contain', poolSize }) : null)
+    const s: Source = {
+      input,
+      video: sink(FRAMES_AHEAD + 4),
+      still: sink(2),
+      sound: input.getPrimaryAudioTrack().then(async (t) => t && await t.canDecode() ? new AudioBufferSink(t) : null),
+    }
+    this.sources.set(url, s)
+    return s
+  }
+}
+
+interface Opened { frames: Frames; first: IteratorResult<{ canvas: CanvasImageSource; timestamp: number }, void> }
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))

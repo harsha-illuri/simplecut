@@ -1,0 +1,50 @@
+# How SimpleCut works
+
+```mermaid
+flowchart LR
+  V[Your videos] --> I[Previews] --> S[Shots] --> A[Sounds, speech, faces] --> D[Descriptions]
+  D --> C[(Catalog)]
+  B[What you asked for] --> P
+  C --> P[Story, then plan] --> K{Checks}
+  K -- breaks a rule --> P
+  K -- fine --> T[Cut on the beat] --> F[Your film]
+```
+
+## Three programs
+
+- **The app** (`desktop/`) is Electron with React. It has no access to files beyond the library and what you chose.
+- **The engine** (`engine/`) is a Python service the app starts and stops. It listens on 127.0.0.1 only and wants a secret
+  token with every request, so a web page can't talk to it. SQLite holds the library and the queue of jobs.
+- **The AI** is llama.cpp's server, started when there's work and stopped five minutes after. It also listens on 127.0.0.1
+  with its own key, and runs with `--offline`. Any OpenAI-compatible server can take its place.
+
+## From footage to film
+
+1. **Previews** (`spike/ingest.py`). Every video gets a 720p copy with a steady frame rate. Recordings that a camera split
+   are joined again. Cameras disagree about rotation, color and frame rates, and this is where that ends.
+2. **Shots** (`spike/shots.py`). TransNetV2 finds the cuts, and long takes become pieces of 5 to 10 seconds. Black, blurred
+   and repeated pieces are set aside before the AI spends time on them.
+3. **Sounds, speech, faces** (`spike/audio.py`, `spike/faces.py`). Laughter and speech are reasons to keep a moment. Faces
+   are grouped, and you name a group once.
+4. **Descriptions** (`spike/describe.py`). A vision model sees a few frames of each shot and fills in a fixed form: what
+   happens, who and where, how it feels, the best part, and whether it's usable.
+5. **Story and plan** (`spike/story.py`, `spike/plan.py`). The model reads the descriptions and what you asked for,
+   suggests chapters, and picks shots for them. It never sees the videos here, only words.
+6. **Cut and export** (`engine/timeline.py`, `spike/render.py`). Cuts move to the nearest beat (Beat This), the music dips
+   under speech, and ffmpeg cuts the film from your original files.
+
+## Why it's built this way
+
+- **The model chooses, code decides.** The plan may only use shots that exist and times inside them. Lengths, must-have
+  moments and the split between people and places are counted by code. When a plan breaks a rule, the model gets the exact
+  problem back and fixes it.
+- **Understanding first, signals second.** Motion, loudness and faces can't tell why a moment matters. They throw out bad
+  shots. Words from the vision model decide the rest.
+- **Everything can stop.** Analysis takes hours on a laptop. Each step saves as it goes, so a closed lid or a lost
+  connection costs seconds. Downloads continue where they stopped and are checked against a known SHA-256.
+- **What you see is what's exported.** The player reads the same timeline as the export, follows the sound's clock, and
+  dips the music with the same formula as ffmpeg's filter. Tests compare the two.
+- **Private by construction.** An address outside the home network is refused until you confirm it, in the settings and
+  again before each run. Tests check it.
+- **The AI updates on its own.** llama.cpp is not inside the app. A newer version has to pass a small test with two pictures
+  before it's used, and the old one stays until then.

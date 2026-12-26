@@ -1,0 +1,5 @@
+/* The one place styles are loaded from, so their order is the same while developing and in the built app. Files
+   imported from components loaded in another order under `pnpm dev`, and panels lost their own layouts. */
+@import './design/base.css';
+@import './components/components.css';
+@import './app/app.css';

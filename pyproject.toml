@@ -1,0 +1,46 @@
+[project]
+name = "simplecut-engine"
+version = "0.1.0"
+description = "SimpleCut's engine: from a folder of videos and a few words to a finished film, on your own computer"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.28",
+    "jsonschema>=4.23",
+    "numpy>=2.1",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+]
+
+[project.optional-dependencies]
+# Heavy models. Install on the machine that runs real jobs: `uv sync --extra ml`.
+ml = [
+    "transnetv2-pytorch>=1.0.5",
+    "beat-this>=1.1.0",
+    "opencv-python-headless>=4.10",
+]
+audio = [
+    "faster-whisper>=1.1",
+    "transformers>=4.46",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["spike", "engine"]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: generates media with ffmpeg (deselect with -m 'not slow')",
+    "ml: needs the optional ml extra (TransNetV2, Beat This)",
+]

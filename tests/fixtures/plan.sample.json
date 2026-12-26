@@ -1,0 +1,71 @@
+{
+ "title": "Fixture film",
+ "chapters": [
+  {
+   "name": "Arrival",
+   "slots": [
+    {
+     "role": "moment",
+     "shot": "T001.01",
+     "in": 1.0,
+     "out": 5.5,
+     "reason": "a fixture reason",
+     "take": "T001",
+     "take_in": 1.0,
+     "take_out": 5.5,
+     "source": "cam/x.mp4",
+     "source_in": 1.0,
+     "source_out": 5.5,
+     "focus": "people",
+     "alternates": [
+      {
+       "shot": "T001.02",
+       "in": 0,
+       "out": 3,
+       "take": "T001",
+       "take_in": 0,
+       "take_out": 3,
+       "source": "cam/x.mp4",
+       "source_in": 0,
+       "source_out": 3,
+       "focus": "people"
+      }
+     ]
+    },
+    {
+     "role": "moment",
+     "shot": "T002.01",
+     "in": 0.0,
+     "out": 6.0,
+     "reason": "a fixture reason",
+     "take": "T002",
+     "take_in": 0.0,
+     "take_out": 6.0,
+     "source": "cam/x.mp4",
+     "source_in": 0.0,
+     "source_out": 6.0,
+     "focus": "people",
+     "alternates": []
+    }
+   ]
+  }
+ ],
+ "must_include_coverage": [
+  {
+   "item": "x",
+   "shot": "T001.01"
+  }
+ ],
+ "meta": {
+  "model": "fake",
+  "rounds": 2,
+  "seconds": 1.0,
+  "brief": "abc",
+  "catalog_shots": 4,
+  "runtime_s": 10.5,
+  "places_share": 0.0,
+  "people_share": 1.0,
+  "problems": [],
+  "problem_kinds": {}
+ }
+}

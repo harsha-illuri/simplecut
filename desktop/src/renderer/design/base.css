@@ -1,0 +1,40 @@
+@import './tokens.css';
+
+@font-face { font-family: Onest; src: url('./Onest-Variable.ttf') format('truetype'); font-weight: 100 900; font-display: block; }
+
+*, ::before, ::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 15px; line-height: 1.4;
+  user-select: none; cursor: default; -webkit-font-smoothing: antialiased;
+
+  /* What a field or a raised row is filled with here. A panel changes both: the grey that stands out inside one
+     disappears on the page. */
+  --field: var(--surface);
+  --raised: var(--surface);
+  --h-md: 48px; --h-sm: 44px; --pad-md: var(--space-6); --pad-sm: 18px; --font-control: 15px;
+}
+h1, h2, h3, p { margin: 0; }
+button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
+/* Slim and without a groove, for people whose Mac or PC always shows them. */
+* { scrollbar-width: thin; scrollbar-color: var(--track) transparent; }
+::selection { background: var(--accent); color: var(--on-accent); }
+input, textarea { caret-color: var(--accent-edge); }
+:focus-visible { outline: 2px solid var(--accent-edge); outline-offset: 3px; }
+
+/* Settings, list rows and the recordings window only. */
+.dense { --h-md: 32px; --h-sm: 32px; --pad-md: 14px; --pad-sm: 14px; --font-control: 14px; }
+
+.grow { flex: 1 1 auto; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.note { font-size: 14px; }
+.quiet { color: var(--text-quiet); }
+.muted { color: var(--text-muted); }
+.accent-text { color: var(--accent-text); }
+/* Digits that change in place, or line up down a list. Elsewhere plain digits: these leave a gap around a 1. */
+.time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }

@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "strict": true,
+    "lib": ["ES2023", "ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"], "types": ["node", "vite/client"],
+    "jsx": "react-jsx", "skipLibCheck": true, "noUncheckedIndexedAccess": true, "verbatimModuleSyntax": true
+  },
+  "include": ["src", "tests", "*.config.ts"]
+}

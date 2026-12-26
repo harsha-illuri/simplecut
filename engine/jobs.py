@@ -1,0 +1,797 @@
+"""The job runner: one worker runs queued jobs in order, a stage at a time, and survives restarts.
+
+An "analyze" job runs ingest -> shots -> audio -> describe for one event; a project's "story", "plan"
+and "render" jobs first assemble the project's workspace from its events. After each stage the job
+records it as done, so a restarted engine resumes at the next stage. Inside a stage, progress and stop
+requests go through spike.logs.progress(); a paused or cancelled stage stops at its next check, and its
+caches keep what was finished, so resuming repeats little work.
+
+Job states: queued (possibly with a not_before time: "tonight"), running, paused, done, failed,
+cancelled. Only aggregates go into job records: counts, timings, error types.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+from spike import logs
+from spike.config import Config
+
+from engine.library import Library, LibraryError
+
+ANALYZE_STAGES = ("ingest", "shots", "audio", "faces", "describe")
+ACTIVE = ("queued", "running", "paused")
+SPARE = 5 * 10**9  # what a download leaves free on the disk
+WRITE_EVERY_S = 1.0  # progress is written to the database at most this often
+
+class StageError(RuntimeError):
+    pass
+
+
+StageFn = Callable[..., dict]
+
+# kind -> (what it targets, its stages)
+JOB_KINDS = {
+    "analyze": ("event", ANALYZE_STAGES),
+    "copy": ("event", ("copy",)),  # runs beside the others (Runner.aside_loop), so a card can be put away soon
+    "story": ("project", ("assemble", "story")),
+    "plan": ("project", ("assemble", "plan")),
+    "render": ("project", ("previews", "render")),
+    "previews": ("project", ("previews",)),
+    "change": ("project", ("change",)),
+    "music": ("library", ("music",)),
+    "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
+    "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
+}
+ASIDE = ("copy", "download")  # each has its own worker
+
+
+# --- the stages ----------------------------------------------------------------------
+# Each takes the target's config, the target (event or project), the library and the job's options,
+# and returns aggregates for the job record.
+
+def stage_ingest(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
+    from spike.ingest import ingest
+    takes = ingest(cfg, cfg.footage_dir)
+    return {"recordings": len(takes), "minutes": round(sum(t.duration for t in takes) / 60, 1)}
+
+
+def stage_shots(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
+    from spike.shots import run_shots
+    segs = run_shots(cfg)
+    return {"segments": len(segs), "kept": sum(not s.junk for s in segs)}
+
+
+def stage_audio(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
+    from spike.audio import run_audio
+    recs = run_audio(cfg)
+    return {"segments": len(recs), "with_sound_tags": sum(bool(r["events"]) for r in recs)}
+
+
+def stage_describe(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
+    from spike.describe import Context, run_describe
+    recs = run_describe(cfg, Context(brief=lib.brief(event), earlier=lib.earlier_brief(event)))
+    desc = [r["desc"] for r in recs if r.get("desc")]
+    if recs and not desc:  # nothing got through: fail, so Resume retries (cached ones are kept)
+        errors = sorted({r.get("error") or "unknown" for r in recs})
+        raise StageError(f"no segment could be described ({'; '.join(errors)[:120]})")
+    return {"described": len(desc), "failed": len(recs) - len(desc),
+            "strong": sum(d["brief_fit"] >= 4 for d in desc)}
+
+
+def heard_voices(event_dir: Path) -> bool:
+    """Whether the event's sound was analysed since voices are kept (spike.audio version 3): cuts need them."""
+    path = event_dir / "audio.jsonl"
+    if not path.exists():
+        return True  # made without sound analysis: nothing to bring up to date
+    with path.open() as f:
+        first = f.readline()
+    return not first.strip() or "voice" in json.loads(first)
+
+
+def stage_assemble(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    for eid in project["events"]:
+        if heard_voices(lib.event_dir(eid)):
+            continue
+        takes = lib.takes_of(eid)
+        if not all(Path(t["proxy"]).exists() for t in takes):
+            continue  # its previews were cleared: cut with the sound we have
+        try:
+            stage_audio(lib.event_config(eid), lib.event(eid), lib)
+        except logs.Stopped:
+            raise
+        except Exception as e:  # an older analysis still makes a cut
+            logs.warn("listening again failed (%s); using the earlier sound analysis", type(e).__name__)
+    return lib.assemble(project["id"])
+
+
+def stage_story(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from spike.story import run_story
+    from engine.settings import BALANCE
+    spec, out = run_story(cfg, project["brief"] or project["title"], answers=(options or {}).get("answers"),
+                          minutes=(project["min_minutes"], project["max_minutes"]),
+                          prefer_balance=BALANCE[lib.settings.get("film", "balance")])
+    lib.answer_story(project["id"], {})  # writes story.toml again with library defaults (starred people)
+    return {"chapters": len(spec.chapters), "must_haves": len(spec.must_include),
+            "questions": len(out["questions"]), "fixes": len(out["notes"])}
+
+
+def stage_plan(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine.edit import snapshot
+    from spike.plan import run_plan
+    from engine.edit import place_in_new_cut
+    d = lib.project_dir(project["id"])
+    snapshot(d)  # "Cut again" can be undone
+    skips = (lib.plan(project["id"]) or {}).get("marker_skips", [])
+    spec = lib.project_spec(project["id"])
+    run_plan(cfg, project["brief"] or project["title"], spec)
+    lib.markers.sync(project["id"])
+    marked = place_in_new_cut(d, spec, skips)  # marked moments are always in
+    plan = lib.plan(project["id"])
+    meta = plan["meta"]
+    return {"clips": sum(len(c["slots"]) for c in plan["chapters"]), "chapters": len(plan["chapters"]),
+            "minutes": round(meta["runtime_s"] / 60, 1), "places_share": meta["places_share"],
+            "problems": len(meta["problems"]), "marked": marked["marked"], "marked_failed": marked["failed"]}
+
+
+def stage_faces(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
+    if not lib.settings.get("faces", "enabled"):
+        return {"skipped": "face recognition is off"}
+    from spike.faces import find_faces
+    s = find_faces(cfg)
+    return {"faces": s["faces"], "clusters": s["clusters"], "with_faces": s["with_faces"]}
+
+
+def stage_change(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine.change import run_change
+    instruction = (options or {}).get("instruction", "").strip()
+    if not instruction:
+        raise StageError("say what to change")
+    return run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction)
+
+
+def stage_previews(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    """Make the previews (proxies) again for the project's events whose previews were cleared in Settings."""
+    from pathlib import Path
+    remade = 0
+    for eid in project["events"]:
+        if any(not Path(t["proxy"]).exists() for t in lib.takes_of(eid)):
+            stage_ingest(lib.event_config(eid), lib.event(eid), lib)
+            remade += 1
+    if remade:
+        lib.assemble(project["id"])
+    return {"events": remade}
+
+
+def export_copy(film: Path, folder: Path, title: str) -> Path:
+    """Copy the film into the export folder, named after the project; never over an existing file."""
+    import re
+    import shutil
+    if not folder.is_dir():
+        raise StageError(f"the export folder “{folder.name}” isn't there; choose another in Settings › Library")
+    stem = re.sub(r'[/:\\]+', "-", title).strip(" .") or "Film"
+    out, n = folder / f"{stem}.mp4", 2
+    while out.exists():
+        out, n = folder / f"{stem} {n}.mp4", n + 1
+    tmp = folder / f".{out.name}.part"
+    shutil.copyfile(film, tmp)
+    tmp.replace(out)
+    return out
+
+
+def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from pathlib import Path
+
+    from engine import export
+    from spike.render import run_render
+    options = options or {}
+    if not (cfg.run_dir / "plan.json").exists():
+        raise StageError("make the cut first")
+    want, plan = export.choice(lib, options), json.loads((cfg.run_dir / "plan.json").read_text())
+    slots = [s for ch in plan["chapters"] for s in ch["slots"]]
+    found = export.originals(lib, cfg.run_dir)
+    from_preview = sum(s["take"] not in found for s in slots)
+    if slots and from_preview == len(slots) and want["resolution"] != "720p":
+        raise StageError("the original videos can't be found. Connect the drive they're on, or export at 720p")
+    seconds = sum(s["take_out"] - s["take_in"] for s in slots)
+    size, folder = export.size_bytes(want["mbps"], seconds), lib.settings.export_folder()
+    for where, need in ((cfg.run_dir, size * 2.2), (folder, size)):  # the clips and the film they make, side by side
+        if where.is_dir() and shutil.disk_usage(where).free < need:
+            raise StageError(f"there isn't enough space: this film needs about {max(1, round(need / 1e9))} GB free")
+    w, h = export.SIZES[want["resolution"]]
+    out = {"width": w, "height": h, "originals": found, "encode": export.encode_args(want["format"], want["mbps"])}
+    logs.info("export: %s %s at %g Mbps, %d of %d clips from previews", want["resolution"], want["format"],
+              want["mbps"], from_preview, len(slots))
+    music = options.get("music")
+    from engine.settings import DUCK
+    duck = DUCK[lib.settings.get("film", "duck")]
+    mix = {"duck": duck is not None, "duck_ratio": duck or 8}
+    if music:  # one file, chosen directly
+        if not Path(music).exists():
+            raise StageError("the music file is missing")
+        rep = run_render(cfg, cfg.run_dir / "plan.json", Path(music),
+                         music_level=float(options.get("music_level", 0.3)), **mix, **out)
+        tracks = 1
+    else:  # the project's music from the library
+        bed = cfg.run_dir / "render" / "music-bed.wav"
+        bed.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            beats, pm = lib.music.bed(project["id"], bed)
+        except ValueError as e:
+            raise StageError(str(e)) from None
+        s = pm["settings"]
+        duck = DUCK[s["duck"]]
+        mix = {"duck": duck is not None, "duck_ratio": duck or 8, "natural": s["natural"], "snap": s["snap"]}
+        rep = run_render(cfg, cfg.run_dir / "plan.json", bed, beat_times=beats,
+                         music_level=float(options.get("music_level", s["level"])), **mix, **out)
+        tracks = len({p["track"] for p in pm["pieces"]})
+        logs.info("music: %d track(s), %d piece(s), %.1fs crossfades", tracks, len(pm["pieces"]),
+                  lib.settings.get("film", "crossfade_s"))
+    saved = export_copy(cfg.run_dir / "render" / "plan.mp4", folder, project["title"])
+    return {"resolution": want["resolution"], "format": want["format"], "bytes": saved.stat().st_size,
+            "from_previews": from_preview, "clips": rep["clips"], "minutes": round(rep["rendered_s"] / 60, 2), "snapped": rep["snapped"],
+            "tracks": tracks, "saved": str(saved)}
+
+
+def stage_music(cfg: Config, target: dict, lib: Library, options: dict | None = None) -> dict:
+    """Analyse tracks added to the music library: beats, tempo, loudness, mood."""
+    todo = lib.music.pending()
+    failed = 0
+    for i, t in enumerate(todo, 1):
+        try:
+            lib.music.analyse(t["id"], cfg.beat_tracker)
+        except Exception as e:  # one bad file doesn't stop the rest
+            failed += 1
+            logs.info("music: a track failed (%s)", type(e).__name__)
+        logs.progress("music", i, len(todo))
+    return {"analysed": len(todo) - failed, "failed": failed}
+
+
+def stage_runtime(cfg: Config, target: dict, lib: Library, options: dict | None = None) -> dict:
+    """Get llama.cpp's stable release if there's a new one, and check that it sees with the chosen model. With a
+    `model`, that model then goes to work; without, this is only an update, and a bad one is dropped."""
+    from engine.llama import LlamaError
+    from engine.settings import BUILTIN
+    model = (options or {}).get("model")
+    updating = model is None
+    if updating:
+        model = lib.settings.machine(BUILTIN)["model"]
+    rel, got = None, 0
+    if updating or lib.llama.build is None or lib.llama.due():
+        try:
+            rel = lib.llama.newer()
+        except LlamaError:
+            if lib.llama.build is None:
+                raise  # nothing to fall back on
+    if rel:
+        def tick(n: int) -> None:
+            nonlocal got
+            got += n
+            logs.progress("runtime", got // 1_000_000, max(1, rel.size // 1_000_000))
+        lib.llama.fetch(rel, tick)
+    check = lambda: logs.progress("runtime")  # noqa: E731
+    try:
+        seconds = lib.llama.look(model, build=rel.build if rel else None, tick=check)
+    except LlamaError:
+        if rel is None:
+            raise
+        lib.llama.reject(rel)
+        if lib.llama.build is None:
+            raise
+        logs.warn("llama.cpp %s didn't pass its test; keeping %s", rel.build, lib.llama.build)
+        rel, seconds = None, lib.llama.look(model, tick=check)
+    if rel:
+        lib.llama.adopt(rel)
+    if not updating:
+        lib.settings.use_builtin(model)
+    lib.machines.forget(BUILTIN)
+    return {"build": lib.llama.build, "updated": rel is not None, "seconds": seconds}
+
+
+DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
+                                      "ingest": stage_ingest, "shots": stage_shots, "audio": stage_audio,
+                                      "describe": stage_describe, "assemble": stage_assemble,
+                                      "story": stage_story, "plan": stage_plan, "render": stage_render,
+                                      "change": stage_change, "faces": stage_faces, "music": stage_music,
+                                      "previews": stage_previews}
+MODEL_STAGES = ("describe", "story", "plan", "change")  # stages that call the AI machine
+
+
+def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> float:
+    """The next time the clock reads hour:minute (default 1:00 am), as a timestamp."""
+    now = now or datetime.now()
+    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(days=1)
+    return at.timestamp()
+
+
+def on_battery() -> bool:
+    """True on a Mac running from its battery (pmset says so); False on power, or when it can't tell."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "Battery Power" in out
+
+
+class Runner:
+    def __init__(self, lib: Library, stages: dict[str, StageFn] | None = None, *, local_debug: bool = False,
+                 keep_awake: bool = True):
+        self.lib = lib
+        self.stages = {**DEFAULT_STAGES, **(stages or {})}
+        self.local_debug = local_debug
+        self.keep_awake = keep_awake
+        self.version = 0  # bumped on every change, so watchers know to re-read
+        self._wake = threading.Condition()
+        self._stop_job: dict[int, str] = {}  # job id -> "paused" | "cancelled"
+        self._current: dict | None = None
+        self._last_write = 0.0
+        self._thread: threading.Thread | None = None
+        self._aside: list[threading.Thread] = []
+        self._quit = False
+        self._recovered = False
+        # tonight's jobs whose time passed while SimpleCut was closed: they start now, and the app says so
+        self.late_started = len(lib.q("select id from jobs where state = 'queued' and not_before > 0 "
+                                      "and not_before < ?", (time.time(),)))
+
+    # --- queue -----------------------------------------------------------------
+
+    def analyze(self, event_id: str, when: str | float = "now", options: dict | None = None) -> dict:
+        self.lib.event(event_id)
+        if not self.lib.sources(event_id):
+            raise LibraryError("add footage to the event first")
+        return self.queue("analyze", event_id, when, options)
+
+    def copy(self, event_id: str) -> dict | None:
+        """Copy the event's waiting videos into the library. A copy already going picks new ones up itself."""
+        if not self.lib.footage.waiting(event_id):
+            return None
+        active = self.lib.q("select id from jobs where target = ? and kind = 'copy' and state in "
+                            "('queued', 'running', 'paused')", (event_id,))
+        return self.job(active[0]["id"]) if active else self.queue("copy", event_id)
+
+    def project_job(self, kind: str, project_id: str, options: dict | None = None) -> dict:
+        """Queue a project's story, plan or render job; its events must be analysed first."""
+        project = self.lib.project(project_id)
+        if kind != "render" and not project["events_ready"]:
+            raise LibraryError("analyse the project's events first")
+        if kind == "plan" and not (self.lib.project_dir(project_id) / "story.toml").exists():
+            raise LibraryError("set up the story first")
+        if kind == "change" and not (self.lib.project_dir(project_id) / "plan.json").exists():
+            raise LibraryError("make the cut first")
+        if kind == "render":
+            missing = [m for m in self.lib.project_markers(project_id) if m["state"] == "missing"]
+            if missing:
+                from engine.markers import label
+                names = ", ".join(label(m) for m in missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+                raise LibraryError(f"your marked moments aren't in the cut: {names}. "
+                                   "Add them or skip them in this film first")
+        return self.queue(kind, project_id, "now", options)
+
+    def queue(self, kind: str, target: str, when: str | float = "now", options: dict | None = None, *,
+              again: bool = False) -> dict:
+        """Add a job. One of each kind per target at a time, unless `again`."""
+        if kind not in JOB_KINDS:
+            raise LibraryError(f"unknown job kind {kind}")
+        if not again and self.lib.q("select id from jobs where target = ? and kind = ? and state in "
+                      "('queued', 'running', 'paused')", (target, kind)):
+            raise LibraryError(f"there is already a {kind} job for this")
+        if when == "now":
+            not_before = 0.0
+        elif when == "tonight":
+            h, m = self.lib.settings.tonight()
+            not_before = tonight(h, minute=m)
+        elif isinstance(when, (int, float)):
+            not_before = float(when)
+        else:
+            not_before = datetime.fromisoformat(when).timestamp()
+        stages = [{"name": s, "state": "pending", "done": None, "total": None, "started": None,
+                   "finished": None, "summary": {}} for s in JOB_KINDS[kind][1]]
+        jid = self.lib.x("insert into jobs (kind, target, state, not_before, created, stages, options) values "
+                         "(?, ?, 'queued', ?, ?, ?, ?)",
+                         (kind, target, not_before, time.time(), json.dumps(stages), json.dumps(options or {})))
+        self._changed()
+        return self.job(jid)
+
+    def download(self, ids: list[str]) -> dict | None:
+        """Download models: the ones named and any helper that's missing. A vision model goes to work once it's here
+        and passes its test. None when everything is here already and nothing needs setting up."""
+        from spike import models
+        from engine import llama
+        if unknown := set(ids) - {m.id for m in models.VISION}:
+            raise KeyError(unknown.pop())
+        vision = [m for m in models.VISION if m.id in ids]
+        if len(vision) > 1:
+            raise LibraryError("download one model at a time")
+        for m in vision:
+            if not llama.supported():
+                raise LibraryError("the built-in AI needs a Mac with Apple silicon")
+            if llama.memory() < m.memory:
+                raise LibraryError(f"{m.name} needs a computer with {m.memory // 2**30} GB of memory")
+        if not self.lib.settings.get("allow_downloads"):
+            raise LibraryError("downloads are turned off in Settings › Privacy")
+        if any(j["kind"] in ("download", "runtime") for j in self.jobs(active_only=True)):
+            raise LibraryError("a download is already under way")
+        d = self.lib.base.models_dir
+        want = [m for m in (*models.HELPERS, *vision) if not models.folder(d, m)]
+        need = sum(m.size - models.here(d, m) for m in want)
+        d.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(d).free < need + SPARE:
+            raise LibraryError(f"there isn't enough space: this needs {round((need + SPARE) / 1e9)} GB free")
+        if sys.platform == "darwin" and not d.is_relative_to(tempfile.gettempdir()):
+            subprocess.run(["tmutil", "addexclusion", str(d)], capture_output=True)  # no backups of what can be downloaded again
+        if want:
+            return self.queue("download", "library", "now", {"models": [m.id for m in want], "vision": vision[0].id if vision else None})
+        return self.queue("runtime", "library", "now", {"model": vision[0].id}) if vision else None
+
+    def model_coming(self) -> bool:
+        """Whether the first AI for this library is still being downloaded or set up."""
+        return any((j["kind"] == "download" and j["options"].get("vision")) or
+                   (j["kind"] == "runtime" and j["options"].get("model")) for j in self.jobs(active_only=True))
+
+    def must_wait(self, stage: str) -> bool:
+        """A stage that needs an AI, while none answers but one is on its way."""
+        return (stage in MODEL_STAGES and not self.lib.pinned_machine and self.model_coming()
+                and self.lib.machines.active() is None)
+
+    def job(self, job_id: int) -> dict:
+        rows = self.lib.q("select * from jobs where id = ?", (job_id,))
+        if not rows:
+            raise KeyError(job_id)
+        j = rows[0]
+        j["stages"] = json.loads(j["stages"])
+        j["options"] = json.loads(j["options"])
+        if self._current and self._current["id"] == job_id:  # fresher than the database
+            j["stages"] = self._current["stages"]
+        return j
+
+    def jobs(self, active_only: bool = False) -> list[dict]:
+        sql = "select id from jobs" + (" where state in ('queued', 'running', 'paused')" if active_only else "")
+        return [self.job(r["id"]) for r in self.lib.q(sql + " order by id")]
+
+    def pause(self, job_id: int) -> dict:
+        return self._stop(job_id, "paused")
+
+    def cancel(self, job_id: int) -> dict:
+        return self._stop(job_id, "cancelled")
+
+    def resume(self, job_id: int) -> dict:
+        j = self.job(job_id)
+        if j["state"] != "paused" and j["state"] != "failed":
+            raise LibraryError(f"cannot resume a {j['state']} job")
+        self.lib.x("update jobs set state = 'queued', not_before = 0, error = null where id = ?", (job_id,))
+        self._changed()
+        return self.job(job_id)
+
+    def _stop(self, job_id: int, to: str) -> dict:
+        j = self.job(job_id)
+        if j["kind"] in ASIDE and to == "cancelled" and j["state"] != "running":
+            self._give_up(j)
+        if j["state"] == "running":
+            self._stop_job[job_id] = to  # the stage stops at its next progress check
+        elif j["state"] in ("queued", "paused") or (to == "cancelled" and j["state"] == "failed"):
+            self.lib.x("update jobs set state = ? where id = ?", (to, job_id))
+            self._changed()
+        else:
+            raise LibraryError(f"cannot {'pause' if to == 'paused' else 'cancel'} a {j['state']} job")
+        return self.job(job_id)
+
+    def _changed(self) -> None:
+        with self._wake:
+            self.version += 1
+            self._wake.notify_all()
+
+    def poke(self) -> None:
+        """Wake the worker to look at the queue again (a setting changed)."""
+        self._changed()
+
+    def wait_for_change(self, version: int, timeout: float) -> int:
+        with self._wake:
+            self._wake.wait_for(lambda: self.version != version, timeout)
+            return self.version
+
+    # --- worker ----------------------------------------------------------------
+
+    def recover(self) -> None:
+        """An engine that died mid-job resumes it. Only for a runner about to work: listing the jobs from the command
+        line must not touch one the app is running."""
+        if not self._recovered:
+            self._recovered = True
+            self.lib.x("update jobs set state = 'queued' where state = 'running'")
+
+    def start(self) -> None:
+        self.recover()
+        self._thread = threading.Thread(target=self.loop, name="simplecut-jobs", daemon=True)
+        self._thread.start()
+        self._aside = [threading.Thread(target=self.aside_loop, args=(kind,), name=f"simplecut-{kind}", daemon=True)
+                       for kind in ASIDE]
+        for t in self._aside:
+            t.start()
+
+    def stop(self) -> None:
+        self._quit = True
+        if self._current:
+            self._stop_job[self._current["id"]] = "paused"
+        self._changed()
+        self.lib.llama.stop()
+        for t in (self._thread, *self._aside):
+            if t:
+                t.join(timeout=30)
+
+    def next_job(self) -> tuple[dict | None, float]:
+        """The next runnable job, or None and how long until a scheduled one is due."""
+        # an event's analysis waits until its videos are copied
+        rows = self.lib.q("select id, not_before from jobs j where state = 'queued' and kind not in ('copy', 'download') and not exists "
+                          "(select 1 from jobs c where c.target = j.target and c.kind = 'copy' and "
+                          "c.state in ('queued', 'running', 'paused')) order by id")
+        now = time.time()
+        if rows and self.lib.settings.get("power_only") and on_battery():
+            return None, 60.0  # Settings > Overnight: only on power
+        for r in rows:
+            if r["not_before"] <= now:
+                job = self.job(r["id"])
+                if self.must_wait(next((s["name"] for s in job["stages"] if s["state"] != "done"), "")):
+                    continue  # finishing the download wakes this up
+                return job, 0.0
+        return None, min((r["not_before"] - now for r in rows), default=3600.0)
+
+    def loop(self) -> None:
+        while not self._quit:
+            job, wait = self.next_job()
+            if job is None:
+                if not self.look_for_update():
+                    with self._wake:
+                        self._wake.wait(timeout=max(1.0, min(wait, 60.0)))
+                continue
+            self.run(job)
+
+    def look_for_update(self) -> bool:
+        """Once a day, when there's nothing else to do and the built-in AI is in use: a newer llama.cpp?"""
+        from engine.llama import LlamaError
+        from engine.settings import BUILTIN
+        s = self.lib.settings
+        if not (s.get("allow_downloads") and self.lib.llama.build and self.lib.llama.due()
+                and any(m["id"] == BUILTIN for m in s.machines())):
+            return False
+        try:
+            newer = self.lib.llama.newer()
+        except LlamaError:
+            self.lib.llama.looked()  # offline: tomorrow is soon enough
+            return False
+        if newer is None:
+            return False
+        self.queue("runtime", "library")
+        return True
+
+    def run_until_idle(self) -> None:
+        """Run every runnable job now, in this thread (the command line and the tests)."""
+        self.recover()
+        while True:
+            aside = next((j for j in map(self.next_aside, ASIDE) if j), None)
+            if aside is not None:
+                self.run_aside(aside)
+                continue
+            job, _ = self.next_job()
+            if job is None:
+                return
+            self.run(job)
+
+    # --- copies and downloads ---------------------------------------------------
+
+    def next_aside(self, kind: str) -> dict | None:
+        rows = self.lib.q("select id from jobs where state = 'queued' and kind = ? order by id limit 1", (kind,))
+        return self.job(rows[0]["id"]) if rows else None
+
+    def aside_loop(self, kind: str) -> None:
+        while not self._quit:
+            job = self.next_aside(kind)
+            if job is None:
+                with self._wake:
+                    self._wake.wait(timeout=60.0)
+                continue
+            self.run_aside(job)
+
+    def _give_up(self, job: dict) -> None:
+        """What a cancelled job leaves behind: videos stay where they are; half a model is deleted."""
+        if job["kind"] == "copy":
+            self.lib.footage.keep_in_place(job["target"])
+        else:
+            from spike import models
+            for i in job["options"]["models"]:
+                models.forget_parts(self.lib.base.models_dir, models.by_id(i))
+
+    def _download(self, job: dict, tick: Callable[[int, int], None]) -> dict:
+        from spike import models
+        d = self.lib.base.models_dir
+        want = [models.by_id(i) for i in job["options"]["models"]]
+        done, total = sum(models.here(d, m) for m in want), sum(m.size for m in want)
+        tick(done, total)
+
+        def more(n: int) -> None:
+            nonlocal done
+            done += n
+            tick(done, total)
+        for m in want:
+            if not models.folder(d, m):
+                models.fetch(m, d, more)
+        return {"models": len(want), "megabytes": total // 1_000_000}
+
+    def run_aside(self, job: dict) -> dict:
+        """One event's copies, or one download. Its progress (in MB) is written straight to the database: the main
+        worker may be busy with something else at the same time."""
+        jid, stage, last = job["id"], job["stages"][0], 0.0
+
+        def save() -> None:
+            self.lib.x("update jobs set stages = ? where id = ?", (json.dumps(job["stages"]), jid))
+            self._changed()
+
+        def tick(done: int, total: int) -> None:
+            nonlocal last
+            if self._quit or jid in self._stop_job:
+                raise logs.Stopped()
+            stage.update(done=done // 1_000_000, total=max(1, total // 1_000_000))
+            if time.monotonic() - last >= WRITE_EVERY_S:
+                last = time.monotonic()
+                save()
+
+        self.lib.x("update jobs set state = 'running', started = coalesce(started, ?), error = null where id = ?",
+                   (time.time(), jid))
+        stage.update(state="running", started=time.time())
+        save()
+        awake = self._caffeinate()
+        state, error = "done", None
+        try:
+            stage["summary"] = (self.lib.footage.copy_waiting(job["target"], tick) if job["kind"] == "copy"
+                                else self._download(job, tick))
+            stage.update(state="done", finished=time.time())
+        except logs.Stopped:
+            state = self._stop_job.get(jid, "queued")  # queued: the engine is quitting; it goes on next time
+            stage["state"] = "pending"
+            if state == "cancelled":
+                self._give_up(job)
+        except Exception as e:  # noqa: BLE001
+            state, error = "failed", f"{type(e).__name__}: {str(e)[:200]}"
+            stage["state"] = "failed"
+        finally:
+            if awake:
+                awake.terminate()
+            self._stop_job.pop(jid, None)
+            if state == "done" and job["options"].get("vision"):  # before this job ends, so a waiting analysis still waits
+                self.queue("runtime", "library", "now", {"model": job["options"]["vision"]}, again=True)
+            self.lib.x("update jobs set stages = ?, state = ?, error = ?, finished = ? where id = ?",
+                       (json.dumps(job["stages"]), state, error,
+                        time.time() if state in ("done", "failed", "cancelled") else None, jid))
+            self._changed()
+        logs.info("job %d: %s %s", jid, job["kind"], state)
+        if state == "done" and job["kind"] == "copy":
+            self.copy(job["target"])  # videos added while the last one was finishing
+        return self.job(jid)
+
+    @contextmanager
+    def _with_machine(self, cfg: Config, stage: str):
+        """The config for one stage: when it needs an AI, the first machine that answers (unless the command line
+        named one), with the built-in one running for as long as the stage does."""
+        if stage not in MODEL_STAGES:
+            yield cfg
+            return
+        from engine.llama import LlamaError
+        from engine.settings import BUILTIN
+        pick = self.lib.pinned_machine or self.lib.machines.active()
+        if pick:
+            cfg = replace(cfg, default_endpoint=pick)
+        if cfg.default_endpoint != BUILTIN:
+            yield cfg
+            return
+        try:
+            with self.lib.llama.lease(self.lib.settings.machine(BUILTIN)["model"], tick=lambda: logs.progress(stage)) as run:
+                yield replace(cfg, endpoints=[replace(e, url=run.url, api_key=run.key) if e.name == BUILTIN else e
+                                              for e in cfg.endpoints])
+        except LlamaError as e:
+            raise StageError(str(e)) from None
+
+    def run(self, job: dict) -> dict:
+        jid = job["id"]
+        if JOB_KINDS[job["kind"]][0] == "event":
+            target, cfg = self.lib.event(job["target"]), self.lib.event_config(job["target"])
+        elif JOB_KINDS[job["kind"]][0] == "library":
+            target, cfg = {"id": "library"}, self.lib.library_config()
+        else:
+            target, cfg = self.lib.project(job["target"]), self.lib.project_config(job["target"])
+        self.lib.x("update jobs set state = 'running', started = coalesce(started, ?), error = null where id = ?",
+                   (time.time(), jid))
+        self._current = job
+        self._changed()
+        logs.setup(cfg.run_dir, self.local_debug or self.lib.settings.get("debug_log"))
+        logs.set_progress_hook(self._hook)
+        awake = self._caffeinate()
+        state, error = "done", None
+        try:
+            for st in job["stages"]:
+                if st["state"] == "done":
+                    continue
+                if self.must_wait(st["name"]):  # the AI is still downloading: let other work go first
+                    state = "queued"
+                    break
+                st.update(state="running", started=time.time(), done=None, total=None)
+                self._save(force=True)
+                logs.info("job %d: %s", jid, st["name"])
+                with self._with_machine(cfg, st["name"]) as ready:
+                    st["summary"] = self.stages[st["name"]](ready, target, self.lib, job["options"]) or {}
+                st.update(state="done", finished=time.time())
+                self._save(force=True)
+        except logs.Stopped:
+            state = self._stop_job.get(jid, "paused")
+            self._mark_running(job, "pending")
+        except Exception as e:  # a failed stage fails the job; the type and a short message only
+            if jid in self._stop_job:  # stopping it is what broke it (the AI goes away when the app quits)
+                state = self._stop_job[jid]
+                self._mark_running(job, "pending")
+            else:
+                state = "failed"
+                error = f"{type(e).__name__}: {str(e)[:200]}"
+                self._mark_running(job, "failed")
+            logs.content("job %d failed:\n%s", jid, traceback.format_exc())
+        finally:
+            logs.set_progress_hook(None)
+            if awake:
+                awake.terminate()
+            self._stop_job.pop(jid, None)
+            self._save(force=True)
+            self.lib.x("update jobs set state = ?, error = ?, finished = ? where id = ?",
+                       (state, error, time.time() if state in ("done", "failed", "cancelled") else None, jid))
+            self._current = None
+            self._changed()
+        logs.info("job %d: %s", jid, state)
+        return self.job(jid)
+
+    def _mark_running(self, job: dict, to: str) -> None:
+        for st in job["stages"]:
+            if st["state"] == "running":
+                st["state"] = to
+
+    def _hook(self, stage: str, done: int | None, total: int | None) -> None:
+        job = self._current
+        if job is None:
+            return
+        if job["id"] in self._stop_job:
+            raise logs.Stopped()
+        if done is None:
+            return
+        running = next((s for s in job["stages"] if s["state"] == "running"), None)
+        if running is not None:
+            running.update(done=done, total=total, step=stage)
+        self._save()
+
+    def _save(self, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self._last_write < WRITE_EVERY_S:
+            return
+        self._last_write = now
+        if self._current:
+            self.lib.x("update jobs set stages = ? where id = ?",
+                       (json.dumps(self._current["stages"]), self._current["id"]))
+        self._changed()
+
+    def _caffeinate(self):
+        """Keep the Mac awake while a job runs (the display may still sleep)."""
+        if not self.keep_awake or not self.lib.settings.get("keep_awake") or sys.platform != "darwin":
+            return None
+        try:
+            return subprocess.Popen(["caffeinate", "-i"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return None

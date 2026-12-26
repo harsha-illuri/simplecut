@@ -1,0 +1,100 @@
+/** What a film is made of, worked out ahead of playing it: where each clip and each stretch of music sits. */
+
+export const FPS = 30
+
+export interface Clip {
+  id: string
+  url: string
+  /** Seconds into the recording. */
+  takeIn: number
+  takeOut: number
+}
+
+/** A song under part of the film, as the engine hands it over. */
+export interface MusicPiece {
+  url: string
+  at: number
+  length: number
+  /** Where in the song it starts, and how long the song is: it repeats when the piece outlasts it. */
+  offset: number
+  duration: number
+}
+
+export interface Film {
+  clips: Clip[]
+  music: MusicPiece[]
+  musicLevel: number
+  naturalLevel: number
+  /** How firmly sound in the clips pushes the music down (the export's ratio); null leaves it alone. */
+  duck: number | null
+}
+
+export interface PlacedClip extends Clip {
+  index: number
+  start: number
+  end: number
+  /** The first frame shown, on the recording's own frame grid (the export picks the same one). */
+  firstFrame: number
+  frames: number
+}
+
+/** A stretch of one file on the film's timeline. */
+export interface Stretch {
+  url: string
+  at: number
+  from: number
+  length: number
+  /** For music: which piece, so its fades apply. */
+  piece?: number
+}
+
+/** Clips end to end, each a whole number of frames long. */
+export function place(clips: Clip[]): PlacedClip[] {
+  let frame = 0
+  return clips.map((c, index) => {
+    const frames = Math.max(1, Math.round((c.takeOut - c.takeIn) * FPS))
+    const placed = { ...c, index, frames, firstFrame: Math.ceil(c.takeIn * FPS - 1e-6), start: frame / FPS, end: (frame + frames) / FPS }
+    frame += frames
+    return placed
+  })
+}
+
+/** The clip playing at a film time: the last one that has started. */
+export function clipAt(clips: PlacedClip[], t: number): PlacedClip | undefined {
+  let lo = 0
+  let hi = clips.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (clips[mid]!.start <= t + 1e-6) lo = mid
+    else hi = mid - 1
+  }
+  return clips[lo]
+}
+
+/** Two seconds of the next song fading in over the last. */
+export const CROSSFADE = 2
+
+export function musicStretches(music: MusicPiece[], filmLength: number): Stretch[] {
+  const out: Stretch[] = []
+  music.forEach((p, piece) => {
+    if (p.at >= filmLength || p.duration <= 0) return
+    const end = Math.min(filmLength, p.at + p.length + (piece === music.length - 1 ? 0 : CROSSFADE))
+    let at = p.at
+    let from = p.offset % p.duration
+    while (at < end - 0.01) {
+      const length = Math.min(p.duration - from, end - at)
+      out.push({ url: p.url, at, from, length, piece })
+      at += length
+      from = 0
+    }
+  })
+  return out
+}
+
+/** How loud a piece is at a film time, before the music level: 0 to 1 over its crossfades. */
+export function pieceFade(music: MusicPiece[], piece: number, t: number): number {
+  const p = music[piece]!
+  const rise = piece === 0 ? (t >= p.at ? 1 : 0) : (t - p.at) / CROSSFADE
+  const fall = piece === music.length - 1 ? 1 : 1 - (t - (p.at + p.length)) / CROSSFADE
+  return Math.max(0, Math.min(1, rise, fall))
+}

@@ -1,0 +1,4 @@
+/* As ../styles.css, for the gallery. */
+@import '../design/base.css';
+@import '../components/components.css';
+@import './gallery.css';

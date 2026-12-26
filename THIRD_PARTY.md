@@ -1,0 +1,47 @@
+# Software, models and pictures by others
+
+SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Inside the app, full license texts are in
+`SimpleCut.app/Contents/Resources/licenses`, `…/Resources/engine/licenses`, and beside each Python library.
+
+## Inside the app
+
+| What | License |
+| --- | --- |
+| [FFmpeg](https://ffmpeg.org) 8.1.4, with x264 and zimg | GPL-3.0 (as built here), GPL-2.0-or-later, WTFPL |
+| [Electron](https://www.electronjs.org) and Chromium | MIT; Chromium's many are in `LICENSES.chromium.html` |
+| [React](https://react.dev), [TanStack Query](https://tanstack.com/query) | MIT |
+| [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
+| [Onest](https://github.com/googlefonts/onest), the typeface | SIL Open Font License 1.1 |
+| [Python](https://www.python.org) 3.12, from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF-2.0 and others |
+| [PyTorch](https://pytorch.org), torchaudio | BSD-3-Clause and others |
+| [Transformers](https://github.com/huggingface/transformers), [ONNX Runtime](https://onnxruntime.ai) | Apache-2.0, MIT |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [CTranslate2](https://github.com/OpenNMT/CTranslate2) | MIT |
+| [TransNetV2](https://github.com/soCzech/TransNetV2), with its model | MIT |
+| [Beat This](https://github.com/CPJKU/beat_this) | MIT |
+| [OpenCV](https://opencv.org) (its package contains FFmpeg libraries, LGPL-2.1) | Apache-2.0 |
+| [PyAV](https://github.com/PyAV-Org/PyAV) (its package contains [FFmpeg libraries](https://github.com/PyAV-Org/pyav-ffmpeg)) | BSD-3-Clause; FFmpeg's own licenses |
+| [python-soxr](https://github.com/dofuuz/python-soxr) | LGPL-2.1-or-later |
+| [FastAPI](https://fastapi.tiangolo.com), [Uvicorn](https://www.uvicorn.org), [HTTPX](https://www.python-httpx.org), [NumPy](https://numpy.org) | MIT, BSD-3-Clause |
+
+`uv.lock` and `desktop/pnpm-lock.yaml` name every library and its exact version.
+
+**Source code.** Every release has the exact sources of FFmpeg, x264 and zimg attached. `desktop/scripts/ffmpeg.sh` builds
+them.
+
+## Downloaded when you use them
+
+| What | From | License |
+| --- | --- | --- |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | github.com | MIT |
+| Qwen3.5 9B, Qwen3.6 35B | huggingface.co/unsloth | Apache-2.0 |
+| YuNet and SFace, for faces | OpenCV Zoo, github.com | MIT, Apache-2.0 |
+| AST, for sounds | huggingface.co/MIT | BSD-3-Clause |
+| Whisper small, for speech | huggingface.co/Systran | MIT |
+| Beat This model | cloud.cp.jku.at | MIT |
+
+## Pictures
+
+The photos in the introduction are in the public domain (CC0): [where each is from](desktop/src/renderer/welcome/SOURCES.md).
+
+Songs you find in the app come from [Openverse](https://openverse.org) with their own licenses. SimpleCut lists the credits
+a song asks for when you export.
