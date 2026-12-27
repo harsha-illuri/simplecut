@@ -157,6 +157,7 @@ class Config:
     # Per-camera settings keyed by camera name as ingest reports it, e.g.
     # [cameras."DJI Osmo Pocket 3"] lut = "dlog.cube", clock_offset_s = -36000
     cameras: dict[str, dict] = field(default_factory=dict)
+    event_luts: dict | None = None  # the event's LUTs, chosen in the app: {"cameras": {name: path}, "files": {...}}
     explicit: frozenset[str] = frozenset()  # top-level keys local.toml sets (they override Settings)
     source: Path | None = None  # the local.toml these came from
 

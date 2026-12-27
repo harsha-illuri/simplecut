@@ -21,6 +21,10 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   forget_marker  marker                   a deleted marker: its clips stay, unlocked
   unmark      marker                      deleted from this film: clips made only for it go, others stay unlocked
   place_markers                           every marked moment not yet in and not skipped (after a new cut)
+  color       chapter, index, values[, reset]   color sliders and look (engine/color.py), -100 to 100; reset clears all
+  adjust      [chapter][, index], sliders, look   the same, but added to what's there; for a chapter or the whole film too
+  auto_color  [chapter, index,] on        let SimpleCut even out a clip's color, or every clip's
+  copy_color  chapter, index, to          give this clip's color to its "recording", "chapter" or "film"
   undo
 
 Marked clips carry "marker": [ids] and are locked; Shorter and the change box leave locked clips alone. Swap and
@@ -37,6 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spike.files import write_text
+from engine import color as colors
 from engine import markers as markers_mod
 from engine.library import LibraryError
 from spike import moments as mo
@@ -212,6 +217,7 @@ class Cut:
         old = self.bare({"shot": sl["shot"], "in": sl["in"], "out": sl["out"]})
         sl.update(shot=alt["shot"], **{"in": a, "out": b}, edited=True)
         sl.pop("trimmed", None)
+        sl.pop("color", None)
         alts[alternate] = old
 
     def replace(self, chapter: int, index: int, shot: str, **span) -> None:
@@ -228,6 +234,7 @@ class Cut:
         old = self.bare({"shot": sl["shot"], "in": sl["in"], "out": sl["out"]})
         sl.update(shot=shot, **{"in": a, "out": b}, edited=True)
         sl.pop("trimmed", None)
+        sl.pop("color", None)
         sl["alternates"] = [old] + [x for x in sl.get("alternates", []) if x["shot"] != shot][:4]
 
     def trim(self, chapter: int, index: int, by_hand: bool = True, **span) -> None:
@@ -592,6 +599,55 @@ class Cut:
                 for mid in [x for x in sl.get("marker", []) if x not in known]:  # deleted markers
                     self._untag(sl, mid)
 
+    # --- color ------------------------------------------------------------------------
+
+    def _color(self, sl: dict, values: dict) -> None:
+        try:
+            sl["color"] = {**colors.clean(values), "auto": False}
+        except ValueError as e:
+            raise EditError(str(e)) from None
+
+    def color(self, chapter: int, index: int, values: dict | None = None, reset: bool = False) -> None:
+        sl = self.slot(chapter, index)
+        self._color(sl, {**({} if reset else colors.of(sl)), **(values or {})})
+
+    def _some(self, chapter: int | None, index: int | None) -> list[dict]:
+        """One clip, a chapter's, or all of them."""
+        if chapter is None:
+            return [sl for ch in self.plan["chapters"] for sl in ch["slots"]]
+        if index is not None:
+            return [self.slot(chapter, index)]
+        self.slot(chapter, 0)
+        return self.plan["chapters"][chapter]["slots"]
+
+    def adjust(self, chapter: int | None = None, index: int | None = None, look: str | None = None,
+               exposure: float = 0, contrast: float = 0, highlights: float = 0, shadows: float = 0, whites: float = 0,
+               blacks: float = 0, temperature: float = 0, tint: float = 0, vibrance: float = 0, saturation: float = 0,
+               hue: float = 0) -> None:
+        add = {k: v for k, v in locals().items() if k in colors.SLIDERS and v}
+        if not add and not look:
+            raise EditError("say what to change about the color")
+        for sl in self._some(chapter, index):
+            now = colors.of(sl)
+            self._color(sl, {**now, **{k: now.get(k, 0) + v for k, v in add.items()},
+                             **({"look": None if look == "none" else look} if look else {})})
+
+    def auto_color(self, chapter: int | None = None, index: int | None = None, on: bool = True) -> None:
+        if chapter is None:
+            self.plan["auto_color"] = bool(on)
+        for sl in self._some(chapter, index):
+            look = colors.of(sl).get("look")
+            sl["color"] = {**({"look": look} if look else {}), "auto": bool(on)}  # finish() works it out
+
+    def copy_color(self, chapter: int, index: int, to: str = "recording") -> None:
+        sl = self.slot(chapter, index)
+        if to not in ("recording", "chapter", "film"):
+            raise EditError("copy the color to the recording, the chapter or the film")
+        values, take = colors.of(sl), self.by_id.get(sl["shot"], {}).get("take")
+        for x in self._some(chapter if to == "chapter" else None, None):
+            if x is not sl and (to != "recording" or self.by_id.get(x["shot"], {}).get("take") == take):
+                self._color(x, values)
+
     # --- saving ---------------------------------------------------------------------
 
     def finish(self, history: bool = True) -> dict:
@@ -603,6 +659,7 @@ class Cut:
             for sl in ch["slots"]:
                 sl.setdefault("alternates", [])
         resolve(self.plan, self.by_id, self.dir)
+        colors.fill(self.plan, self.dir)
         check = validate(self.plan, self.by_id, self.spec)
         self.plan["meta"] = {**self.plan.get("meta", {}), "runtime_s": round(check.runtime_s, 2),
                              "places_share": round(check.places_share, 3), "people_share": round(check.people_share, 3),
@@ -613,12 +670,13 @@ class Cut:
         return self.plan
 
 
-def place_in_new_cut(project_dir: Path, spec: Spec, skips: list[str]) -> dict:
+def place_in_new_cut(project_dir: Path, spec: Spec, skips: list[str], auto_color: bool = False) -> dict:
     """Right after the planner wrote a new plan.json: keep the film's skipped marked moments skipped, and put every
     other marked moment in. Part of the same undo step as the new cut."""
     cut = Cut.load(project_dir, spec)
     known = {m["id"] for m in cut.marks}
     cut.plan["marker_skips"] = [m for m in skips if m in known]
+    cut.plan["auto_color"] = auto_color
     failed = cut.place_markers()
     cut.finish(history=False)
     return {"marked": len(cut.marks), "failed": len(failed)}
@@ -703,7 +761,7 @@ def undo(project_dir: Path) -> dict:
 
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",
-       "unskip_marker", "forget_marker", "unmark", "place_markers"}
+       "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color"}
 
 
 def apply(project_dir: Path, spec: Spec, op: dict) -> dict:
@@ -752,7 +810,7 @@ def apply_many(project_dir: Path, spec: Spec, ops: list[dict]) -> tuple[dict, li
                 args["chapter"], args["index"] = cut.where(target)
                 if name == "trim":
                     args["by_hand"] = False  # these come from the model, which can't hear the footage
-            elif "chapter" in args and name == "length":
+            elif args.get("chapter") is not None and name in ("length", "adjust"):
                 if not 0 <= args["chapter"] < len(chapters):
                     raise EditError("that chapter is not in the cut")
                 args["chapter"] = cut.plan["chapters"].index(chapters[args["chapter"]])

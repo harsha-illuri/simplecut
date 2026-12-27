@@ -65,6 +65,7 @@ ASIDE = ("copy", "download")  # each has its own worker
 def stage_ingest(cfg: Config, event: dict, lib: Library, options: dict | None = None) -> dict:
     from spike.ingest import ingest
     takes = ingest(cfg, cfg.footage_dir)
+    lib.refresh_previews(event["id"])
     return {"recordings": len(takes), "minutes": round(sum(t.duration for t in takes) / 60, 1)}
 
 
@@ -134,11 +135,13 @@ def stage_plan(cfg: Config, project: dict, lib: Library, options: dict | None = 
     from engine.edit import place_in_new_cut
     d = lib.project_dir(project["id"])
     snapshot(d)  # "Cut again" can be undone
-    skips = (lib.plan(project["id"]) or {}).get("marker_skips", [])
+    old = lib.plan(project["id"]) or {}
+    skips = old.get("marker_skips", [])
     spec = lib.project_spec(project["id"])
     run_plan(cfg, project["brief"] or project["title"], spec)
     lib.markers.sync(project["id"])
-    marked = place_in_new_cut(d, spec, skips)  # marked moments are always in
+    auto = old.get("auto_color", lib.settings.get("film", "auto_color"))
+    marked = place_in_new_cut(d, spec, skips, auto_color=auto)  # marked moments are always in
     plan = lib.plan(project["id"])
     meta = plan["meta"]
     return {"clips": sum(len(c["slots"]) for c in plan["chapters"]), "chapters": len(plan["chapters"]),
@@ -211,7 +214,7 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
         if where.is_dir() and shutil.disk_usage(where).free < need:
             raise StageError(f"there isn't enough space: this film needs about {max(1, round(need / 1e9))} GB free")
     w, h = export.SIZES[want["resolution"]]
-    out = {"width": w, "height": h, "originals": found, "encode": export.encode_args(want["format"], want["mbps"])}
+    out = {"width": w, "height": h, "originals": found, "colors": export.colors(lib, slots), "encode": export.encode_args(want["format"], want["mbps"])}
     logs.info("export: %s %s at %g Mbps, %d of %d clips from previews", want["resolution"], want["format"],
               want["mbps"], from_preview, len(slots))
     music = options.get("music")

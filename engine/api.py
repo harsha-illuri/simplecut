@@ -47,6 +47,11 @@ granted); the Host check defeats DNS rebinding.
     POST   /models/download {vision?}   get the helpers that are missing, and this vision model; then test and use it
     DELETE /models/{id}                 delete a downloaded vision model
     GET    /storage                     POST /storage/clear {what: previews | models, event?}
+    GET    /luts   POST /luts {paths}   DELETE /luts/{id}     camera LUTs (engine/luts.py)
+    POST   /luts/cameras {paths}        which cameras some videos are from, and which are in a log profile
+    GET    /events/{id}/luts            its cameras and their LUTs   PUT {cameras?, files?}: choose them
+    GET    /color/table?exposure=..     a clip's color as a table: 33³ RGB float32, red fastest (engine/color.py)
+    GET    /color/cube?exposure=..      the same as a .cube file: {path}
     GET    /privacy                     addresses, model downloads, debug logs, faces
     DELETE /privacy/debug-logs          POST /people/forget
     POST   /projects/{id}/previews      make cleared previews again
@@ -75,7 +80,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from engine import __version__
+from engine import __version__, color
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.music import MusicError
@@ -126,6 +131,11 @@ class Sources(BaseModel):
 
 class Files(BaseModel):
     paths: list[str]
+
+
+class ChooseLuts(BaseModel):
+    cameras: dict[str, str | None] | None = None  # camera -> LUT, null for none
+    files: dict[str, str | None] | None = None  # one video's path -> LUT, null for none, "" as its camera
 
 
 class Analyze(BaseModel):
@@ -456,6 +466,44 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.post("/events/{eid}/analyze", status_code=201, dependencies=deps)
     def analyze(eid: str, body: Analyze):
         return call(runner.analyze, eid, body.when)
+
+    @app.get("/luts", dependencies=deps)
+    def luts():
+        return lib.luts.list()
+
+    @app.post("/luts", status_code=201, dependencies=deps)
+    def add_luts(body: Files):
+        return call(lib.luts.add, body.paths)
+
+    @app.delete("/luts/{lut}", status_code=204, dependencies=deps)
+    def remove_lut(lut: str):
+        call(lib.luts.remove, lut)
+
+    @app.post("/luts/cameras", dependencies=deps)
+    def cameras_of(body: Files):
+        return call(lib.luts.cameras_of, body.paths)
+
+    @app.get("/events/{eid}/luts", dependencies=deps)
+    def event_luts(eid: str):
+        return call(lib.luts.cameras, eid)
+
+    @app.put("/events/{eid}/luts", dependencies=deps)
+    def choose_luts(eid: str, body: ChooseLuts):
+        return call(lib.luts.choose, eid, body.cameras, body.files)
+
+    def _color(request: Request) -> dict:
+        try:
+            return color.clean({k: v if k == "look" else float(v) for k, v in request.query_params.items()})
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/color/table", dependencies=deps)
+    def color_table(request: Request):
+        return Response(color.table(_color(request)).astype("<f4").tobytes(), media_type="application/octet-stream")
+
+    @app.get("/color/cube", dependencies=deps)
+    def color_cube(request: Request):
+        return {"path": str(color.cube(_color(request), lib.color_tables))}
 
     @app.get("/projects/{pid}/takes", dependencies=deps)
     def takes(pid: str):

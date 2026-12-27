@@ -90,6 +90,9 @@ class Library:
         self.music = Music(self)
         from engine.markers import Markers
         self.markers = Markers(self)
+        from engine.luts import Luts
+        self.luts = Luts(self)
+        self.color_tables = self.root / "cache" / "color"  # engine/color.py makes them again when they're gone
 
     def free_to_remove(self) -> None:
         """Refuse to delete AI models while something may be using or fetching them."""
@@ -115,7 +118,7 @@ class Library:
     def event_config(self, event_id: str) -> Config:
         """The spike config for this event: its workspace is the run folder, its sources the footage."""
         return replace(self.settings.config(self.base), runs_dir=self.root / "events", run_name=event_id,
-                       footage_dir=self.event_dir(event_id) / "sources")
+                       footage_dir=self.event_dir(event_id) / "sources", event_luts=self.luts.for_config(event_id))
 
     def create_event(self, name: str, kind: str = "trip", note: str = "") -> dict:
         name = name.strip()
@@ -284,6 +287,19 @@ class Library:
                         return {"proxy": str((d / proxy[slot["take"]]).resolve()),
                                 "at": round((slot["take_in"] + slot["take_out"]) / 2, 2)}
         return self._event_poster(self.event_dir(events[0])) if events else None
+
+    def refresh_previews(self, event_id: str) -> None:
+        """Films keep playing the right previews after some were made again, with another LUT for one."""
+        now = {t["id"]: t for t in self._takes(self.event_dir(event_id))}
+        for r in self.q("select project_id from project_events where event_id = ?", (event_id,)):
+            d, changed = self.project_dir(r["project_id"]), False
+            takes = self._takes(d)
+            for t in takes:
+                new = now.get(t.get("event_take")) if t.get("event") == event_id else None
+                if new and new["key"] != t["key"] and abs(new["duration"] - t["duration"]) < 0.05:
+                    t["key"], t["proxy"], changed = new["key"], str((self.event_dir(event_id) / new["proxy"]).resolve()), True
+            if changed:
+                write_text(d / "takes.json", json.dumps(takes, indent=1))
 
     @staticmethod
     def _takes(d: Path) -> list[dict]:

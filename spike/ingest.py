@@ -31,6 +31,7 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mts", ".mkv"}
 SKIP_EXTS = {".lrf", ".insv", ".thm"}  # previews and unstitched 360 files
 PROXY_VERSION = 2
 TAKES_PARTIAL = "takes.partial.json"  # the recordings found, while their proxies are made
+_LOG = re.compile(r"\b[a-z]-?log", re.I)  # D-Log, V-Log, C-Log...
 SPLIT_GAP_S = 3.0  # creation_time has 1 s resolution; allow slack
 
 
@@ -58,10 +59,11 @@ class MediaFile:
     profile_hint: str = ""  # vendor tag naming a log or colour profile, if any
     gamma: str = ""  # capture gamma from vendor metadata, e.g. "s-log3-cine", "rec709", "hlg3"
     gamut: str = ""  # capture primaries from vendor metadata, e.g. "S-Gamut3.Cine"
+    lut: str = ""  # the LUT its preview was made with (engine/luts.py)
 
     @property
     def is_log(self) -> bool:
-        return "log" in self.gamma.lower()
+        return "log" in self.gamma.lower() or bool(_LOG.search(self.profile_hint))
 
     @property
     def display_size(self) -> tuple[int, int]:
@@ -176,7 +178,8 @@ def detect_vfr(stream: dict, times: list[float]) -> bool:
     return hi > lo * 1.5
 
 
-def probe_file(root: Path, path: Path, clock_offsets: dict[str, float]) -> MediaFile | None:
+def probe_file(root: Path, path: Path, clock_offsets: dict[str, float], quick: bool = False) -> MediaFile | None:
+    """`quick` leaves out whether the frame rate varies, which means reading into the file."""
     info = ff.probe(path)
     streams = info.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"
@@ -226,7 +229,7 @@ def probe_file(root: Path, path: Path, clock_offsets: dict[str, float]) -> Media
         bit_depth=depth,
         hdr=hdr,
         fps=_rate(video.get("avg_frame_rate")) or _rate(video.get("r_frame_rate")),
-        vfr=detect_vfr(video, ff.packet_times(path)),
+        vfr=not quick and detect_vfr(video, ff.packet_times(path)),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
         color_transfer=video.get("color_transfer", ""),
         color_primaries=video.get("color_primaries", ""),
@@ -278,7 +281,7 @@ def _scan_for(path: Path, marker: bytes, window: int, chunk: int = 16 << 20) -> 
     return None
 
 
-_PROFILE_WORDS = re.compile(r"d-?log|i-?log|log|hlg|hdr|rec\.?2020|bt\.?2020|10.?bit|flat|cine", re.I)
+_PROFILE_WORDS = re.compile(r"\b[a-z]-?log|log|hlg|hdr|rec\.?2020|bt\.?2020|10.?bit|flat|cine", re.I)
 
 
 def _profile_hint(ltags: dict) -> str:
@@ -463,9 +466,32 @@ def proxy_settings(cfg: Config, fps: int) -> str:
 
 
 def lut_for(m: MediaFile, cfg: Config) -> str | None:
-    """The camera's LUT, for clips its vendor metadata marks as log. Others stay as shot."""
+    """The LUT chosen for the video in the app, else its camera's in local.toml, for clips the vendor metadata marks
+    as log. Others stay as shot."""
+    if m.lut:
+        return m.lut
     lut = cfg.cameras.get(m.camera, {}).get("lut")
     return lut if lut and m.is_log else None
+
+
+def assign_luts(files: list[MediaFile], chosen: dict) -> None:
+    """Note on each video the LUT the person chose for it or for its camera. A camera that says which of its videos are
+    log gets the LUT on those; one that never says gets it on all of them but HDR, which has its own conversion."""
+    says = {m.camera for m in files if m.is_log}
+    for m in files:
+        m.lut = ""
+        if m.path in chosen["files"]:
+            m.lut = chosen["files"][m.path]
+        elif lut := chosen["cameras"].get(m.camera):
+            m.lut = lut if m.is_log or (m.camera not in says and not m.hdr) else ""
+
+
+def lut_filter(path: str | Path) -> str:
+    """ffmpeg's filter for a LUT file, whatever its folder is called. `trilinear` is what a graphics card does too."""
+    p = Path(path).as_posix()
+    for layer in ("\\':", "\\'[],;"):  # once for the option, once for the graph
+        p = "".join("\\" + c if c in layer else c for c in p)
+    return f"lut3d=file={p}:interp=trilinear"
 
 
 def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int = 30) -> None:
@@ -479,7 +505,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
         f = [x for x in (tonemap_filter(files[part.path].hdr),) if x]
         lut = lut_for(files[part.path], cfg)
         if lut:
-            f.append(f"lut3d=file='{Path(lut).as_posix()}'")
+            f.append(lut_filter(lut))
         f += [
             f"scale='if(gt(iw,ih),-2,min({h},iw))':'if(gt(iw,ih),min({h},ih),-2)'",
             "setsar=1", f"fps={fps}", "format=yuv420p",
@@ -523,6 +549,8 @@ def ingest(cfg: Config, footage: Path, fps: int = 30, make_proxies: bool = True)
         else:
             unreadable.append(p.relative_to(footage).as_posix())
     write_text(run_dir / "unreadable.json", json.dumps(unreadable))
+    if cfg.event_luts:
+        assign_luts(files, cfg.event_luts)
     with writing(run_dir / "media.jsonl") as f:
         for m in files:
             f.write(json.dumps(asdict(m)) + "\n")

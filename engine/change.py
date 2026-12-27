@@ -14,6 +14,7 @@ from pathlib import Path
 
 from spike.files import write_text
 from engine import edit
+from engine.color import LOOKS, SLIDERS
 from engine.edit import Cut
 from spike import logs
 from spike.config import Config
@@ -25,12 +26,14 @@ POOL_MAX = 80  # unused shots offered to the model
 OP_SCHEMA = {
     "type": "object",
     "properties": {
-        "op": {"type": "string", "enum": sorted(edit.OPS)},
+        "op": {"type": "string", "enum": sorted(edit.OPS - {"color", "copy_color"})},
         "chapter": {"type": "integer"}, "index": {"type": "integer"},
         "alternate": {"type": "integer"}, "shot": {"type": "string"},
         "in": {"type": "number"}, "out": {"type": "number"},
         "to_chapter": {"type": "integer"}, "to_index": {"type": "integer"},
         "seconds": {"type": "number"}, "item": {"type": "integer"}, "locked": {"type": "boolean"},
+        **{k: {"type": "integer", "minimum": -100, "maximum": 100} for k in SLIDERS},
+        "look": {"type": "string", "enum": [*LOOKS, "none"]}, "on": {"type": "boolean"},
     },
     "required": ["op"],
 }
@@ -60,7 +63,14 @@ earlier operations in your reply remove or move clips):
   the weakest clips to drop or the best unused ones to add. Prefer it for "shorter", "longer", "less of".
 - add_must_have {item}: put a missing must-have back
 - lock {chapter, index, locked}: keep a clip through later changes
-Give each operation only the fields it lists. Never touch locked clips. Use only shots listed. If nothing fits the request, reply with no operations
+- adjust {chapter?, index?, exposure?, contrast?, highlights?, shadows?, whites?, blacks?, temperature?, tint?,
+  vibrance?, saturation?, hue?, look?}: change the color of one clip, of a whole chapter (leave out index) or of the
+  whole film (leave out both). Numbers from -100 to 100 are added to what is there: 15 is a little, 30 is clear, 60 is
+  strong. temperature + is warmer, exposure + is brighter, vibrance is the gentle way to more color. look is one of
+  warm, cool, vivid, soft, film, bw (black and white) or none, only when a whole style is asked for.
+  "Warmer and brighter" is one adjust with temperature and exposure. Use this for anything about light or color.
+- auto_color {chapter?, index?, on}: even out brightness and color by itself, as for "fix the colors"
+Give each operation only the fields it lists. Never touch locked clips, except their color. Use only shots listed. If nothing fits the request, reply with no operations
 and say why in the message."""
 
 

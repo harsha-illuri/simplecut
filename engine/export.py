@@ -60,6 +60,12 @@ def choice(lib, options: dict) -> dict:
     return out
 
 
+def colors(lib, slots: list[dict]) -> list[str | None]:
+    """Each clip's color table as a file."""
+    from engine import color
+    return [str(color.cube(v, lib.color_tables)) if (v := color.of(s)) else None for s in slots]
+
+
 def size_bytes(mbps: float, seconds: float) -> int:
     return int((mbps + AUDIO_MBPS) * 1e6 / 8 * seconds)
 
@@ -84,7 +90,12 @@ def originals(lib, run_dir: Path) -> dict[str, Original]:
         if event not in media:
             media[event] = _media(event / "media.jsonl")
         parts = [p["path"] for p in t["parts"]]
-        if all(p in media[event] and (event / "sources" / p).is_file() for p in parts):
+        for p in parts:  # the library may have moved since the previews were made
+            m = media[event].get(p)
+            if m and m.lut and not Path(m.lut).exists():
+                m.lut = str(lib.luts.dir / Path(m.lut).name)
+        if all(p in media[event] and (event / "sources" / p).is_file() and
+               (not media[event][p].lut or Path(media[event][p].lut).exists()) for p in parts):
             out[t["id"]] = Original(event / "sources", {p: media[event][p] for p in parts})
     return out
 

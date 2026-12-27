@@ -28,7 +28,7 @@ from spike import ff, logs, moments as mo
 from spike.audio import load_audio
 from spike.config import Config, load_config
 from spike.files import write_text
-from spike.ingest import MediaFile, Take, encoder_args, load_takes, lut_for, tonemap_filter
+from spike.ingest import MediaFile, Take, encoder_args, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
 
 FPS = 30
@@ -55,6 +55,7 @@ class Clip:
     out_lo: float | None = None    # cutting into talk or another clip; None where nothing is known
     out_hi: float | None = None
     keep: bool = False  # the user set its edges by hand: they stay where they are, on a beat or not
+    color: str | None = None  # the .cube file of its color adjustments (engine/color.py)
 
     @property
     def length(self) -> float:
@@ -194,7 +195,9 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
         grade = [x for x in (tonemap_filter(m.hdr) if m else None,) if x]
         lut = lut_for(m, cfg) if m else None
         if lut:
-            grade.append(f"lut3d=file='{Path(lut).as_posix()}'")
+            grade.append(lut_filter(lut))
+        if c.color:
+            grade.append(lut_filter(c.color))
         chains.append(f"[{i}:v]{','.join([*grade, f'fps={FPS}:start_time=0', 'setsar=1'])}[v{i}]")
         chains.append(f"[{i}:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[a{i}]"
                       if not m or m.has_audio else f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.3f}[a{i}]")
@@ -247,13 +250,17 @@ def mix(video: Path, music: Path, out: Path, duration: float, natural: float, du
 def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, height: int = 720,
                natural: float = 1.0, duck: bool = True, snap: bool = True, music_level: float = 0.3,
                beat_times: np.ndarray | None = None, duck_ratio: float = 8,
-               originals: dict[str, Original] | None = None, encode: list[str] | None = None) -> dict:
+               originals: dict[str, Original] | None = None, encode: list[str] | None = None,
+               colors: list[str | None] | None = None) -> dict:
     """Render the plan over `music`. Pass `beat_times` when the music is a prepared bed whose beats are known,
-    `originals` (by take) to cut from the original videos, and `encode` for the ffmpeg video encoder arguments."""
+    `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
+    `colors` for each clip's color table, in order."""
     run_dir = cfg.run_dir
     plan = json.loads(plan_path.read_text())
     takes = {t.id: t for t in load_takes(run_dir)}
     clips = clips_from_plan(plan, run_dir)
+    for c, color in zip(clips, colors or []):
+        c.color = color
     t0 = time.monotonic()
     planned_total = sum(c.length for c in clips)
     music_len = float(ff.probe(music)["format"]["duration"])
