@@ -74,7 +74,7 @@ export type Edit =
 
 export interface Lut { id: string; name: string; path: string; events?: number }
 /** One camera's videos: how many, how many in a flat log profile, and one to look at. */
-export interface CameraRow { camera: string; videos: number; log: number; hdr: boolean; sample: { path: string; at: number }; lut?: string | null }
+export interface CameraRow { camera: string; videos: number; log: number; hdr: boolean; sample: { path: string; at: number }; lut?: string | null; /** Someone said so, even if it's none. */ chosen?: boolean }
 export interface EventLuts { cameras: CameraRow[]; videos: Record<string, string | null>; stale: number }
 
 export interface Marker { id: string; event: string; note: string; found: boolean; take: string | null; take_in: number | null; take_out: number | null; state?: 'in_cut' | 'missing' | 'skipped' | 'not_found' | 'no_cut'; clip?: { chapter: number; index: number } | null }

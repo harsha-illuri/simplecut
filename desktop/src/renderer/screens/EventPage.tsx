@@ -8,13 +8,14 @@ import { baseName, bytes, dayRange, here, KINDS, minutes, plural, reasonWords, t
 import { analyze, analyzeItems, Controls, deleteEvent, openRecordings } from './Events'
 import { AddFootageSheet } from './Footage'
 import { Analysis } from './Home'
+import { EventLutsSheet, LutNotices, lutItems, useEventLuts, useLuts } from './Luts'
 import { NamePeopleSheet } from './People'
 import { RunPanel } from './Run'
 
 /** One event: its name, kind and note, and every video in it with how far its analysis is and what the films use. */
 export function EventPage({ event: e }: { event: FootageEvent }) {
   const s = useSummary(e.id), files = useData<EventFiles>(`events/${e.id}/files`), projects = useProjects()
-  const job = useJob(e.job), dropped = droppedOnEvent.use()
+  const job = useJob(e.job), dropped = droppedOnEvent.use(), luts = useEventLuts(e), [coloring, setColoring] = useState(false)
   const [name, setName] = useState(e.name), [note, setNote] = useState(e.note), [adding, setAdding] = useState(false), [naming, setNaming] = useState(false)
   useEffect(() => { setName(e.name) }, [e.name])
   const change = (body: object) => act('PATCH', `events/${e.id}`, body)
@@ -42,13 +43,14 @@ export function EventPage({ event: e }: { event: FootageEvent }) {
       <span className="grow" />
       {!!used.length && <Button variant="ghost" icon="film" {...menuButton('Films', used.map((p) => ({ label: p.title, onSelect: () => { const q = projects.find((x) => x.id === p.id); if (q) openProject(q) } })))}>In {plural(used.length, 'film')}</Button>}
       <IconButton icon="more" label="More" title={used.length ? "More. Films use this event, so it can't be deleted." : 'More'} data-testid="eventMore" {...menuButton('More', [
-        ...(e.analysis === 'ready' ? [...analyzeItems(e, true, false), null] : []), { label: 'Delete event…', danger: true, disabled: !!used.length, onSelect: () => deleteEvent(e) }])} />
+        ...(e.analysis === 'ready' ? [...analyzeItems(e, true, false), null] : []), { label: 'Camera LUTs…', icon: 'contrast', disabled: !e.sources, 'data-testid': 'eventLuts', onSelect: () => setColoring(true) }, null, { label: 'Delete event…', danger: true, disabled: !!used.length, onSelect: () => deleteEvent(e) }])} />
     </div>
-    <Copying event={e} />
+    <Copying event={e} /><LutNotices event={e} luts={luts} onOpen={() => setColoring(true)} />
     {shown && <RunPanel event={e} />}
     {!!offline.length && <Notice kind="warning">{offline.length === 1 ? `“${baseName(offline[0]!.path)}” is offline. Connect its drive, or put it back where it was.` : `${offline.length} videos or folders are offline. Connect their drive, or put them back where they were.`}</Notice>}
     {files && <RecordingsGrid event={e} files={files} remove={remove} />}
     {(adding || !!dropped.length) && <AddFootageSheet event={e} dropped={dropped.length ? dropped : undefined} onClose={() => { setAdding(false); droppedOnEvent.set([]) }} />}
+    {coloring && <EventLutsSheet event={e} luts={luts} onClose={() => setColoring(false)} />}
     {naming && <NamePeopleSheet event={e} onClose={() => setNaming(false)} />}
   </div>
 }
@@ -87,6 +89,7 @@ function message({ files, recording: r }: VideoTile): [string, 'trouble' | 'atte
 const STEPS = [['preview', 'Preview', 'play'], ['shots', 'Shots', 'shots'], ['sound', 'Sound', 'sound'], ['faces', 'Faces', 'person'], ['described', 'Description', 'describe']] as const
 
 export function RecordingsGrid({ event, files, project, remove }: { event: FootageEvent; files: EventFiles; project?: Project; remove?: (v: VideoTile) => void }) {
+  const luts = useEventLuts(event), allLuts = useLuts()
   const [filter, setFilter] = useState<'all' | 'used' | 'unused'>('all'), [search, setSearch] = useState('')
   const tiles: VideoTile[] = [...files.recordings.map((r) => ({ id: r.id, name: r.files[0]?.name ?? r.id, files: r.files, recording: r })), ...(project ? [] : files.new_files.map((f) => ({ id: f.path, name: f.name, files: [f] })))]
   const fresh = files.new_files.filter((f) => !f.unreadable && f.online), has = (s?: string | null) => !!s?.toLowerCase().includes(search.trim().toLowerCase())
@@ -112,7 +115,7 @@ export function RecordingsGrid({ event, files, project, remove }: { event: Foota
         return <VideoCard key={v.id} image={frame(r?.proxy ?? original, r ? r.duration / 2 : 1, 420)} name={v.name} note={note} time={r ? timecode(r.duration) : undefined} title={v.files.map((f) => f.path).join('\n')}
           badge={films.length ? project ? 'In this film' : `In ${films.join(', ')}` : undefined} data-testid={r ? `recordingTile-${r.id}` : `newVideo-${v.name}`} onOpen={() => open(v)}
           onContextMenu={(m) => menuAt(m, v.name, [{ label: 'Open in recordings', disabled: event.analysis !== 'ready' || !r, onSelect: () => open(v) }, { label: `Show in ${here.files}`, disabled: !original, onSelect: () => show(v) },
-            ...(remove ? [null, { label: 'Remove from event…', danger: true, disabled: !!r?.films.length || event.analysis === 'analysing', onSelect: () => remove(v) }] : [])])}>
+            ...(project ? [] : lutItems(event, luts, allLuts, v.files.map((f) => f.path))), ...(remove ? [null, { label: 'Remove from event…', danger: true, disabled: !!r?.films.length || event.analysis === 'analysing', onSelect: () => remove(v) }] : [])])}>
           <span data-testid="videoSteps"><StepStrip steps={steps} /></span>
           {said && <span className="wrap" data-testid="videoMessage" title={r?.problems.map((p) => `${timecode(p.start)}–${timecode(p.end)}: ${reasonWords(p.reason)}`).join('\n')}><Status dot={said[1]}>{said[0]}</Status></span>}
         </VideoCard>

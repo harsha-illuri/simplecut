@@ -151,6 +151,11 @@ def test_titles_are_drawn_where_they_go():
             titles.clean(bad)
 
 
+def test_a_chapters_name_reads_as_in_the_app():
+    assert titles.chapter("Day 2026-03-02") == "March 2" and titles.chapter("2026-03-02 (2026-03-02)") == "March 2"
+    assert titles.chapter("The long lunch") == "The long lunch"
+
+
 def test_words_fade_over_the_clip(tmp_path):
     path = source(tmp_path, "color=gray:s=640x360:r=30")
     png = titles.picture({"text": "Hello"}, 640, 360, tmp_path / "words")

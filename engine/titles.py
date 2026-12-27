@@ -9,6 +9,8 @@ import functools
 import hashlib
 import io
 import json
+import re
+from datetime import date
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -36,6 +38,20 @@ def clean(title: dict | None) -> dict:
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 20:
         raise ValueError("a title shows for 1 to 20 seconds")
     return {"text": text or note, "note": note if text else "", "place": place, "seconds": seconds}
+
+
+def chapter(name: str) -> str:
+    """A chapter's name as the app shows it (chapterTitle in desktop/src/renderer/app/words.ts)."""
+    def day(m: re.Match) -> str:
+        try:
+            d = date.fromisoformat(m[0])
+        except ValueError:
+            return m[0]
+        return f"{d:%B} {d.day}"
+    out = re.sub(r"\d{4}-\d{2}-\d{2}", day, name)
+    out = re.sub(r"^Day (?=[A-Za-z])", "", out)
+    twice = re.fullmatch(r"(.+) \((.+)\)", out)
+    return twice[1] if twice and twice[1] == twice[2] else out
 
 
 @functools.lru_cache(maxsize=64)

@@ -10,6 +10,7 @@ export const icons = {
   'clock': '<path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M10 6v4.300l2.800 1.700" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
   'close': '<path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
   'computer': '<path d="M2.500 4h15v9h-15zM10 13v3.500M6.500 16.500h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
+  'contrast': '<path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/>',
   'describe': '<path d="M3 4h14v9.500H9.500L6 16.700V13.500H3zM6.500 7.500h7M6.500 10.300h4.500" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
   'drive': '<path d="M5 4h10l2.500 7.500V16h-15v-4.500zM2.500 11.500h15M14.500 13.800v.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',
   'envelope': '<path d="M2.500 5h15v10.500h-15zM3 5.500l7 5.500 7-5.500" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>',

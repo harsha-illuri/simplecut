@@ -104,11 +104,12 @@ export function TextArea({ label, hideLabel, value, onChange, attention, placeho
   </div>
 }
 
-/** A value people judge by feel. `onCommit` runs when it's let go. */
-export function Slider({ label, hideLabel, min = 0, max = 100, step = 1, value, format, onChange, onCommit, disabled, ...rest }: Id & { disabled?: boolean; label: string; hideLabel?: boolean; min?: number; max?: number; step?: number; value: number; format?: (v: number) => string; onChange: (v: number) => void; onCommit?: (v: number) => void }) {
+/** A value people judge by feel. `onCommit` runs when it's let go; a double-click goes back to `origin`. */
+export function Slider({ label, hideLabel, min = 0, max = 100, step = 1, value, format, origin, onChange, onCommit, disabled, ...rest }: Id & { origin?: number; disabled?: boolean; label: string; hideLabel?: boolean; min?: number; max?: number; step?: number; value: number; format?: (v: number) => string; onChange: (v: number) => void; onCommit?: (v: number) => void }) {
   const id = useId()
   const commit = () => onCommit?.(value)
-  return <div className="slider">
+  const back = origin === undefined ? undefined : () => { onChange(origin); onCommit?.(origin) }
+  return <div className="slider" onDoubleClick={back} title={back && 'Double-click to put it back'}>
     <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'muted'}>{label}</label>
     <input id={id} {...rest} disabled={disabled} type="range" min={min} max={max} step={step} value={value} aria-valuetext={format?.(value)} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
     {format && <span className="slider-value time">{format(value)}</span>}
@@ -419,6 +420,11 @@ export function ClipTile({ image, name, time, seconds, locked, flagged, selected
     <Picture src={image} /><span className="scrim" /><span className="clip-cap"><span className="clip-name grow clip-text">{name}</span>{' '}<span className="clip-time time">{time}</span></span>
     {(locked || flagged) && <span className="mark mark-sm"><Icon name={locked ? 'lock' : 'flag'} size={16} /></span>}
     {' '}{change && <span className="clip-change"><Tag tone="proposal">{change}</Tag></span>}</button>
+}
+
+/** A way a clip could look, shown on the clip itself. Press it to use it. */
+export function LookTile({ image, name, selected, ...rest }: Press & { image?: string; name: string; selected: boolean }) {
+  return <button type="button" role="radio" aria-checked={selected} {...rest} className="look"><span className="pic look-picture"><Picture src={image} />{selected && <span className="mark mark-sm"><Icon name="check" size={16} /></span>}</span><span className="note clip-text">{name}</span></button>
 }
 
 /** How the film divides between people and places. */

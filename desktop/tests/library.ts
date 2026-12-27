@@ -40,7 +40,7 @@ export class Library {
   }
 
   private watch(page: Page): void {
-    page.on('console', (m) => { if (m.type() === 'error') this.errors.push(m.text()) })
+    page.on('console', (m) => { if (m.type() === 'error') this.errors.push(`${m.text()} ${m.location().url}`) })
     page.on('pageerror', (e) => this.errors.push(String(e.stack ?? e)))
   }
 

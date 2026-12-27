@@ -174,6 +174,7 @@ class Luts:
         rows = self._rows(files, lambda m: original(m.path)[0])
         for r in rows:
             r["lut"] = c["cameras"].get(r["camera"])
+            r["chosen"] = r["camera"] in c["cameras"]  # "none" can be a choice too
         want = [MediaFile(**vars(m)) for m in files if m.path in done]
         was = {m.path: m.lut for m in want}
         assign_luts(want, self.for_config(event_id))

@@ -1,18 +1,19 @@
 import { type DragEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, ClipTile, Composer, EmptyState, Icon, IconButton, LaneClip, LaneHandles, menuAt, menuButton, type MenuEntry, Notice, Panel, ProgressRing, Scrubber, SegmentedControl, Slider, SplitBar, STORYBOARD_SCALE, SwapTile, Tag, ToggleButton, Transport, TrimStrip } from '../components'
+import { Button, Checkbox, ClipTile, Composer, EmptyState, Icon, IconButton, LaneClip, LaneHandles, menuAt, menuButton, type MenuEntry, Notice, Panel, ProgressRing, Scrubber, SegmentedControl, Slider, SplitBar, STORYBOARD_SCALE, SwapTile, Tag, ToggleButton, Transport, TrimStrip } from '../components'
 import type { IconName } from '../design/icons'
 import { errorText, isActive } from '../../shared/jobs'
 import type { Candidate, ChangeRecord, Edit, Marker, Plan, PlanClip, Project, Segment, Story, Take, TimelineClip } from '../../shared/types'
 import { act, ask, file, frame, filmNotice, say, useData, useProjectJob, useTracks } from '../app/api'
-import { type FilmControl, useFilm } from '../app/film'
+import { type FilmControl, lookOf, useFilm } from '../app/film'
 import { useFiles, useSegments } from '../app/library'
 import { signal } from '../app/signal'
 import { confirm, cutTimeline, go, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
+import { ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
 import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
-interface Pos { chapter: number; index: number }
+export interface Pos { chapter: number; index: number }
 const key = (p: Pos) => `${p.chapter}.${p.index}`
 const same = (a: Pos, b: Pos) => a.chapter === b.chapter && a.index === b.index
 const seconds = (s: number) => `${s.toFixed(1)} s`
@@ -34,7 +35,7 @@ export function useClips(plan: Plan | null | undefined, project: Project): Clip[
     }))
   }, [plan, timeline, segments, takes])
 }
-const picture = (c: Clip, w = 320) => frame(c.proxy, (c.clip.take_in + c.clip.take_out) / 2, w)
+const picture = (c: Clip, w = 320) => frame(c.proxy, (c.clip.take_in + c.clip.take_out) / 2, w, { look: lookOf(c.clip.color) })
 
 /** The clip that plays is the one that's selected; choosing one shows it. */
 export function useSelection(film: FilmControl, clips: Clip[]) {
@@ -79,6 +80,9 @@ export function useFilmKeys(film: FilmControl, seek: (t: number) => void, more: 
   }, [])
 }
 
+/** Changes that leave every clip where it is: one asked for during another waits its turn, and the selection stays. */
+const WAITS = new Set<Edit['op']>(['undo', 'color', 'auto_color', 'copy_color', 'frame', 'speed', 'steady', 'title', 'titles'])
+
 /** The storyboard and the clip on its own: one page, with the same film and the same selection. */
 export function CutPage({ project: p, onNote }: { project: Project; onNote: (note: string | null) => void }) {
   const plan = usePlan(p)
@@ -93,9 +97,9 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
   const chapter = plan.chapters[at.pos.chapter]!
   const saving = useRef<Promise<void> | null>(null)
   const edit = async (e: Edit, keep: Pos = at.pos): Promise<void> => {
-    if (saving.current) { if (e.op !== 'undo') return; await saving.current; return edit(e, keep) }  // ⌘Z pressed twice undoes twice
+    if (saving.current) { if (!WAITS.has(e.op)) return; await saving.current; return edit(e, keep) }  // ⌘Z pressed twice undoes twice, and a slider let go keeps its value
     setBusy(true)
-    saving.current = act('POST', `projects/${p.id}/plan/edit`, e, ofProjects).then((ok) => { if (ok) setChosen(keep); saving.current = null; setBusy(false) })
+    saving.current = act('POST', `projects/${p.id}/plan/edit`, e, ofProjects).then((ok) => { if (ok && !WAITS.has(e.op)) setChosen(keep); saving.current = null; setBusy(false) })
     await saving.current
   }
   const remove = async (c: Clip) => {
@@ -133,7 +137,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
             <Button variant="danger" icon="trash" disabled={at.clip.locked && !marked(at.clip)} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
       : <><div className="cut-board"><View /><div className="scroll stack board" data-testid="storyboard"><Notices {...shared} onBusy={setBusy} />
         {plan.chapters.map((c, i) => <Chapter key={i} {...shared} name={c.name} chapter={i} menu={menu} />)}</div><ChangeBox project={p} /></div>
-        <aside className="cut-rest side-scroll"><Balance {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
+        <aside className="cut-rest side-scroll"><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
   </main>
 }
 
@@ -145,7 +149,7 @@ function View() {
 }
 
 interface Played { project: Project; film: FilmControl; clips: Clip[]; at: Clip; choose: (p: Pos) => void; seek: (t: number) => void }
-interface Shared extends Played { plan: Plan; edit: (e: Edit, keep?: Pos) => Promise<void>; busy: boolean }
+export interface Shared extends Played { plan: Plan; edit: (e: Edit, keep?: Pos) => Promise<void>; busy: boolean }
 
 // MARK: the film
 
@@ -244,6 +248,13 @@ function Balance({ project: p, plan, clips }: Shared) {
     {aim && <div className="row between nowrap"><span className="muted">Asked for {aim.replace(/^./, (c) => c.toLowerCase())}</span><Button size="sm" title="Change the answer in the story, then cut again" onClick={() => go({ page: 'story' })}>Change</Button></div>}</Panel>
 }
 
+/** What applies to every clip at once. */
+function Whole({ plan, edit, busy }: Shared) {
+  const firsts = plan.chapters.flatMap((c) => c.slots[0] ?? []), named = firsts.length > 0 && firsts.every((s) => s.title)
+  return <Panel><div className="stack" style={{ gap: 'var(--space-2)' }}><span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
+    <span title="Each chapter's name shows over its first clip"><Checkbox label="Show chapter names" checked={named} disabled={busy} data-testid="chapterNames" onChange={(on) => void edit({ op: 'titles', on })} /></span></div></Panel>
+}
+
 function LastChange({ project: p, onUndo }: { project: Project; onUndo: () => void }) {
   const last = useData<ChangeRecord | null>(`projects/${p.id}/change`), job = useProjectJob(p, 'change')
   if (isActive(job) || job?.state === 'failed' || !last) return null
@@ -263,7 +274,16 @@ function ChangeBox({ project: p }: { project: Project }) {
 
 // MARK: one clip
 
-function ClipPanel({ project: p, plan, at, edit }: Shared) {
+const clipTab = signal<'shot' | 'color' | 'frame' | 'title'>('shot')
+/** The selected clip: what it is, and what can be done to it. */
+function ClipPanel(shared: Shared) {
+  const tab = clipTab.use(), { film, at } = shared, id = key(at.pos)
+  useEffect(() => () => film.try(id, null), [])
+  return <Panel className="clip-panel"><SegmentedControl label="What to change about this clip" value={tab} onChange={(t) => { film.try(id, null); clipTab.set(t) }} data-testid="clipTab" options={[{ value: 'shot', label: 'Shot' }, { value: 'color', label: 'Color' }, { value: 'frame', label: 'Frame' }, { value: 'title', label: 'Title' }]} />
+    {tab === 'shot' ? <ClipShotTab {...shared} /> : tab === 'color' ? <ClipColorTab {...shared} /> : tab === 'frame' ? <ClipFrameTab {...shared} /> : <ClipTitleTab {...shared} />}</Panel>
+}
+
+function ClipShotTab({ project: p, plan, at, edit }: Shared) {
   const { clip, pos } = at, segments = useSegments(p.events), takes = useData<Take[]>(`projects/${p.id}/takes`), files = useFiles(p.events), markers = useData<Marker[]>(`projects/${p.id}/markers`) ?? []
   const [more, setMore] = useState<Candidate[] | null>(null)
   const describe = (shot: string) => segments.find((s) => s.id === shot)?.desc?.summary ?? shot, proxy = (take?: string) => takes?.find((t) => t.id === take)?.proxy
@@ -271,7 +291,7 @@ function ClipPanel({ project: p, plan, at, edit }: Shared) {
   const take = takes?.find((t) => t.id === clip.take), from = take?.event ? files[p.events.indexOf(take.event)]?.recordings.find((r) => r.id === (take.event_take ?? take.id)) : undefined
   const source = from && [`From ${from.files[0]?.name ?? from.id} at ${timecode(clip.take_in)}`, from.camera, from.created && wallClock(from.created)].filter(Boolean).join(' · ')
   const chapter = plan.chapters[pos.chapter]!, alternates = clip.alternates ?? []
-  return <Panel className="clip-panel">
+  return <>
     <div className="clip-head"><div className="grow"><p className="note quiet" data-testid="clipPosition">{chapterTitle(chapter.name)} · clip {pos.index + 1} of {chapter.slots.length}</p></div>
       <ToggleButton on={!!clip.locked} icon={clip.locked ? 'lock' : 'unlock'} onLabel="Locked" disabled={mine} data-testid="lockClip" onChange={(on) => edit({ op: 'lock', ...pos, locked: on })}
         title={mine ? 'Your marked moments stay locked; delete the marker in the recording to unlock' : 'Locked clips stay when a chapter gets shorter and when you ask for changes'}>Lock</ToggleButton></div>
@@ -285,7 +305,7 @@ function ClipPanel({ project: p, plan, at, edit }: Shared) {
       {!more && <Button wide icon="search" title="Find unused shots from this chapter's days that could replace this clip" data-testid="moreLikeThis" onClick={() => ask<Candidate[]>('GET', `projects/${p.id}/plan/candidates?chapter=${pos.chapter}&index=${pos.index}`).then(setMore, (e: Error) => say(e.message))}>More like this</Button>}
     </section>}
     <span className="grow" />{source && <p className="note quiet" data-testid="clipSource">{source}</p>}
-  </Panel>
+  </>
 }
 
 /** Trimming the selected clip, wherever it's dragged from: the strip, the timeline or the buttons. The end clicks onto
@@ -298,7 +318,7 @@ function useTrim({ project: p, at, film, edit, onEdge }: { project: Project; at:
   const drag = (to: Span, edge: 'start' | 'end') => {
     last.current = to
     setMoved({ span: to, edge }); onEdge(`${edge === 'start' ? 'Start' : 'End'} · ${seconds(to[1] - to[0])}`)
-    film.peek(file(proxy) ?? null, Math.max(0, edge === 'start' ? onTake(to[0]) : onTake(to[1]) - 1 / 30))
+    film.peek(file(proxy) ?? null, Math.max(0, edge === 'start' ? onTake(to[0]) : onTake(to[1]) - 1 / 30), key(pos))
   }
   const drop = async () => {
     const to = last.current
@@ -314,15 +334,16 @@ type Trimming = ReturnType<typeof useTrim>
 
 const FRAMES = 8
 /** The part in use inside the footage it may use. */
-function Trim({ at: { pos, proxy }, edit, busy, trim: { c, lo, hi, span: [a, b], length, delta, edge, onTake, fit, drag, drop } }: Shared & { trim: Trimming }) {
+function Trim({ at: { pos, proxy, clip }, edit, busy, trim: { c, lo, hi, span: [a, b], length, delta, edge, onTake, fit, drag, drop } }: Shared & { trim: Trimming }) {
+  const look = lookOf(clip.color), speed = clip.speed ?? 1
   const nudge = (name: string, value: number, id: string, make: (d: number) => Span) => <span className="row nowrap"><span className="muted">{name}</span><span className="nudge-value">{seconds(value)}</span>
     {[-1, -0.5, 0.5, 1].map((d) => { const words = `${name} ${Math.abs(d) === 1 ? '1 second' : 'half a second'} ${d < 0 ? 'earlier' : 'later'}`
       return <Button key={d} size="sm" disabled={busy} aria-label={`${d < 0 ? '−' : '+'}${Math.abs(d) === 1 ? '1' : '½'}, ${words}`} title={words} data-testid={`${id}${d > 0 ? '+' : ''}${d.toFixed(1)}`} onClick={() => edit({ op: 'trim', ...pos, ...((s) => ({ in: s[0], out: s[1] }))(make(d)) })}>{d < 0 ? '−' : '+'}{Math.abs(d) === 1 ? '1' : '½'}</Button> })}</span>
-  return <Panel className="trim-panel"><div className="row nowrap"><span className="type-control-label" data-testid="clipLength" data-seconds={length.toFixed(1)}>Using {seconds(length)} of {seconds(hi - lo)}</span>
+  return <Panel className="trim-panel"><div className="row nowrap"><span className="type-control-label" data-testid="clipLength" data-seconds={length.toFixed(1)}>Using {seconds(length)} of {seconds(hi - lo)}{speed !== 1 && `, ${seconds(length / speed)} in the film`}</span>
       {edge ? <span data-testid="trimLabel"><Tag tone="selected">{delta >= 0 ? '+' : '−'}{Math.abs(delta).toFixed(1)} s · {seconds(length)}</Tag></span>
         : <span className="note quiet clip-text" title={`Hold ${here.mac ? '⌘' : 'Ctrl'} to place the end between beats`}>{c.trimmed ? 'Set by hand: its edges stay where you put them' : c.snapped ? 'Ends on the beat' : 'Drag either end into the rest of the shot'}</span>}
       <span className="grow" /><div className="row nowrap dense nudges">{nudge('Start', a - lo, 'trimIn', (d) => [c.in + d, c.out])}{nudge('End', b - lo, 'trimOut', (d) => [c.in, c.out + d])}</div></div>
-    <TrimStrip length={hi - lo} value={[a - lo, b - lo]} frames={Array.from({ length: FRAMES }, (_, i) => frame(proxy, onTake(lo + (hi - lo) * (i + 0.5) / FRAMES), 240))}
+    <TrimStrip length={hi - lo} value={[a - lo, b - lo]} frames={Array.from({ length: FRAMES }, (_, i) => frame(proxy, onTake(lo + (hi - lo) * (i + 0.5) / FRAMES), 240, { look }))}
       fit={(which, to, free) => { const [x, y] = fit(which, to + lo, free); return [x - lo, y - lo] }}
       onChange={([x, y], which) => drag([x + lo, y + lo], which)} onCommit={() => void drop()} /></Panel>
 }
@@ -363,7 +384,7 @@ export function Lanes({ project: p, clips, at, film, choose, seek, whole, plan, 
     v.scrollTo({ left: (a + b) / 2 - v.clientWidth / 2 })
   }, [at.start, scale])
   // While an edge is dragged it stays under the mouse, and the clips on that side make room.
-  const which = clips.indexOf(at), grow = trim?.edge ? trim.delta : 0
+  const which = clips.indexOf(at), grow = trim?.edge ? trim.delta / trim.c.speed : 0
   const put = (c: Clip, i = clips.indexOf(c)) => ({ start: c.start + (trim?.edge === 'end' ? i > which ? grow : 0 : i <= which ? -grow : 0), length: c.length + (i === which ? grow : 0) })
   const chapters = plan?.chapters.flatMap((c, i) => { const mine = clips.filter((x) => x.pos.chapter === i); if (!mine.length) return []; const a = put(mine[0]!), b = put(mine.at(-1)!); return [{ i, name: chapterTitle(c.name), first: mine[0]!, start: a.start, length: b.start + b.length - a.start }] }) ?? []
   const scrub = (e: PointerEvent<HTMLElement>) => seek(Math.min(total, Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / scale)))
@@ -378,7 +399,7 @@ export function Lanes({ project: p, clips, at, film, choose, seek, whole, plan, 
         return <LaneClip key={key(c.pos)} kind="film" left={start * scale} width={wide(length)} image={picture(c, 160)} selected={c === at} mark={whole || length * scale < 40 ? undefined : marked(c.clip) ? 'flag' : c.clip.locked ? 'lock' : undefined}
           aria-label={[c.name, seconds(length), marked(c.clip) ? 'your marked moment' : c.clip.locked && 'locked'].filter(Boolean).join(', ')} title={open ? `${c.name} · ${seconds(length)}. Double-click to see its recording` : `${c.name} · ${seconds(length)}`} data-testid={whole ? undefined : `lane-${c.clip.shot}`}
           onClick={() => choose(c.pos)} onDoubleClick={open && (() => open(c))} onContextMenu={menu && ((e) => { choose(c.pos); menuAt(e, c.name, menu(c)) })} /> })}
-        {trim && <LaneHandles left={put(at).start * scale} width={wide(put(at).length)} onDrag={(edge, by, free) => trim.drag(trim.fit(edge, (edge === 'start' ? trim.c.in : trim.c.out) + by / scale, free), edge)} onDrop={() => void trim.drop()}
+        {trim && <LaneHandles left={put(at).start * scale} width={wide(put(at).length)} onDrag={(edge, by, free) => trim.drag(trim.fit(edge, (edge === 'start' ? trim.c.in : trim.c.out) + by / scale * trim.c.speed, free), edge)} onDrop={() => void trim.drop()}
           onNudge={(edge, by) => { trim.drag(trim.fit(edge, (edge === 'start' ? trim.c.in : trim.c.out) + by / 2, true), edge); void trim.drop() }} />}</div>
       {whole && <div className="lane-row" style={{ height: 16 }} title="Cuts moved onto a beat">{clips.filter((c) => c.line?.snapped).map((c) => <span key={key(c.pos)} className="on-beat" style={{ left: (c.start + c.length) * scale }} />)}</div>}
       {!whole && !!sounds.length && <div className="lane-row" style={{ height: 40 }}>{sounds.map((c) => { const heard = c.segment!.sound.map((s) => capital(s.replaceAll('_', ' '))).join(', '); return <LaneClip key={key(c.pos)} kind="sound" left={put(c).start * scale} width={wide(put(c).length)} title={heard}>{heard}</LaneClip> })}</div>}

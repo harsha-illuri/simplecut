@@ -39,6 +39,8 @@ export interface FilmControl {
   peek: (url: string | null, t?: number, clip?: string) => void
   /** See a color or a framing before it's saved; null goes back. */
   try: (clip: string, does: Trial | null) => void
+  /** The zoom that covers the frame with this clip, when it's the one showing. */
+  covers: (clip: string) => number | null
   /** Hear of every frame, for a playhead that moves smoothly. */
   follow: (f: (t: number) => void) => () => void
 }
@@ -107,6 +109,7 @@ export function useFilm(project: Project, plan: Plan | null | undefined, timelin
     },
     show: (i) => { const p = player.current, c = p?.clips.find((x) => x.id === i); if (p && c && !(p.time >= c.start - 1e-3 && p.time < c.end)) void p.seek(c.start).then(() => after(p)) },
     peek: (url, t, clip) => { void player.current?.peek(url, t, clip) },
+    covers: (clip) => player.current?.covers(clip) ?? null,
     try: (clip, does) => { void player.current?.try(clip, does) },
     follow: (f) => { hearing.current.add(f); return () => { hearing.current.delete(f) } },
   }

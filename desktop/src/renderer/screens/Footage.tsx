@@ -5,6 +5,7 @@ import type { EventKind, FootageEvent, Place, VideoFile } from '../../shared/typ
 import { act, frame } from '../app/api'
 import { copyFootage, go } from '../app/state'
 import { Video, type VideoControl } from '../app/Video'
+import { NewLuts, useNewLuts } from './Luts'
 import { bytes, here, KINDS, plural, timecode } from '../app/words'
 
 /** The videos being added to an event: what was dropped or chosen, which are in, and the one that's showing. */
@@ -64,11 +65,11 @@ function ClipRow({ video: v, selection: s, play }: { video: VideoFile; selection
 }
 
 /** Drop folders or videos, play them, and keep only the ones you want: a list of clips beside a player. */
-function FootagePicker({ selection: s }: { selection: Selection }) {
+function FootagePicker({ selection: s, onFiles = async (f) => f }: { selection: Selection; /** Takes the files that aren't videos. */ onFiles?: (paths: string[]) => Promise<string[]> }) {
   const video = useRef<VideoControl>(null), [over, setOver] = useState(false)
   const drag = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(true) }, onDragLeave: () => setOver(false),
-    onDrop: (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(false); void s.add([...e.dataTransfer.files].map(window.desktop.pathOf).filter(Boolean)) },
+    onDrop: (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); setOver(false); void onFiles([...e.dataTransfer.files].map(window.desktop.pathOf).filter(Boolean)).then(s.add) },
   }
   const choose = async () => s.add(await window.desktop.chooseVideos())
   if (!s.videos.length) return <div className={`drop${over ? ' drop-over' : ''}`} data-testid="footageDropZone" {...drag}>
@@ -115,7 +116,7 @@ function PlacePicker({ selection: s }: { selection: Selection }) {
 
 /** A name, a kind, the videos to add, where they live, and when to analyze. */
 export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose: () => void }) {
-  const s = useSelection(dropped), copy = copyFootage.use()
+  const s = useSelection(dropped), copy = copyFootage.use(), luts = useNewLuts(s.chosen.map((v) => v.path))
   const [name, setName] = useState(''), [kind, setKind] = useState<EventKind>('trip'), [when, setWhen] = useState<'now' | 'tonight' | 'later'>('tonight'), [busy, setBusy] = useState(false)
   // tests can't drag from the Finder
   useEffect(() => { if (!dropped.length) void window.desktop.testFootage().then(s.add) }, [dropped.length, s.add])
@@ -124,7 +125,8 @@ export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose
     if (!ok) return
     setBusy(true)
     const made = await act<FootageEvent>('POST', 'events', { name: name.trim(), kind })
-    if (made && s.chosen.length && await act('POST', `events/${made.data.id}/sources`, { paths: s.chosen.map((v) => v.path), copy_in: copy }) && when !== 'later') await act('POST', `events/${made.data.id}/analyze`, { when })
+    if (made && s.chosen.length && await act('POST', `events/${made.data.id}/sources`, { paths: s.chosen.map((v) => v.path), copy_in: copy })
+      && (!Object.values(luts.chosen).some(Boolean) || await act('PUT', `events/${made.data.id}/luts`, { cameras: luts.chosen })) && when !== 'later') await act('POST', `events/${made.data.id}/analyze`, { when })
     if (made) go({ section: 'events', event: null })
     onClose()
   }
@@ -133,7 +135,7 @@ export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose
     <Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} data-testid="createEvent" onClick={make}>Create event</Button></>}>
     <div className="columns"><div className="grow"><TextField label="Name" value={name} onChange={setName} placeholder="Lake Tahoe, Jul 2026" autoFocus data-testid="eventName" /></div>
       <div className="field"><span className="label">Kind</span><SegmentedControl label="Kind" value={kind} options={KINDS} onChange={setKind} data-testid="eventKind" /></div></div>
-    <FootagePicker selection={s} />
+    <FootagePicker selection={s} onFiles={luts.drop} /><NewLuts luts={luts} />
     <div className="columns"><PlacePicker selection={s} />
       <div className="field grow"><span className="label">Analyze</span><SegmentedControl label="Analyze" value={when} options={[{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'later', label: 'Later' }]} data-testid="eventWhen" onChange={setWhen} />
         <p className="note quiet">{when === 'now' ? 'Runs in the background.' : when === 'tonight' ? 'Ready by morning, if SimpleCut stays open.' : 'Start it from the event.'}</p></div></div>

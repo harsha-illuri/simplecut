@@ -701,7 +701,7 @@ class Cut:
     def titles(self, on: bool = True) -> None:
         for ch in self.plan["chapters"]:
             sl = ch["slots"][0] if ch["slots"] else None
-            name = {"text": re.sub(r"^\d+[.):]\s*", "", ch["name"])[:wording.MOST]}
+            name = {"text": wording.chapter(ch["name"])[:wording.MOST]}
             if sl and on:
                 sl.setdefault("title", wording.clean({**name, "place": "corner"}))
             elif not on:

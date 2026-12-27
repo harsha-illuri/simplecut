@@ -275,6 +275,7 @@ function Films({ s, go }: { s: AppSettings; go: (p: SettingsPane) => void }) {
     <SettingRow title="Lower the music when people talk"><SegmentedControl label="Lower the music when people talk" value={f.duck} options={[{ value: 'off', label: 'Off' }, { value: 'a_little', label: 'A little' }, { value: 'a_lot', label: 'A lot' }]} onChange={(duck) => film({ duck })} /></SettingRow>
     <SettingRow title="Blend between songs" detail="When a film uses a song per chapter."><Stepper label="Blend between songs" value={f.crossfade_s} min={0.5} max={6} step={0.5} format={(v) => `${v.toFixed(1)} s`} onChange={(v) => film({ crossfade_s: v })} /></SettingRow>
     <Switch title="End on the song's ending" detail="The last song starts late enough that its real ending closes the film." on={f.end_on_music} set={(on) => film({ end_on_music: on })} /></Group>
+  <Group title="Picture"><Switch title="Even out color" detail="Gently corrects each clip's light and color, so shots from different cameras sit well together. You can change every clip." on={f.auto_color} set={(on) => film({ auto_color: on })} /></Group>
   <Group title="Export"><SettingRow title="Saved to" value={short(s.export_folder)} detail="Each file is named after its film."><Button size="sm" onClick={() => go('library')}>Change in Library</Button></SettingRow></Group></>
 }
 

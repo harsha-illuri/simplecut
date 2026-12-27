@@ -179,6 +179,12 @@ export class FilmPlayer {
     }
   }
 
+  /** How much to zoom so a clip covers the whole frame, once one of its pictures has shown. */
+  covers(clip: string): number | null {
+    const c = this.last?.clip.id === clip ? this.last.canvas : null
+    return c && Math.ceil(Math.max(WIDTH / c.width, HEIGHT / c.height) * 100)
+  }
+
   /** See a color or a framing on a clip before it's saved; null shows the clip as it is. */
   async try(clip: string, does: Trial | null): Promise<void> {
     this.trial = does && { clip, does }
