@@ -232,8 +232,56 @@ def test_asking_in_words_and_copying(cut):
     assert len({json.dumps(color.of(s), sort_keys=True) for s in slots(p)}) == 1
 
 
+def test_a_whole_recording_and_the_clips_it_gives_later(cut):
+    d, spec = cut
+    p = apply(d, spec, {"op": "recording", "takes": ["T001", "T003"], "color": {"exposure": 20}, "frame": {"zoom": 150}})
+    assert [color.of(s) for s in slots(p)] == [{"exposure": 20}, {}, {"exposure": 20}]
+    assert [s.get("frame") for s in slots(p)] == [{"zoom": 150}, None, {"zoom": 150}]
+    # one clip goes its own way, and stays there when something else about the recording changes
+    apply(d, spec, {"op": "frame", "chapter": 0, "index": 0, "values": {}})
+    p = apply(d, spec, {"op": "recording", "takes": ["T001"], "color": {"look": "film"}})
+    assert "frame" not in slots(p)[0] and color.of(slots(p)[0]) == {"look": "film"}
+    # another clip from the same recording starts with what the recording has, and one from elsewhere doesn't
+    p = apply(d, spec, {"op": "swap", "chapter": 0, "index": 0, "alternate": 0})
+    assert color.of(slots(p)[0]) == {"look": "film"} and slots(p)[0]["frame"] == {"zoom": 150}
+    p = apply(d, spec, {"op": "replace", "chapter": 0, "index": 0, "shot": "T002.02"})
+    assert "color" not in slots(p)[0] and "frame" not in slots(p)[0]
+    for bad in ({"takes": ["T009"], "color": {}}, {"takes": [], "color": {}}, {"takes": ["T001"], "color": {"glow": 1}}):
+        with pytest.raises(LibraryError):
+            apply(d, spec, {"op": "recording", **bad})
+
+
+def test_a_recording_as_filmed_auto_and_put_back(cut):
+    d, spec = cut
+    before = apply(d, spec, {"op": "color", "chapter": 1, "index": 0, "values": {"tint": 9}})
+    p = apply(d, spec, {"op": "recording", "takes": ["T002"], "auto": True})
+    assert p["recordings"] == {"T002": {"color": {"exposure": 20, "auto": True}}}
+    assert slots(p)[1]["color"] == {"exposure": 20, "auto": False}
+    p = apply(d, spec, {"op": "lock", "chapter": 0, "index": 0, "locked": True})  # something else, that stays
+    was = slots(before)[1]
+    p = apply(d, spec, {"op": "put_back", "recordings": {"T002": None},
+                        "clips": [{"shot": was["shot"], "in": was["in"], "color": was["color"]}]})
+    assert p["recordings"] == {} and color.of(slots(p)[1]) == {"tint": 9} and slots(p)[0]["locked"]
+    p = apply(d, spec, {"op": "recording", "takes": ["T002"], "color": {}})
+    assert p["recordings"] == {} and color.of(slots(p)[1]) == {}
+
+
+def test_a_new_cut_keeps_what_recordings_were_given(cut):
+    from engine.edit import place_in_new_cut
+    d, spec = cut
+    fresh = (d / "plan.json").read_text()
+    old = apply(d, spec, {"op": "copy_color", "chapter": 1, "index": 1, "to": "recording"})
+    assert old["recordings"] == {}
+    apply(d, spec, {"op": "color", "chapter": 1, "index": 1, "values": {"hue": 7}})
+    old = apply(d, spec, {"op": "copy_color", "chapter": 1, "index": 1, "to": "recording"})
+    (d / "plan.json").write_text(fresh)
+    place_in_new_cut(d, spec, [], auto_color=True, recordings=old["recordings"])
+    p = json.loads((d / "plan.json").read_text())
+    assert [color.of(s) for s in slots(p)] == [{"exposure": 10}, {"exposure": 20}, {"hue": 7}]
+
+
 def test_the_change_box_knows_about_color():
     from engine.change import OP_SCHEMA, SYSTEM_PROMPT
     ops = OP_SCHEMA["properties"]["op"]["enum"]
-    assert "adjust" in ops and "auto_color" in ops and "copy_color" not in ops
+    assert "adjust" in ops and "auto_color" in ops and not {"copy_color", "recording", "put_back"} & set(ops)
     assert all(k in SYSTEM_PROMPT for k in (*color.SLIDERS, *color.LOOKS))

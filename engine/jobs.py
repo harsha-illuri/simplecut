@@ -141,7 +141,7 @@ def stage_plan(cfg: Config, project: dict, lib: Library, options: dict | None = 
     run_plan(cfg, project["brief"] or project["title"], spec)
     lib.markers.sync(project["id"])
     auto = old.get("auto_color", lib.settings.get("film", "auto_color"))
-    marked = place_in_new_cut(d, spec, skips, auto_color=auto)  # marked moments are always in
+    marked = place_in_new_cut(d, spec, skips, auto_color=auto, recordings=old.get("recordings"))  # marked moments are always in
     plan = lib.plan(project["id"])
     meta = plan["meta"]
     return {"clips": sum(len(c["slots"]) for c in plan["chapters"]), "chapters": len(plan["chapters"]),

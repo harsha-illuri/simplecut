@@ -30,7 +30,6 @@ export class Library {
       SIMPLECUT_CONFIG: join(this.root, 'no-local.toml'), SIMPLECUT_ENDPOINT: 'a-machine-that-is-gone', SIMPLECUT_OPENVERSE_FAKE: '1', SIMPLECUT_UPDATES: this.updates, SIMPLECUT_MODELS_FAKE: '1', SIMPLECUT_MEMORY_FAKE: '32', SIMPLECUT_MODELS: join(this.root, 'models'), SIMPLECUT_UITEST_FOOTAGE: join(repo, 'tests/fixtures/media/trip') } as Record<string, string> })
     this.page = await this.app.firstWindow()
     this.watch(this.page)
-    this.app.on('window', (w) => this.watch(w))
     if (!welcome) {
       const skip = this.id('tourSkip')
       await skip.or(this.id('sidebarSettings')).first().waitFor({ timeout: 60_000 })
@@ -42,13 +41,6 @@ export class Library {
   private watch(page: Page): void {
     page.on('console', (m) => { if (m.type() === 'error') this.errors.push(`${m.text()} ${m.location().url}`) })
     page.on('pageerror', (e) => this.errors.push(String(e.stack ?? e)))
-  }
-
-  /** The next window that opens because of `cause`. */
-  async window(cause: () => Promise<unknown>): Promise<Page> {
-    const [w] = await Promise.all([this.app.waitForEvent('window'), cause()])
-    await w.waitForLoadState()
-    return w
   }
 
   async size(width: number, height: number, page = this.page): Promise<void> {

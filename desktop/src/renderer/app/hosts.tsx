@@ -1,11 +1,16 @@
 import { useEffect, useRef } from 'react'
-import { Button, MenuHost, Sheet, Toast } from '../components'
+import { createPortal } from 'react-dom'
+import { Button, MenuHost, Overlay, Sheet, Toast } from '../components'
 import { toast } from './api'
-import { question } from './state'
+import { RecordingsView } from '../screens/Recordings'
+import { SettingsView } from '../screens/Settings'
+import { openSettings, question, recordingsOpen, settingsOpen } from './state'
 
-/** What any view can bring up: a menu, a question, and the last thing that went wrong. One set per window. */
+/** What any view can bring up: a menu, a question, and the last thing that went wrong. 
+ * Recordings and Settings open here too, over whatever is on screen. */
 export function Hosts() {
-  const q = question.use()
+  const q = question.use(), recordings = recordingsOpen.use(), settings = settingsOpen.use()
+  useEffect(() => window.desktop.on('menu', (command) => { if (command === 'settings') openSettings() }), [])
   const message = toast.use()
   const place = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -27,9 +32,11 @@ export function Hosts() {
   }, [])
   const reply = (yes: boolean) => { const was = question.get(); question.set(null); was?.answer(yes) }
   return <>
+    {recordings && <RecordingsView key={JSON.stringify(recordings)} target={recordings} onClose={() => recordingsOpen.set(null)} />}
+    {settings && <Overlay title="Settings" className="settings-overlay" data-testid="settings" onClose={() => settingsOpen.set(null)}><SettingsView key={settings.pane} start={settings.pane} /></Overlay>}
     <Sheet open={!!q} onClose={() => { if (question.get()) reply(false) }} title={q?.title ?? ''} note={q?.note} width={480}
       actions={<><Button onClick={() => reply(false)}>{q?.cancel ?? 'Cancel'}</Button><Button variant={q?.danger ? 'danger' : 'primary'} data-testid={q?.id ?? 'confirmAction'} onClick={() => reply(true)}>{q?.action}</Button></>} />
     <MenuHost />
-    {message && <div ref={place} className="toast-place" popover="manual"><Toast data-testid={location.hash.startsWith('#settings') ? 'settingsError' : 'errorToast'} onDismiss={() => toast.set(null)}>{message}</Toast></div>}
+    {message && createPortal(<div ref={place} className="toast-place" popover="manual"><Toast data-testid={settings ? 'settingsError' : 'errorToast'} onDismiss={() => toast.set(null)}>{message}</Toast></div>, [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body)}
   </>
 }

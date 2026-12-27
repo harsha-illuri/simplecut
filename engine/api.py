@@ -37,7 +37,7 @@ granted); the Host check defeats DNS rebinding.
     GET    /jobs                        GET /jobs/{id}
     POST   /jobs/{id}/pause | resume | cancel
     GET    /jobs/stream                 server-sent events: the active jobs whenever anything changes
-    GET    /settings   PATCH /settings  everything in the Settings window except machines
+    GET    /settings   PATCH /settings  everything in Settings except machines
     GET    /machines [?fresh]           each machine's status, and the one work goes to
     POST   /machines {name, url, model, remote?}   PATCH /machines/{id}   DELETE /machines/{id}
     PUT    /machines/order {ids}        PUT /machines/{id}/key {key}: held in memory, never written

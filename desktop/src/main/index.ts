@@ -9,7 +9,7 @@ import { allowFile, allowFolder, registerScheme, serveMedia } from './media'
 import { setUpMenu } from './menu'
 import { finished, nameOf } from './notify'
 import { followUpdates } from './updates'
-import { followTheme, onlySettingsLeft, openMain, tell } from './windows'
+import { closed, followTheme, openMain, tell } from './windows'
 
 registerScheme()
 
@@ -64,7 +64,7 @@ app.on('before-quit', (e) => {
   if (quitting) return
   e.preventDefault()
   void mayQuit().then(async (yes) => {
-    if (!yes) { if (onlySettingsLeft()) openMain(); return }
+    if (!yes) { if (closed()) openMain(); return }
     quitting = true
     await engine.stop()
     app.quit()

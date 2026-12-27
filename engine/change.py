@@ -26,7 +26,7 @@ POOL_MAX = 80  # unused shots offered to the model
 OP_SCHEMA = {
     "type": "object",
     "properties": {
-        "op": {"type": "string", "enum": sorted(edit.OPS - {"color", "copy_color"})},
+        "op": {"type": "string", "enum": sorted(edit.OPS - {"color", "copy_color", "recording", "put_back"})},
         "chapter": {"type": "integer"}, "index": {"type": "integer"},
         "alternate": {"type": "integer"}, "shot": {"type": "string"},
         "in": {"type": "number"}, "out": {"type": "number"},

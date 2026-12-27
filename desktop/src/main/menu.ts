@@ -1,6 +1,6 @@
 import { Menu, type MenuItemConstructorOptions } from 'electron'
 import type { MenuCommand } from '../shared/types'
-import { openMain, openSettings } from './windows'
+import { openMain } from './windows'
 
 export function setUpMenu(): void {
   const mac = process.platform === 'darwin'
@@ -9,7 +9,7 @@ export function setUpMenu(): void {
     if (window.webContents.isLoading()) window.webContents.once('did-finish-load', () => window.webContents.send('menu', command))
     else window.webContents.send('menu', command)
   }
-  const settings: MenuItemConstructorOptions = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() }
+  const settings: MenuItemConstructorOptions = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: ask('settings') }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: ask('updates') }, { type: 'separator' }, settings, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] } satisfies MenuItemConstructorOptions] : []),
     { label: 'File', submenu: [

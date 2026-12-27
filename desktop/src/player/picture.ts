@@ -47,7 +47,7 @@ export class Painter {
   private readonly tables = new Map<string, WebGLTexture>()
   private readonly coming = new Map<string, Promise<void>>()
 
-  constructor(private readonly width: number, private readonly height: number) {
+  constructor(private width: number, private height: number) {
     this.canvas = new OffscreenCanvas(width, height)
     const gl = this.gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false })
     if (!gl) return
@@ -68,6 +68,13 @@ export class Painter {
     this.picture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, this.picture)
     this.smooth(gl.TEXTURE_2D)
+  }
+
+  /** Paint at another size: the film's frame, or the picture's own. */
+  size(width: number, height: number): void {
+    if (width === this.width && height === this.height) return
+    this.canvas.width = this.width = width
+    this.canvas.height = this.height = height
   }
 
   /** Have a clip's color table at hand before its frames are due. */

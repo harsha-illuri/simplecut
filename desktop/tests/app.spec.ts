@@ -192,8 +192,10 @@ test('the timeline: the whole film, and dragging the edges of a clip', async () 
   await id('lane-T002.01').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Lock' }).click()
   await expect(id('lane-T002.01')).toHaveAccessibleName(/locked/)
-  const recordings = await lib.window(() => id('lane-T002.01').dblclick())
-  await recordings.close()
+  await id('lane-T002.01').dblclick()
+  await expect(id('recordingTrack')).toBeVisible({ timeout: 15_000 })
+  await id('closeOverlay').click()
+  await expect(id('recordings')).toBeHidden()
 
   // the page opens the way it was left
   await id('page-audio').click(); await id('page-cut').click()
@@ -220,19 +222,20 @@ test('marking a moment', async () => {
   await lib.seed().launch()
   await lib.openCut()
   await id('clip-T001.01').dblclick()
-  const win = await lib.window(() => id('showRecording').click())
-  await expect(id('markMoment', win)).toBeVisible({ timeout: 15_000 })
-  const track = id('recordingTrack', win), box = (await track.boundingBox())!
+  await id('showRecording').click()
+  await expect(id('markMoment')).toBeVisible({ timeout: 15_000 })
+  const track = id('recordingTrack'), box = (await track.boundingBox())!
   // footage the film doesn't use, then M
   await track.click({ position: { x: box.width * 0.6, y: box.height / 2 } })
-  await win.keyboard.press('m')
-  await expect(id('recordingsNotice', win)).toBeVisible()
-  await lib.page.bringToFront()
-  await lib.page.keyboard.press('Escape')
+  await lib.page.keyboard.press('m')
+  await expect(id('recordingsNotice')).toBeVisible()
+  await lib.page.keyboard.press('Escape')  // closes the recordings
+  await expect(id('recordings')).toBeHidden()
+  await lib.page.keyboard.press('Escape')  // back to the storyboard
   const added = id('clip-T001.02')
   await expect(added).toHaveAccessibleName(/your marked moment/)
   await expect(id('markerNotice')).toBeVisible()
-  await id('undoMarker', win).click()
+  await id('undo').click()
   await expect(added).toBeHidden()
 })
 
@@ -245,7 +248,8 @@ test('finding music online asks first', async () => {
   await id('turnOnMusicOnline').click()
   await expect(id('musicOnlineQuery')).toBeVisible()
   await id('findMusicDone').click()
-  const settings = await lib.window(() => id('sidebarSettings').click())
+  const settings = lib.page
+  await id('sidebarSettings').click()
   await id('settings-music', settings).click()
   await expect(settings.getByTestId('musicOnline')).toBeChecked()
   await id('settings-privacy', settings).click()
@@ -300,7 +304,8 @@ test('saving the film', async () => {
 test('settings', async () => {
   await lib.seed('--copy-previews').launch()
   await expect(id('project-Fixture film')).toBeVisible({ timeout: 60_000 })
-  const s = await lib.window(() => id('sidebarSettings').click())
+  const s = lib.page
+  await id('sidebarSettings').click()
   await id('settings-machines', s).click()
   const machine = async (name: string, address: string, model: string) => {
     await id('addMachine', s).click()
@@ -315,7 +320,7 @@ test('settings', async () => {
 
   // one outside says what goes there, and the button says so too
   await machine('Sam PC', 'https://sam-pc.invalid:8443', 'm')
-  await lib.size(860, 600, s)  // the smallest Settings window still shows it beside the button
+  await lib.size(1280, 800)  // the smallest window still shows it beside the button
   await expect(id('outsideWarning', s)).toBeInViewport({ ratio: 1 })
   await expect(id('outsideWarning', s)).toContainText('sam-pc.invalid')
   expect(await id('outsideWarning', s).evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.left + b.width / 2, b.bottom - 6)) })).toBe(true)
@@ -329,7 +334,7 @@ test('settings', async () => {
   // clearing previews asks first
   await id('settings-library', s).click()
   await id('clearPreviews', s).click()
-  await s.getByRole('dialog').getByRole('button', { name: /clear previews/i }).click()
+  await s.getByRole('dialog').last().getByRole('button', { name: /clear previews/i }).click()
   await expect(id('clearPreviews', s)).toBeDisabled()
 
   // no recognition, no People
@@ -357,7 +362,8 @@ test('a newer version', async () => {
     await expect(id('downloadUpdate')).toBeHidden()
 
     // off: the line goes and nothing asks again
-    const s = await lib.window(() => id('sidebarSettings').click())
+    const s = lib.page
+  await id('sidebarSettings').click()
     await id('settings-privacy', s).click()
     await id('checkForUpdates', s).click()
     await expect(id('updateAvailable')).toBeHidden()
@@ -378,7 +384,8 @@ test('a newer version', async () => {
 test('downloading the built-in AI', async () => {  // stand-in files (engine/models_fake.py)
   await lib.seed().launch()
   await expect(id('project-Fixture film')).toBeVisible({ timeout: 60_000 })
-  const s = await lib.window(() => id('sidebarSettings').click())
+  const s = lib.page
+  await id('sidebarSettings').click()
   await id('settings-machines', s).click()
   await expect(id('model-qwen3.5-9b', s)).toContainText('Suggested for this Mac')
   await expect(id('model-qwen3.6-35b-a3b', s)).toContainText('Needs 48 GB of memory')
@@ -398,7 +405,7 @@ test('downloading the built-in AI', async () => {  // stand-in files (engine/mod
   // deleting it takes it off the list of machines
   await s.getByRole('button', { name: 'More for Qwen3.5 9B' }).click()
   await s.getByRole('menuitem', { name: /delete/i }).click()
-  await s.getByRole('dialog').getByRole('button', { name: /^delete$/i }).click()
+  await s.getByRole('dialog').last().getByRole('button', { name: /^delete$/i }).click()
   await expect(id('machine-Built-in AI', s)).toBeHidden()
   await expect(id('download-qwen3.5-9b', s)).toBeEnabled()
 })

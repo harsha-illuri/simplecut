@@ -1,4 +1,4 @@
-import type { Project, SettingsPane } from '../../shared/types'
+import type { Project, RecordingsTarget, SettingsPane } from '../../shared/types'
 import { signal } from './signal'
 
 export type Section = 'projects' | 'events' | 'people' | 'music'
@@ -17,7 +17,12 @@ export const newProject = signal(false)
 /** Footage dropped while an event's page is open. */
 export const droppedOnEvent = signal<string[]>([])
 
-export const openSettings = (pane?: SettingsPane): void => { void window.desktop.openSettings(pane) }
+// MARK: what opens over the whole app
+
+export const settingsOpen = signal<{ pane?: SettingsPane } | null>(null)
+export const openSettings = (pane?: SettingsPane): void => settingsOpen.set({ pane })
+export const recordingsOpen = signal<RecordingsTarget | null>(null)
+export const openRecordings = (target: RecordingsTarget): void => recordingsOpen.set(target)
 
 // MARK: small choices this computer remembers
 

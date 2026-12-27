@@ -3,13 +3,12 @@ import { Button, ListRow, menuAt, menuButton, type MenuEntry, More, Panel, Pictu
 import { isActive } from '../../shared/jobs'
 import type { EventFiles, FootageEvent } from '../../shared/types'
 import { act, cancel, frame, pause, resume, useData, useEvents, useJob, useProjects, useSettings, useSummary } from '../app/api'
-import { confirm, go, newEvent, openProject } from '../app/state'
+import { confirm, go, newEvent, openProject, openRecordings } from '../app/state'
 import { dayLabel, dayRange, here, kindLabel, minutes, plural } from '../app/words'
 import { AddFootageSheet } from './Footage'
 import { Analysis } from './Home'
 import { NamePeopleSheet } from './People'
 
-export const openRecordings = (event: FootageEvent): void => { void window.desktop.openRecordings({ event: event.id }, `Recordings — ${event.name}`) }
 export const analyze = (event: FootageEvent, when: 'now' | 'tonight') => act('POST', `events/${event.id}/analyze`, { when })
 
 export async function deleteEvent(e: FootageEvent): Promise<void> {
@@ -43,7 +42,7 @@ export function Events() {
 function Row({ event: e, selected, choose }: { event: FootageEvent; selected: boolean; choose: () => void }) {
   const s = useSummary(e.id), open = () => go({ event: e.id })
   return <ListRow selected={selected} data-testid={`event-${e.name}`} data-analysis={e.analysis} title="Double-click to open the event: every video in it" onClick={choose} onDoubleClick={open}
-    onContextMenu={(m) => { choose(); menuAt(m, e.name, [{ label: 'Open event', onSelect: open }, { label: 'Recordings…', disabled: e.analysis !== 'ready', onSelect: () => openRecordings(e) }, null, { label: 'Delete event…', danger: true, disabled: !!s.used_by?.length, onSelect: () => deleteEvent(e) }]) }}>
+    onContextMenu={(m) => { choose(); menuAt(m, e.name, [{ label: 'Open event', onSelect: open }, { label: 'Recordings…', disabled: e.analysis !== 'ready', onSelect: () => openRecordings({ event: e.id }) }, null, { label: 'Delete event…', danger: true, disabled: !!s.used_by?.length, onSelect: () => deleteEvent(e) }]) }}>
     <span className="event-row"><span className="event-name"><span className="thumb"><Picture src={frame(s.poster?.proxy, s.poster?.at, 240)} /></span><span className="grow"><span className="type-control-label two-lines">{e.name}</span>
       <span className="note quiet clip-text block">{[kindLabel(e.kind), s.cameras?.join(', ')].filter(Boolean).join(' · ')}</span></span></span>
       <span className="muted">{dayRange(s.dates) ?? '—'}</span>
@@ -64,7 +63,7 @@ function Inspector({ event: e }: { event: FootageEvent }) {
   const days = Object.entries(s.per_day ?? {}).sort(([a], [b]) => a < b ? -1 : 1).map(([d, m]): [string, string] => [dayLabel(d), minutes(m)]), some = days.length > 7 ? 5 : 7
   return <Panel title={e.name} note={[kindLabel(e.kind), dayRange(s.dates), e.note].filter(Boolean).join(' · ')}>
     <div className="row"><Button variant="primary" size="sm" title="See every video and how far its analysis is, rename the event" data-testid="openEvent" onClick={() => go({ event: e.id })}>Open event</Button>
-      <Button size="sm" disabled={e.analysis !== 'ready'} title={e.analysis === 'ready' ? 'Every recording, what your films use from it, and your marked moments' : 'Available after analysis'} data-testid="openRecordings" onClick={() => openRecordings(e)}>Recordings</Button></div>
+      <Button size="sm" disabled={e.analysis !== 'ready'} title={e.analysis === 'ready' ? 'Every recording, what your films use from it, and your marked moments' : 'Available after analysis'} data-testid="openRecordings" onClick={() => openRecordings({ event: e.id })}>Recordings</Button></div>
     {!!days.length && <Panel nested title="Footage per day"><Facts rows={days.slice(0, some)} />{days.length > some && <More label={`${days.length - some} more days`}><Facts rows={days.slice(some)} /></More>}</Panel>}
     <Panel nested><Facts rows={facts} /></Panel>
     {faces && (s.people || s.new_people !== undefined) && <Panel nested title="People">

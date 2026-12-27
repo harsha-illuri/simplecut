@@ -22,7 +22,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
 input, textarea { caret-color: var(--accent-edge); }
 :focus-visible { outline: 2px solid var(--accent-edge); outline-offset: 3px; }
 
-/* Settings, list rows and the recordings window only. */
+/* Settings, list rows and Recordings only. */
 .dense { --h-md: 32px; --h-sm: 32px; --pad-md: 14px; --pad-sm: 14px; --font-control: 14px; }
 
 .grow { flex: 1 1 auto; min-width: 0; }

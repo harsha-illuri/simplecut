@@ -315,7 +315,7 @@ the `.type-screen-title` classes for headings; everything else inherits `body`.
 - Side columns 300 to 392 pt, scrolling on their own. Pictures give up space first; the primary button never leaves
   the window.
 - Press targets are at least 44 pt, apart from the dense size.
-- **Dense size:** 32 pt controls with 14 pt text, only in Settings, `ListRow` and the Recordings window.
+- **Dense size:** 32 pt controls with 14 pt text, only in Settings, `ListRow` and Recordings.
   Put `.dense` on the container.
 
 ## Elevation & Depth
@@ -368,6 +368,8 @@ plain word exists. What only helps with a problem goes under "For troubleshootin
 - **Cut has two views**, switched at the top left and remembered: Storyboard (every clip as a card) and Timeline (the
   whole film in lanes, with the selected clip's trim above it).
   The storyboard's "Edit this clip" and a clip's menu open its Color, Frame and Title directly.
+- **Overlay:** Recordings and Settings take over the app, below the window's buttons, with an X at the top right and Esc.
+  SimpleCut has one window; don't open another.
 - **LaneHandles:** the selected clip's edges on the timeline. Drag to make it longer or shorter; the clips after it move
   along while you drag. On a clip under 36 pt wide they sit just outside it.
 - **RecordingLane:** a whole recording: used, not used, unusable, the best moment, and flags to drag.

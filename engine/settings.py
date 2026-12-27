@@ -1,4 +1,4 @@
-"""Settings: what the user changes in the app's Settings window, kept in <library>/settings.json.
+"""Settings: what the user changes in the app's Settings, kept in <library>/settings.json.
 
 The engine owns them, so the app, `python -m engine` and overnight jobs read the same values; the app edits
 them through /settings and /machines. local.toml stays a developer override: a processing key set there wins,

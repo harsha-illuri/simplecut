@@ -46,7 +46,9 @@ export type Look = 'warm' | 'cool' | 'vivid' | 'soft' | 'film' | 'bw'
 export type ClipColor = Partial<Record<ColorSlider, number>> & { look?: Look | null; auto?: boolean; of?: string }
 export interface Framing { zoom?: number; x?: number; y?: number; turn?: number }
 export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner'; seconds: number }
-export interface Plan { title: string; auto_color?: boolean; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
+/** What a whole recording was given: its clips have it unless they were changed on their own. */
+export interface RecordingEdits { color?: ClipColor; frame?: Framing }
+export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
 export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null }
 export interface Timeline { clips: TimelineClip[]; beats: number[]; runtime_s: number }
 export interface Take { id: string; proxy: string; duration: number; event?: string; event_take?: string }
@@ -65,6 +67,8 @@ export type Edit =
   | { op: 'color'; chapter: number; index: number; values?: Partial<ClipColor>; reset?: boolean }
   | { op: 'auto_color'; chapter?: number; index?: number; on: boolean }
   | { op: 'copy_color'; chapter: number; index: number; to: 'recording' | 'chapter' | 'film' }
+  | { op: 'recording'; takes: string[]; color?: ClipColor; frame?: Framing; auto?: boolean }
+  | { op: 'put_back'; recordings: Record<string, RecordingEdits | null>; clips: Pick<PlanClip, 'shot' | 'in' | 'color' | 'frame'>[] }
   | { op: 'frame'; chapter: number; index: number; values: Framing }
   | { op: 'speed'; chapter: number; index: number; speed: number }
   | { op: 'steady'; chapter: number; index: number; on: boolean }
@@ -134,4 +138,4 @@ export type SettingsPane = 'machines' | 'library' | 'overnight' | 'privacy' | 'p
 export interface NewVersion { version: string; notes: string; url: string }
 export interface Updates { current: string; on: boolean; found: NewVersion | null }
 /** What the menu bar asks the front window to do. */
-export type MenuCommand = 'new-project' | 'new-event' | 'back' | 'welcome' | 'updates'
+export type MenuCommand = 'new-project' | 'new-event' | 'back' | 'welcome' | 'updates' | 'settings'

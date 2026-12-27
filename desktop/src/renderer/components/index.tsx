@@ -193,6 +193,18 @@ export function Sheet({ open, onClose, onSubmit, title, note, before, actions, w
   </dialog>
 }
 
+/** Something that takes over the app until it's closed, with the X or Escape. Show it to open it. */
+export function Overlay({ title, className, onClose, children, ...rest }: Id & Children & { title: string; className?: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), id = useId()
+  useEffect(() => { const d = ref.current!; if (!d.open) { d.showModal(); d.focus() } }, [])
+  // Leaving a field saves it, so leave it before it's gone.
+  const leave = () => { if (ref.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur() }
+  return <dialog ref={ref} tabIndex={-1} className={cx('overlay dense', className)} aria-labelledby={id} onCancel={(e) => { if (e.target === e.currentTarget) leave() }} onClose={(e) => { if (e.target === e.currentTarget) onClose() }} {...rest}>
+    <header className="overlay-head"><h2 id={id} className="type-control-label grow clip-text">{title}</h2><IconButton size="sm" icon="close" label="Close (Esc)" data-testid="closeOverlay" onClick={() => { leave(); ref.current?.close() }} /></header>
+    <div className="overlay-body">{children}</div>
+  </dialog>
+}
+
 /** A panel that opens from its button and closes when you click elsewhere. The one place with a shadow. */
 export function Popover({ label, trigger, children, ...rest }: Id & Children & { label: string; trigger: (props: { popoverTarget: string; style: CSSProperties }) => ReactNode }) {
   const id = useId()

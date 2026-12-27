@@ -7,7 +7,7 @@ import { act, ask, file, frame, filmNotice, say, useData, useProjectJob, useTrac
 import { type FilmControl, lookOf, useFilm } from '../app/film'
 import { useFiles, useSegments } from '../app/library'
 import { signal } from '../app/signal'
-import { confirm, cutTimeline, go, place } from '../app/state'
+import { confirm, cutTimeline, go, openRecordings, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
 import { ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
@@ -107,7 +107,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
     await edit({ op: 'remove', ...c.pos }, c.pos)
   }
   const takes = useData<Take[]>(`projects/${p.id}/takes`)
-  const recording = (c: Clip) => { const t = takes?.find((x) => x.id === c.clip.take); if (t?.event) void window.desktop.openRecordings({ event: t.event, project: p.id, take: t.event_take ?? t.id, time: c.clip.take_in }, `Recordings — ${p.title}`) }
+  const recording = (c: Clip) => { const t = takes?.find((x) => x.id === c.clip.take); if (t?.event) openRecordings({ event: t.event, project: p.id, take: t.event_take ?? t.id, time: c.clip.take_in }) }
   const undo = () => edit({ op: 'undo' })
 
   useEffect(() => { onNote(`${chapterTitle(chapter.name)}, clip ${at.pos.index + 1} of ${chapter.slots.length}`); return () => onNote(null) }, [chapter, at.pos.index])  // eslint-disable-line

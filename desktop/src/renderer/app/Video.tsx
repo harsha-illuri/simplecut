@@ -1,12 +1,17 @@
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { type Ref, type RefObject, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { IconButton, Slider } from '../components'
+import { Painter } from '../../player/picture'
+import type { Framing } from '../../shared/types'
 import { file } from './api'
 import { timecode } from './words'
 
 /** One video file, played as it is: a click or Space plays, the line under it scrubs. */
 export interface VideoControl { toggle: () => void; play: () => void; pause: () => void; /** Plays, then twice and four times as fast. */ faster: () => void; seek: (t: number) => void; readonly at: number }
 
-export function Video({ path, start = 0, ref, scrub = true, fill, onTime, 'data-testid': id }: { path: string | null; start?: number; ref?: Ref<VideoControl>; scrub?: boolean; /** Takes the room there is, instead of 16:9. */ fill?: boolean; onTime?: (t: number) => void; 'data-testid'?: string }) {
+/** What a video is shown with: a clip's color, and its framing on the film's frame. */
+export interface Shown { look?: string; view?: Framing }
+
+export function Video({ path, shown, start = 0, ref, scrub = true, fill, onTime, onSize, 'data-testid': id }: { path: string | null; start?: number; ref?: Ref<VideoControl>; scrub?: boolean; /** Takes the room there is, instead of 16:9. */ fill?: boolean; onTime?: (t: number) => void; shown?: Shown; /** The picture's own size, once it's known. */ onSize?: (width: number, height: number) => void; 'data-testid'?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false), [at, setAt] = useState(start), [length, setLength] = useState(0), [broken, setBroken] = useState<string | null>(null)
   const time = (t: number) => { setAt(t); onTime?.(t) }
@@ -20,14 +25,55 @@ export function Video({ path, start = 0, ref, scrub = true, fill, onTime, 'data-
   useImperativeHandle(ref, () => control)
   // The place moves with every frame while it plays, not four times a second.
   useEffect(() => { if (!playing) return; let id = requestAnimationFrame(function go() { if (video.current) time(video.current.currentTime); id = requestAnimationFrame(go) }); return () => cancelAnimationFrame(id) }, [playing])
+  const canvas = usePainted(video, path, shown)
   if (!path) return <div className="video-box" />
   return <div className={fill ? 'video-fill' : 'stack'} style={{ gap: 'var(--space-2)' }}>
     <div className="video-box" onClick={control.toggle}>
       {broken === path ? <p>This {window.desktop.platform === 'darwin' ? 'Mac' : 'computer'} can't play this format here. SimpleCut can still read it.</p>
-        : <video key={path} ref={video} src={file(path)} preload="metadata" data-testid={id} onError={() => setBroken(path)} onLoadedMetadata={(e) => { setLength(e.currentTarget.duration); if (start) e.currentTarget.currentTime = start }}
+        : <video key={path} ref={video} src={file(path)} crossOrigin="anonymous" preload={shown ? 'auto' : 'metadata'} data-testid={id} onError={() => setBroken(path)} onLoadedMetadata={(e) => { setLength(e.currentTarget.duration); onSize?.(e.currentTarget.videoWidth, e.currentTarget.videoHeight); if (start) e.currentTarget.currentTime = start }}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={(e) => time(e.currentTarget.currentTime)} />}
+      {broken !== path && <canvas ref={canvas} hidden data-testid="paintedVideo" />}
     </div>
     {scrub && broken !== path && <div className="row dense" style={{ flexWrap: 'nowrap' }}><IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} onClick={control.toggle} />
       <div className="grow"><Slider label="Position" hideLabel max={length || 1} step={0.05} value={Math.min(at, length || 1)} format={timecode} onChange={control.seek} /></div></div>}
   </div>
+}
+
+/** Draws the video's frames over it with a color and a framing, as the film's player does. Hidden when there's nothing to change. */
+function usePainted(video: RefObject<HTMLVideoElement | null>, path: string | null, shown: Shown | undefined): RefObject<HTMLCanvasElement | null> {
+  const canvas = useRef<HTMLCanvasElement>(null), painter = useRef<Painter | null>(null), still = useRef<OffscreenCanvas | null>(null), want = useRef(shown)
+  want.current = shown
+  const draw = useRef(() => {
+    const v = video.current, c = canvas.current, { look, view } = want.current ?? {}
+    if (!c || !v) return
+    if (!look && !view) { c.hidden = true; return }
+    if (v.readyState < 2 || !v.videoWidth) return
+    const p = painter.current ??= new Painter(1280, 720), s = still.current ??= new OffscreenCanvas(1, 1)
+    if (s.width !== v.videoWidth || s.height !== v.videoHeight) { s.width = v.videoWidth; s.height = v.videoHeight }
+    s.getContext('2d')!.drawImage(v, 0, 0)
+    if (view) p.size(1280, 720); else p.size(s.width, s.height)
+    const painted = p.paint(s, look, view)
+    if (!painted) { c.hidden = true; return }
+    if (c.width !== painted.width || c.height !== painted.height) { c.width = painted.width; c.height = painted.height }
+    c.getContext('2d')!.drawImage(painted, 0, 0)
+    c.hidden = false
+  })
+  const key = JSON.stringify(shown ?? null)
+  useEffect(() => {
+    let old = false
+    if (shown?.look) painter.current ??= new Painter(1280, 720)
+    void (painter.current?.ready(shown?.look) ?? Promise.resolve()).then(() => { if (!old) draw.current() })
+    return () => { old = true }
+  }, [key])  // eslint-disable-line
+  useEffect(() => {
+    const v = video.current
+    if (!v) return
+    let id = v.requestVideoFrameCallback(function next() { draw.current(); id = v.requestVideoFrameCallback(next) })
+    const now = () => draw.current()
+    v.addEventListener('loadeddata', now)
+    v.addEventListener('seeked', now)
+    return () => { v.cancelVideoFrameCallback(id); v.removeEventListener('loadeddata', now); v.removeEventListener('seeked', now) }
+  }, [path])  // eslint-disable-line
+  useEffect(() => () => { painter.current?.destroy(); painter.current = null }, [])
+  return canvas
 }

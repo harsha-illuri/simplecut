@@ -3,6 +3,7 @@ import { type Film, FPS } from '../../player/film'
 import { FilmPlayer, type Trial } from '../../player/player'
 import type { ClipColor, ClipTitle, Plan, Project, ProjectMusic, Take, Timeline } from '../../shared/types'
 import { file, useData, useTracks } from './api'
+import { recordingsOpen, settingsOpen } from './state'
 
 const DUCK = { off: null, a_little: 4, a_lot: 8 }
 
@@ -91,6 +92,9 @@ export function useFilm(project: Project, plan: Plan | null | undefined, timelin
     })()
     return () => { old = true }
   }, [key, made])  // eslint-disable-line
+
+  const recordings = recordingsOpen.use(), settings = settingsOpen.use(), covered = !!recordings || !!settings
+  useEffect(() => { if (covered && player.current?.moving) pause() }, [covered])  // eslint-disable-line
 
   const after = (p: FilmPlayer | null) => { if (p) { setMoving(p.moving); tell(p.time, true) } }
   const seek = (t: number) => { const p = player.current; if (p) { p.pause(); void p.seek(t).then(() => after(p)); setNow(Math.max(0, Math.min(t, p.duration))) } }

@@ -33,10 +33,9 @@ function useDesk(): Desk | undefined {
 }
 const useShort = () => { const home = useDesk()?.home; return (path: string) => home && path.startsWith(home) ? `~${path.slice(home.length)}` : path }
 
-export function SettingsWindow({ start }: { start?: SettingsPane }) {
+export function SettingsView({ start }: { start?: SettingsPane }) {
   const [pane, setPane] = useState<SettingsPane>(start ?? (localStorage.getItem('settingsPane') as SettingsPane | null) ?? 'machines')
   const state = engine.use(), settings = useSettings(), outside = (useMachines()?.machines ?? []).some((m) => m.where === 'outside'), at = PANES.find((p) => p.id === pane) ?? PANES[0]!
-  useEffect(() => window.desktop.on('pane', setPane), [])
   useEffect(() => { localStorage.setItem('settingsPane', pane) }, [pane])
   const body = (s: AppSettings): ReactNode => { switch (at.id) {
     case 'machines': return <Machines />

@@ -19,7 +19,7 @@ test.setTimeout(10 * 60_000)
 /** What's wrong with the page as it stands. A clip on the timeline is as wide as it is long, so its size isn't judged. */
 const check = () => {
   const out: string[] = [], shown = (e: Element) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }), says = (e: Element) => `<${e.tagName.toLowerCase()} ${e.getAttribute('data-testid') ?? ''} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').slice(0, 40)}">`
-  const top = [...document.querySelectorAll(':popover-open:not(.toast-place)')].at(-1) ?? document.querySelector('dialog[open]') ?? document.body
+  const top = [...document.querySelectorAll(':popover-open:not(.toast-place)')].at(-1) ?? [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
   if (document.documentElement.scrollWidth > innerWidth) out.push(`the page is ${document.documentElement.scrollWidth} wide`)
   for (const e of top.querySelectorAll<HTMLElement>('button, select, input, textarea, [role=button], [role=slider]')) {
     if (!shown(e) || e.closest('[inert]') || e.closest('.visually-hidden') || e.closest('.trim, [data-testid=recordingTrack], .lanes-view .lane-row')) continue
@@ -68,7 +68,7 @@ const check = () => {
     if (a.e === b.e) continue
     const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
     // A line's box is taller than its letters, and what sticks to an edge may cover what scrolls under it.
-    if (w > 3 && h > Math.min(a.r.height, b.r.height) * .4 && getComputedStyle(a.e.closest<HTMLElement>('.side, .sidebar, .composer') ?? a.e).position !== 'sticky') out.push(`words over words: "${a.words.slice(0, 40)}" and "${b.words.slice(0, 40)}"`)
+    if (w > 3 && h > Math.min(a.r.height, b.r.height) * .4 && getComputedStyle(a.e.closest<HTMLElement>('.side, .sidebar, .composer') ?? a.e).position !== 'sticky' && !b.e.closest('.edit-foot')) out.push(`words over words: "${a.words.slice(0, 40)}" and "${b.words.slice(0, 40)}"`)
   }
   return [...new Set(out)]
 }
@@ -197,19 +197,25 @@ test('recordings', async () => {
   await lib.seed().launch()
   await id('section-events').click({ timeout: 60_000 })
   await id('openEvent').click()
-  const w = await lib.window(() => id('eventRecordings').click())
+  const w = lib.page; await id('eventRecordings').click()
   await expect(id('recordingTrack', w)).toBeVisible({ timeout: 15_000 })
-  await look('7-recordings', w, [[1320, 820], [1100, 680]])
+  await look('7-recordings')
   const box = (await id('recordingTrack', w).boundingBox())!
   await id('recordingTrack', w).click({ position: { x: box.width * .6, y: box.height / 2 } })
   await w.keyboard.press('m'); await expect(id('recordingsNotice', w)).toBeVisible()
-  await look('7-recordings-marked', w, [[1320, 820], [1100, 680]])
+  await look('7-recordings-marked')
+  await id('recordingTab-color').click(); await expect(id('noFilm')).toBeVisible(); await look('7-recordings-no-film')
+  await id('noFilm').getByRole('button').click(); await expect(id('look-film')).toBeVisible({ timeout: 15_000 }); await id('look-film').click()
+  await expect(id('edited-T001')).toBeVisible(); await id('copyEdits').click(); await w.waitForTimeout(600); await look('7-recordings-color')
+  await w.getByText('More sliders').click(); await look('7-recordings-color-more')
+  await open('7-recordings-use', id('useEditsFor')); await open('7-recordings-menu', id('recording-T002'), w, SIZES, 'right')
+  await id('recordingTab-frame').click(); await look('7-recordings-frame')
 })
 
 test('settings', async () => {
   await lib.seed('--copy-previews').launch()
   await expect(id('project-Fixture film')).toBeVisible({ timeout: 60_000 })
-  const s = await lib.window(() => id('sidebarSettings').click()), sizes = [[860, 640]] as const
+  const s = lib.page, sizes = [[1280, 800]] as const; await id('sidebarSettings').click()
   for (const pane of ['machines', 'library', 'overnight', 'privacy', 'people', 'films', 'music', 'advanced']) { await id(`settings-${pane}`, s).click(); await s.waitForTimeout(400); await look(`8-${pane}`, s, sizes) }
   await id('settings-machines', s).click(); await id('addMachine', s).click()
   await id('machineName', s).fill('Sam PC'); await id('machineAddress', s).fill('https://sam-pc.invalid:8443'); await id('machineModel', s).fill('m')
@@ -239,8 +245,8 @@ test('a full library, with everything opened', async () => {
   await id('event-Two weeks at the coast with everyone').dblclick(); await look('b-event')
   await open('b-event-kind', id('eventKindPicker')); await open('b-event-films', page.getByRole('button', { name: /^In \d film/ })); await open('b-event-video-menu', page.locator('[data-testid^=recordingTile-]').first(), page, SIZES, 'right')
   await id('findRecording').fill('zz'); await look('b-event-none-found'); await id('findRecording').fill('')
-  const w = await lib.window(() => id('eventRecordings').click()), sizes = [[1320, 820], [1100, 680]] as const
-  await expect(id('recordingTrack', w)).toBeVisible({ timeout: 15_000 }); await look('b-recordings', w, sizes); await open('b-recordings-filter', id('recordingsFilter', w), w, sizes); await w.close()
+  const w = page, sizes = SIZES; await id('eventRecordings').click()
+  await expect(id('recordingTrack', w)).toBeVisible({ timeout: 15_000 }); await look('b-recordings', w, sizes); await open('b-recordings-filter', id('recordingsFilter', w), w, sizes); await id('closeOverlay').click()
   await id('section-people').click(); await look('b-people'); await open('b-people-menu', id('person-Mia'), page, SIZES, 'right')
   await id('person-Mia').click(); await look('b-person'); await open('b-person-same', page.getByRole('button', { name: 'Same person as…' })); await escape()
   await id('section-music').click(); await look('b-music'); await open('b-music-menu', id('track-Calm fixture'), page, SIZES, 'right')
@@ -259,12 +265,12 @@ test('a full library, with everything opened', async () => {
 test('a full settings window', async () => {
   await lib.seed('--busy').launch()
   await expect(id('newProject')).toBeVisible({ timeout: 60_000 })
-  const s = await lib.window(() => id('sidebarSettings').click()), sizes = [[860, 600]] as const
+  const s = lib.page, sizes = [[1280, 800]] as const; await id('sidebarSettings').click()
   for (const pane of ['machines', 'library', 'overnight', 'privacy', 'people', 'films', 'music', 'advanced']) {
     await id(`settings-${pane}`, s).click(); await s.waitForTimeout(400); await look(`b8-${pane}`, s, sizes)
     if (pane === 'advanced') await s.getByText('For troubleshooting').click()
-    expect(await s.locator('body').innerText(), pane).not.toMatch(/toml|endpoint|\bengine\b|\bproxy|proxies|libx264|videotoolbox|transnet/i)
-    await s.locator('.scroll, .settings').last().evaluate((e) => { for (const x of [e, ...e.querySelectorAll('*')]) x.scrollTop = 1e5 }); await look(`b8-${pane}-end`, s, sizes)
+    expect(await s.locator('.settings').innerText(), pane).not.toMatch(/toml|endpoint|\bengine\b|\bproxy|proxies|libx264|videotoolbox|transnet/i)
+    await s.locator('.settings').evaluate((e) => { for (const x of [e, ...e.querySelectorAll('*')]) x.scrollTop = 1e5 }); await look(`b8-${pane}-end`, s, sizes)
   }
   await id('settings-machines', s).click(); const more = s.locator('[data-testid^=machineMenu-]').first(); await open('b8-machine-menu', more, s, sizes); await more.click(); await s.getByRole('menuitem', { name: 'Edit…' }).click(); await expect(s.getByRole('textbox', { name: 'Name' })).toBeFocused(); await look('b8-machine-edit', s, sizes)
 })

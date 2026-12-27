@@ -3,9 +3,9 @@ import { Button, EmptyState, IconButton, menuAt, menuButton, Meter, Notice, Segm
 import { errorText, fraction, isActive } from '../../shared/jobs'
 import type { EventFile, EventFiles, EventRecording, FootageEvent, Project } from '../../shared/types'
 import { act, cancel, frame, resume, useData, useJob, useProjects, useSummary } from '../app/api'
-import { confirm, droppedOnEvent, go, openProject } from '../app/state'
+import { confirm, droppedOnEvent, go, openProject, openRecordings } from '../app/state'
 import { baseName, bytes, dayRange, here, KINDS, minutes, plural, reasonWords, timecode, wallClock } from '../app/words'
-import { analyze, analyzeItems, Controls, deleteEvent, openRecordings } from './Events'
+import { analyze, analyzeItems, Controls, deleteEvent } from './Events'
 import { AddFootageSheet } from './Footage'
 import { Analysis } from './Home'
 import { EventLutsSheet, LutNotices, lutItems, useEventLuts, useLuts } from './Luts'
@@ -36,7 +36,7 @@ export function EventPage({ event: e }: { event: FootageEvent }) {
     <div className="event-note"><TextArea label="Note" hideLabel rows={2} value={note} onChange={setNote} placeholder="Add a note: who was there, what it was for…" data-testid="eventNote" onBlur={() => { if (note !== e.note) void change({ note }) }} /></div>
     <div className="row">
       {e.analysis === 'not_analysed' || e.analysis === 'failed' ? <Button variant={shown ? 'neutral' : 'primary'} disabled={!e.sources} data-testid="eventAnalyze" {...menuButton('Analyze', analyzeItems(e, !!shown))}>{shown ? 'Analyze again' : 'Analyze'}</Button>
-        : e.analysis === 'ready' ? <Button variant="primary" title="Every recording, what your films use from it, and moments you marked" data-testid="eventRecordings" onClick={() => openRecordings(e)}>Recordings and markers</Button>
+        : e.analysis === 'ready' ? <Button variant="primary" title="Every recording, what your films use from it, and moments you marked" data-testid="eventRecordings" onClick={() => openRecordings({ event: e.id })}>Recordings and markers</Button>
           : !shown && <><Analysis event={e} /><Controls event={e} /></>}
       <Button icon="plus" data-testid="eventAddFootage" onClick={() => setAdding(true)}>Add videos…</Button>
       {!!s.new_people && <Button icon="person" data-testid="eventNamePeople" onClick={() => setNaming(true)}>Name {plural(s.new_people, 'person', 'people')}…</Button>}
@@ -98,7 +98,7 @@ export function RecordingsGrid({ event, files, project, remove }: { event: Foota
     return (filter === 'all' || (filter === 'used') === used) && (!search.trim() || v.files.some((f) => has(f.name)) || has(v.recording?.camera))
   })
   const open = (v: VideoTile) => {
-    if (event.analysis === 'ready' && v.recording) void window.desktop.openRecordings({ event: event.id, project: project?.id, take: v.recording.id, time: 0 }, `Recordings — ${event.name}`)
+    if (event.analysis === 'ready' && v.recording) openRecordings({ event: event.id, project: project?.id, take: v.recording.id, time: 0 })
   }
   const show = (v: VideoTile) => { const f = v.files.find((x) => x.online); if (f) void window.desktop.show(f.path) }
   return <section className="stack"><div className="row"><h2 className="type-panel-title">Videos</h2><span className="quiet">{shown.length === tiles.length ? tiles.length : `${shown.length} of ${tiles.length}`}</span>

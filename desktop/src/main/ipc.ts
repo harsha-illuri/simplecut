@@ -7,7 +7,6 @@ import { findVideos, lengthOf, missing, placeOf, saveCopy, SONGS, trash, VIDEOS 
 import { key, setKey } from './keys'
 import { allowFile, allowFolder } from './media'
 import { download, look, setUpdates, updates } from './updates'
-import { openRecordings, openSettings, tell } from './windows'
 
 /** Everything a window may ask for. The preload turns each into a function of the same name. */
 
@@ -36,11 +35,7 @@ export function makeHandlers(engine: Engine) {
     await engine.restart()
   }
   return {
-    request: async (win: Win, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Reply> => {
-      const reply = await engine.request(method, path, body)
-      if (method !== 'GET' && reply.status >= 200 && reply.status < 300) tell('changed', path, win)
-      return reply
-    },
+    request: (_: Win, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Reply> => engine.request(method, path, body),
     engineState: (_: Win): { state: EngineState; active: typeof engine.active } => ({ state: engine.state, active: engine.active }),
     restartEngine: (_: Win): Promise<void> => engine.restart(),
     config: (_: Win): Config & { home: string; inside: boolean } => ({ ...config(), home: app.getPath('home'), inside: !!inside() && config().engineDir === inside() }),
@@ -50,11 +45,6 @@ export function makeHandlers(engine: Engine) {
     lookForUpdate: (_: Win): Promise<boolean> => look(),
     setUpdates: (_: Win, on: boolean): void => setUpdates(on === true),
     downloadUpdate: (_: Win): Promise<void> => download(),
-
-    openSettings: (_: Win, pane?: SettingsPane): void => openSettings(pane),
-    openRecordings: (_: Win, target: RecordingsTarget, title: string): void => openRecordings(target, title),
-    /** Words for the film's own window, from the recordings window. */
-    tellFilm: (win: Win, project: string, notice: string): void => tell('film-notice', { project, notice }, win),
 
     chooseFolder: async (win: Win, start: string | null, button: string): Promise<string | null> =>
       (await pick(win, { properties: ['openDirectory', 'createDirectory'], buttonLabel: button, ...(start ? { defaultPath: start } : {}) }))[0] ?? null,
@@ -93,27 +83,24 @@ export function makeHandlers(engine: Engine) {
     },
 
     // Keys are kept here and handed to the engine; no window gets one back.
-    addMachine: async (win: Win, machine: { name: string; url: string; model: string; remote: boolean }, apiKey: string): Promise<Reply> => {
+    addMachine: async (_: Win, machine: { name: string; url: string; model: string; remote: boolean }, apiKey: string): Promise<Reply> => {
       const r = await engine.request('POST', 'machines', machine)
       if (r.status < 300 && r.status >= 200 && apiKey) await keepKey((r.data as Machine).id, apiKey)
-      tell('changed', 'machines', win)
       return r
     },
     setMachineKey: (_: Win, id: string, apiKey: string | null): Promise<void> => keepKey(id, apiKey),
-    connectOpenverse: async (win: Win, email: string): Promise<Reply> => {
+    connectOpenverse: async (_: Win, email: string): Promise<Reply> => {
       const r = await engine.request('POST', 'music/online/register', { email })
       if (r.status !== 200) return r
       const got = r.data as { client_id: string; client_secret: string }
       setKey(OPENVERSE.id, got.client_id)
       setKey(OPENVERSE.secret, got.client_secret)
-      tell('changed', 'music/online', win)
       return { status: 200, data: null }
     },
-    disconnectOpenverse: async (win: Win): Promise<void> => {
+    disconnectOpenverse: async (_: Win): Promise<void> => {
       setKey(OPENVERSE.id, null)
       setKey(OPENVERSE.secret, null)
       await engine.request('PUT', 'music/online/credentials', { client_id: null, client_secret: null })
-      tell('changed', 'music/online', win)
     },
   }
 

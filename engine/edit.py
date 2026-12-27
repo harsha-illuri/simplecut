@@ -25,6 +25,9 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   adjust      [chapter][, index], sliders, look   the same, but added to what's there; for a chapter or the whole film too
   auto_color  [chapter, index,] on        let SimpleCut even out a clip's color, or every clip's
   copy_color  chapter, index, to          give this clip's color to its "recording", "chapter" or "film"
+  recording   takes[, color][, frame][, auto]   color and framing for whole recordings: every clip cut from them, now
+                                          and later (kept in plan["recordings"]); {} is as filmed
+  put_back    recordings, clips           undo `recording` when other changes came after it
   frame       chapter, index, values      zoom (100-400), x, y (-100 to 100), turn (degrees): engine/framing.py; {} is as filmed
   speed       chapter, index, speed       0.5 is half as fast; its own sound is off at any speed but 1
   steady      chapter, index, on          take the shake out (engine/steady.py)
@@ -52,13 +55,15 @@ from engine.library import LibraryError
 from spike import moments as mo
 from spike.audio import load_audio
 from spike.describe import load_catalog
+from spike.ff import FFmpegError
 from spike.plan import (MAX_CLIP_S, MIN_CLIP_S, TIME_EPS, Spec, covered, default_span, film_seconds,
                         link_windows, lively, overlaps, reach, resolve, shooting_order, span_of, strong, top_up,
                         validate)
 from spike.shots import load_segments
 
 HISTORY_KEEP = 50
-ITS_OWN = ("color", "frame", "speed", "steady")  # what the person did to this footage; a title belongs to the place
+# What the person did to this footage; a title belongs to the place. "inherits": it had its recording's color and framing.
+ITS_OWN = ("color", "frame", "speed", "steady", "inherits")
 SPEEDS = (0.1, 8)
 RESOLVED = ("take", "take_in", "take_out", "source", "source_in", "source_out", "focus")
 
@@ -554,7 +559,7 @@ class Cut:
         self.add_marker(marker)
 
     def unmark(self, marker: str) -> None:
-        """A marker deleted from this film's recordings window: clips made only for it go (unless one is its
+        """A marker deleted from this film's Recordings: clips made only for it go (unless one is its
         chapter's last clip); clips that were in the cut anyway stay, unlocked."""
         for ch in self.plan["chapters"]:
             for sl in list(ch["slots"]):
@@ -658,6 +663,81 @@ class Cut:
         for x in self._some(chapter if to == "chapter" else None, None):
             if x is not sl and (to != "recording" or self.by_id.get(x["shot"], {}).get("take") == take):
                 self._color(x, values)
+        if to == "recording" and take:
+            self._keep(take, {**self.recordings.get(take, {}), "color": values})
+
+    # --- whole recordings ----------------------------------------------------------------
+
+    @property
+    def recordings(self) -> dict[str, dict]:
+        return self.plan.setdefault("recordings", {})
+
+    def _keep(self, take: str, its: dict) -> None:
+        if its := {k: v for k, v in its.items() if v}:
+            self.recordings[take] = its
+        else:
+            self.recordings.pop(take, None)
+
+    def _cut_from(self, takes: set[str]) -> list[dict]:
+        return [sl for sl in self._some(None, None) if self.by_id.get(sl["shot"], {}).get("take") in takes]
+
+    def recording(self, takes: list[str], color: dict | None = None, frame: dict | None = None,
+                  auto: bool = False) -> None:
+        known = {t["id"]: t for t in json.loads((self.dir / "takes.json").read_text())}
+        if not takes or any(t not in known for t in takes):
+            raise EditError("that recording is not in this film")
+        try:
+            changes = {k: v for k, v in (("color", None if color is None else colors.clean(color)),
+                                         ("frame", None if frame is None else framing.clean(frame) or {})) if v is not None}
+        except ValueError as e:
+            raise EditError(str(e)) from None
+        for take in takes:
+            if auto:
+                try:
+                    got = colors.measure(self.dir / known[take]["proxy"], 0, known[take]["duration"])
+                except (FFmpegError, OSError):
+                    raise EditError("its preview isn't there, so SimpleCut can't look at its colors") from None
+                look = self.recordings.get(take, {}).get("color", {}).get("look")
+                changes["color"] = {**got, **({"look": look} if look else {}), "auto": True}
+            self._keep(take, {**self.recordings.get(take, {}), **changes})
+            for sl in self._cut_from({take}):
+                if "color" in changes:
+                    sl["color"] = {**colors.of(changes), "auto": False}
+                if "frame" in changes:
+                    self._slot_or(sl, "frame", dict(changes["frame"]))
+                sl["inherits"] = True
+
+    def put_back(self, recordings: dict, clips: list[dict]) -> None:
+        """`recordings`: what each had before (or null); `clips`: their clips' own color and frame."""
+        try:
+            for take, its in recordings.items():
+                its = its or {}
+                color = its.get("color") or {}
+                self._keep(take, {"color": {**colors.of(its), **({"auto": True} if color.get("auto") else {})},
+                                  "frame": framing.clean(its.get("frame") or {})})
+            had = {(c["shot"], c["in"]): c for c in clips}
+            for sl in self._cut_from(set(recordings)):
+                was = had.get((sl["shot"], sl["in"]))
+                if was is None:
+                    continue
+                c = was.get("color")
+                self._slot_or(sl, "color", c and {**colors.of(was), "auto": bool(c.get("auto")),
+                                                  **({"of": str(c["of"])} if c.get("of") else {})})
+                self._slot_or(sl, "frame", framing.clean(was.get("frame") or {}))
+                sl["inherits"] = True
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise EditError(str(e)) from None
+
+    def _inherit(self) -> None:
+        """A clip new to the cut starts with its recording's color and framing; after that they're its own."""
+        for sl in self._some(None, None):
+            its = self.recordings.get(sl.get("take") or "")
+            if its and not sl.get("inherits"):
+                if "color" in its:
+                    sl.setdefault("color", {**colors.of(its), "auto": False})
+                if "frame" in its:
+                    sl.setdefault("frame", dict(its["frame"]))
+                sl["inherits"] = True
 
     # --- framing, speed, shake, words ---------------------------------------------------
 
@@ -720,6 +800,7 @@ class Cut:
             for sl in ch["slots"]:
                 sl.setdefault("alternates", [])
         resolve(self.plan, self.by_id, self.dir)
+        self._inherit()
         colors.fill(self.plan, self.dir)
         steadying.fill(self.dir, self.plan)
         check = validate(self.plan, self.by_id, self.spec)
@@ -732,13 +813,15 @@ class Cut:
         return self.plan
 
 
-def place_in_new_cut(project_dir: Path, spec: Spec, skips: list[str], auto_color: bool = False) -> dict:
+def place_in_new_cut(project_dir: Path, spec: Spec, skips: list[str], auto_color: bool = False,
+                     recordings: dict | None = None) -> dict:
     """Right after the planner wrote a new plan.json: keep the film's skipped marked moments skipped, and put every
-    other marked moment in. Part of the same undo step as the new cut."""
+    other marked moment in. Recordings keep the color and framing they were given. Part of the same undo step as the new cut."""
     cut = Cut.load(project_dir, spec)
     known = {m["id"] for m in cut.marks}
     cut.plan["marker_skips"] = [m for m in skips if m in known]
     cut.plan["auto_color"] = auto_color
+    cut.plan["recordings"] = recordings or {}
     failed = cut.place_markers()
     cut.finish(history=False)
     return {"marked": len(cut.marks), "failed": len(failed)}
@@ -824,7 +907,7 @@ def undo(project_dir: Path) -> dict:
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",
        "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color",
-       "frame", "speed", "steady", "title", "titles"}
+       "recording", "put_back", "frame", "speed", "steady", "title", "titles"}
 
 
 def apply(project_dir: Path, spec: Spec, op: dict) -> dict:
