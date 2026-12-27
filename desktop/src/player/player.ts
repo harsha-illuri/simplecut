@@ -1,4 +1,4 @@
-import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, UrlSource } from 'mediabunny'
+import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, InputDisposedError, UrlSource } from 'mediabunny'
 import { type Clip, clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, type PlacedClip, type Stretch, titleShows } from './film'
 import { Painter } from './picture'
 import duckWorklet from './duck.worklet.js?url'
@@ -19,6 +19,9 @@ const CLIP_AHEAD = 2.5
 
 type Picture = HTMLCanvasElement | OffscreenCanvas
 interface Frame { at: number; canvas: Picture; clip: PlacedClip }
+/** The film changed, or its page closed, while a frame was on its way: there's nothing to show. */
+const closed = (e: unknown): null => { if (e instanceof InputDisposedError) return null; throw e }
+
 /** What a slider being dragged does to a clip before it's saved. */
 export type Trial = Pick<Clip, 'look' | 'view'>
 interface Source { input: Input; video: Promise<CanvasSink | null>; still: Promise<CanvasSink | null>; sound: Promise<AudioBufferSink | null> }
@@ -169,7 +172,7 @@ export class FilmPlayer {
     try {
       while (this.peeked) {
         const now: { url: string; t: number; clip?: string } = this.peeked
-        const got = await (await this.source(now.url).still)?.getCanvas(now.t)
+        const got = await this.source(now.url).still.then((s) => s?.getCanvas(now.t)).catch(closed)
         const clip = this.clips.find((c) => c.id === now.clip)
         if (got && this.peeked) this.picture(got.canvas, clip)
         if (this.peeked === now) break
@@ -210,7 +213,7 @@ export class FilmPlayer {
         const at = this.wanted
         this.wanted = null
         const asked = performance.now()
-        const frame = await this.frame(at)
+        const frame = await this.frame(at).catch(closed)
         if (frame && !this.playing) this.show(frame)
         this.stats.seekMs.push(performance.now() - asked)
       }
