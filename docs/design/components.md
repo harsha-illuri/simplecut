@@ -37,7 +37,11 @@ One line of text with its label above. `attention` turns an empty field yellow w
 
 ## Slider
 
-A value people judge by feel: how far music drops, how the film splits. Always show the number, either with `unit` or in the picture that it changes.
+A value people judge by feel: how far music drops, how the film splits. Always show the number, either with `unit` or in the picture that it changes. With `origin`, a double-click puts it back.
+
+## LookTile
+
+A way a clip could look, shown on the clip itself: As filmed, Warm, Film. One of the group is always chosen.
 
 ## Composer
 

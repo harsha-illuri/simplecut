@@ -86,7 +86,7 @@ test('framing, speed and a title, and the export shows what the player showed', 
   await page.getByRole('radio', { name: '½×' }).click()
   await expect(id('speedNote')).toBeVisible()
   await expect.poll(total).not.toBe(was)
-  await expect(id('clipLength')).toContainText('in the film')
+  await expect(id('lengthInFilm')).toBeVisible()
 
   await tab('color')
   await id('look-vivid').click()
@@ -114,6 +114,21 @@ test('framing, speed and a title, and the export shows what the player showed', 
   console.log({ fromExport: apart(shown, exported), changed: apart(shown, plain) })
   expect(apart(shown, exported)).toBeLessThan(12)
   expect(apart(shown, plain)).toBeGreaterThan(20)
+})
+
+test('steadying a clip, where ffmpeg can', async () => {
+  await lib.seed().launch()
+  await lib.openCut()
+  await id('clip-T002.01').dblclick()
+  await tab('frame')
+  await lib.page.waitForTimeout(500)
+  test.skip(await id('steady').isDisabled(), 'no ffmpeg with vid.stab here')
+  await id('steady').click()
+  await expect(id('steady')).toBeEnabled({ timeout: 60_000 })
+  await expect(id('steady')).toBeChecked()
+  await expect(id('film')).toHaveAttribute('data-state', 'ready')
+  await id('undo').click()
+  await expect(id('steady')).not.toBeChecked()
 })
 
 test('chapter names over their first clips', async () => {

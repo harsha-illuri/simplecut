@@ -291,6 +291,8 @@
 .tour-drop > .icon { color: var(--text-quiet); }
 
 /* One clip's color, framing and words */
+.clip-panel > .seg { flex: none; display: flex; }
+.clip-panel > .seg > .seg-item { flex: 1 1 auto; min-width: 0; padding-inline: var(--space-2); }
 .sliders .slider > label { flex: 0 0 92px; }
 .sliders .slider-value { flex-basis: 40px; }
 .sliders { display: flex; flex-direction: column; gap: 2px; }
@@ -301,4 +303,5 @@
 .lut-row { display: flex; align-items: center; gap: var(--space-4); }
 .lut-pair { flex: none; display: grid; grid-template-columns: 128px 128px; gap: 6px; }
 .lut-pair > .pic { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; }
+.lut-pair > .lut-none { background: none; }
 .lut-row > .select { flex: 0 1 220px; min-width: 0; }

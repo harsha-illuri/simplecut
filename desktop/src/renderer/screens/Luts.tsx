@@ -27,7 +27,7 @@ export function CameraLuts({ rows, chosen, onChoose }: { rows: CameraRow[]; chos
     if (lut) onChoose(camera, lut.id)
   }
   return <div className="luts">{rows.map((r) => { const lut = chosen[r.camera] ?? null
-    return <div key={r.camera} className="lut-row" data-testid={`lutRow-${r.camera}`}><div className="lut-pair"><span className="pic" title="As it was filmed"><Picture src={frame(r.sample.path, r.sample.at, 256)} /></span><span className="pic" title={lut ? 'With the LUT' : undefined}>{lut && <Picture src={frame(r.sample.path, r.sample.at, 256, { lut })} />}</span></div>
+    return <div key={r.camera} className="lut-row" data-testid={`lutRow-${r.camera}`}><div className="lut-pair"><span className="pic" title="As it was filmed"><Picture src={frame(r.sample.path, r.sample.at, 256)} /></span><span className={lut ? 'pic' : 'pic lut-none'} title={lut ? 'With the LUT' : undefined}>{lut && <Picture src={frame(r.sample.path, r.sample.at, 256, { lut })} />}</span></div>
       <div className="grow"><div className="clip-text">{r.camera}</div><div className={`note ${r.log && !lut ? 'accent-text' : 'quiet'}`}>{r.log ? `${r.log === r.videos ? plural(r.videos, 'video') : `${r.log} of ${plural(r.videos, 'video')}`} in flat log color` : `${plural(r.videos, 'video')}, normal color`}</div></div>
       <Select label={`LUT for ${r.camera}`} value={lut ?? ''} data-testid={`lut-${r.camera}`} onChange={(v) => void pick(r.camera, v)} options={[{ value: '', label: 'No LUT' }, ...luts.map((l) => ({ value: l.id, label: l.name })), { value: ADD, label: 'Add a LUT file…' }]} /></div> })}</div>
 }
@@ -56,8 +56,8 @@ export function NewLuts({ luts: { rows, chosen, choose } }: { luts: ReturnType<t
   const [all, setAll] = useState(false), flat = (rows ?? []).filter((r) => r.log), shown = all ? rows ?? [] : (rows ?? []).filter((r) => r.log || chosen[r.camera])
   if (!rows?.length) return null
   if (!shown.length) return <Button variant="ghost" flush icon="contrast" title="For cameras set to record flat, “log” color" data-testid="showLuts" style={{ alignSelf: 'flex-start' }} onClick={() => setAll(true)}>Filmed in log? Add your camera's LUT</Button>
-  return <Panel nested icon="contrast" title="Camera LUTs" note={flat.length ? "Some of these look washed out: the camera recorded flat log color. With its LUT, the AI and your films see real color." : 'The LUT is applied before the analysis, so the AI and your films see its color.'} data-testid="newLuts">
-    <CameraLuts rows={shown} chosen={chosen} onChoose={choose} /></Panel>
+  return <div ref={(el) => { if (all) el?.scrollIntoView({ block: 'nearest' }) }}><Panel nested icon="contrast" title="Camera LUTs" note={flat.length ? "Some of these look washed out: the camera recorded flat log color. With its LUT, the AI and your films see real color." : 'The LUT is applied before the analysis, so the AI and your films see its color.'} data-testid="newLuts">
+    <CameraLuts rows={shown} chosen={chosen} onChoose={choose} /></Panel></div>
 }
 
 // MARK: an event that exists

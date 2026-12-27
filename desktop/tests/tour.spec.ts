@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import axe from 'axe-core'
@@ -168,6 +168,29 @@ test('a film', async () => {
   await id('swap-0').click(); await expect(id('removeClip')).toBeEnabled(); await escape(); await expect(id('addMustHave-1')).toBeVisible(); await look('3-cut-notice')
   await id('page-deliver').click(); await page.getByRole('radio', { name: '4K' }).click(); await page.getByText('Advanced').click(); await look('1-deliver-advanced'); await id('export').click(); await expect(id('exportDone')).toBeVisible({ timeout: 120_000 }); await look('1-deliver-done')
   await id('backToLibrary').click(); await look('02c-films-saved')
+})
+
+test('one clip: color, framing, words', async () => {
+  const page = await lib.seed().launch()
+  await id('project-Fixture film').click({ timeout: 60_000 }); await id('page-cut').click()
+  await id('clip-T001.01').dblclick(); await id('clipTab-color').click(); await id('look-film').click(); await expect(id('look-film')).toBeEnabled(); await page.waitForTimeout(600); await look('4-color')
+  await page.getByText('More sliders').click(); await look('4-color-more')
+  await open('4-color-copy', id('copyColor'), page, [SIZES[0]])
+  await id('clipTab-frame').click(); await page.getByRole('radio', { name: '½×' }).click(); await expect(id('speedNote')).toBeVisible(); await look('4-frame')
+  await id('clipTab-title').click(); await look('4-title-empty')
+  await id('titleText').fill('A day at the sea'); await id('titleNote').fill('March 2026'); await page.keyboard.press('Enter'); await expect(id('titlePlace')).toBeVisible(); await page.waitForTimeout(800); await look('4-title')
+})
+
+test('camera LUTs', async () => {
+  const cube = join(lib.root, 'S-Log3 to Rec709.cube')
+  writeFileSync(cube, `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b * .7}`))).join('\n')}\n`)
+  const page = await lib.seed().launch()
+  await lib.app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p], bookmarks: [] }) }, cube)
+  await id('section-events').click(); await id('newEvent').click(); await expect(id('showLuts')).toBeVisible({ timeout: 20_000 }); await look('5-lut-offer')
+  await id('showLuts').click(); await id('newLuts').locator('select').first().selectOption({ label: 'Add a LUT file…' }); await page.waitForTimeout(800); await look('5-lut-new'); await escape()
+  await id('openEvent').click(); await id('eventMore').click(); await id('eventLuts').click(); await expect(page.locator('.lut-row').first()).toBeVisible({ timeout: 20_000 })
+  await page.locator('.lut-row select').first().selectOption({ index: 1 }); await page.waitForTimeout(1500); await look('5-lut-event')
+  await id('lutsDone').click(); await page.waitForTimeout(500); await look('5-lut-stale')
 })
 
 test('recordings', async () => {

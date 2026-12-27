@@ -28,7 +28,7 @@ function useDraft<T extends object>(show: (draft: T) => void, save: (draft: T) =
 
 // MARK: color
 
-const LOOKS: [Look | null, string][] = [[null, 'As filmed'], ['warm', 'Warm'], ['cool', 'Cool'], ['vivid', 'Vivid'], ['soft', 'Soft'], ['film', 'Film'], ['bw', 'Black & white']]
+const LOOKS: [Look | null, string][] = [[null, 'As filmed'], ['warm', 'Warm'], ['cool', 'Cool'], ['vivid', 'Vivid'], ['soft', 'Soft'], ['film', 'Film'], ['bw', 'B & W']]
 const FIRST: [ColorSlider, string][] = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['temperature', 'Warmth'], ['saturation', 'Saturation']]
 const LIGHT: [ColorSlider, string][] = [['highlights', 'Highlights'], ['shadows', 'Shadows'], ['whites', 'Whites'], ['blacks', 'Blacks']]
 const TONE: [ColorSlider, string][] = [['vibrance', 'Vibrance'], ['tint', 'Tint'], ['hue', 'Hue']]
@@ -46,7 +46,7 @@ export function ClipColorTab({ at, film, edit, busy }: Panels) {
     onChange={(v) => drag({ [k]: v })} onCommit={(v) => { if (v !== (saved[k] ?? 0)) void commit({ [k]: v }) }} />
   const applyTo = (label: string, to: 'recording' | 'chapter' | 'film') => ({ label, onSelect: () => send({ op: 'copy_color', ...pos, to }) })
   return <>
-    <div className="row"><ToggleButton on={!!saved.auto} icon="suggest" disabled={busy} title="SimpleCut evens out this clip's light and color" data-testid="autoColor" onChange={(on) => send({ op: 'auto_color', ...pos, on })}>Auto</ToggleButton>
+    <div className="row nowrap"><ToggleButton on={!!saved.auto} icon="suggest" disabled={busy} title="SimpleCut evens out this clip's light and color" data-testid="autoColor" onChange={(on) => send({ op: 'auto_color', ...pos, on })}>Auto</ToggleButton>
       <ToggleButton on={before} icon="contrast" disabled={!changed} title="See the clip as it was filmed" data-testid="colorBefore" onChange={compare}>Before</ToggleButton><span className="grow" />
       <Button size="sm" variant="ghost" flush="end" disabled={!changed || busy} data-testid="colorReset" onClick={() => send({ op: 'color', ...pos, reset: true })}>Reset</Button></div>
     <div className="swaps" role="radiogroup" aria-label="Look">{LOOKS.map(([look, name]) => <LookTile key={name} name={name} selected={(now.look ?? null) === look} disabled={busy} data-testid={`look-${look ?? 'none'}`}

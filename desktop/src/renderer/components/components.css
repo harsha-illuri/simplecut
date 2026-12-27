@@ -384,7 +384,7 @@ button.lane { padding: 0; border: 0; text-align: left; color: inherit; }
 .tour-dots .tour-here { width: 24px; background: var(--solid); }
 @keyframes tour-in { from { opacity: 0; translate: 0 8px; } }
 @media (max-height: 860px) { .tour-page { padding-top: var(--space-7); } .tour-wide { gap: var(--space-5); } .tour-wide .type-display { font-size: 60px; } }
-.look { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; background: none; color: var(--text-soft); text-align: center; border-radius: var(--radius-sm); }
+.look { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-soft); text-align: center; border-radius: var(--radius-sm); }
 .look-picture { aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; }
 .look[aria-checked=true] { color: var(--text); }
 .look[aria-checked=true] > .look-picture { box-shadow: 0 0 0 2px var(--accent), 0 0 0 3px var(--accent-edge); }

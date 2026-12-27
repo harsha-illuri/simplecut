@@ -11,7 +11,8 @@ cuts them to a song. You don't need to know how to edit.
 - **No editing skills needed.** Write a sentence or two, answer a few questions, and watch the first cut.
 - **It does the slow part.** SimpleCut goes through hours of footage in the background, or overnight, and leaves out what's
   shaky, too dark, or filmed in a pocket.
-- **Change anything.** Swap a clip, drag it longer, lock the ones you love, or ask in plain words.
+- **Change anything.** Swap a clip, drag it longer, fix its color, slow it down, add a title, or ask in plain words.
+- **Works with log footage.** Add your camera's LUT, and the AI and your film both see real color.
 - **Private.** The AI runs on your Mac. There's no account and nothing to upload, and your original videos are never changed.
 - **Free and open source.** No cost per film, no watermark. Once the AI is downloaded, it works offline.
 

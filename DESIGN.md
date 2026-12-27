@@ -339,7 +339,7 @@ The closed set. Guidelines for the first group are in `docs/design/components.md
 | Status | `Status`, `StatusRow`, `ProgressBar`, `Meter`, `ProgressRing`, `StepStrip`, `ShareBar` |
 | Navigation | `AppBar`, `NavItem`, `PressRow` |
 | Cards and rows | `FilmCard`, `ChoiceCard`, `MediaRow`, `ListRow`, `SongTile`, `VideoCard`, `SwapTile`, `Face` |
-| Editing | `ClipTile`, `SplitBar`, `Transport`, `Scrubber`, `TrimStrip`, `LaneClip`, `RecordingLane`, `UseLine` |
+| Editing | `ClipTile`, `LookTile`, `SplitBar`, `Transport`, `Scrubber`, `TrimStrip`, `LaneClip`, `RecordingLane`, `UseLine` |
 
 Under each is the browser's own control (`<button>`, `<select>`, `<dialog>`, the popover API), so keyboard and
 VoiceOver come from the platform. No UI package. `SIMPLECUT_PAGE=gallery pnpm dev` shows them all.

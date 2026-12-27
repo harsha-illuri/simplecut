@@ -21,7 +21,8 @@ flowchart LR
 ## From footage to film
 
 1. **Previews** (`spike/ingest.py`). Every video gets a 720p copy with a steady frame rate. Recordings that a camera split
-   are joined again. Cameras disagree about rotation, color and frame rates, and this is where that ends.
+   are joined again. Cameras disagree about rotation, color and frame rates, and this is where that ends. A camera's LUT
+   (`engine/luts.py`) goes in here, so everything after this sees real color, and the export applies the same file.
 2. **Shots** (`spike/shots.py`). TransNetV2 finds the cuts, and long takes become pieces of 5 to 10 seconds. Black, blurred
    and repeated pieces are set aside before the AI spends time on them.
 3. **Sounds, speech, faces** (`spike/audio.py`, `spike/faces.py`). Laughter and speech are reasons to keep a moment. Faces
@@ -32,6 +33,17 @@ flowchart LR
    suggests chapters, and picks shots for them. It never sees the videos here, only words.
 6. **Cut and export** (`engine/timeline.py`, `spike/render.py`). Cuts move to the nearest beat (Beat This), the music dips
    under speech, and ffmpeg cuts the film from your original files.
+
+## What you do to a clip
+
+Each clip in `plan.json` can carry `color`, `frame`, `speed`, `steady` and `title`. Nothing is rendered until the export.
+
+- **Color** (`engine/color.py`) turns sliders and looks into one table of 33×33×33 colors. The player loads it into the
+  graphics card (`desktop/src/player/picture.ts`), and ffmpeg reads the same table as a .cube file. Auto measures a few
+  frames and suggests gentle values for the same sliders.
+- **Framing** (`engine/framing.py`) is a small sum that the player repeats in TypeScript.
+- **Titles** (`engine/titles.py`) are drawn once by the engine. The player and the export lay the same picture over the clip.
+- **Steadying** (`engine/steady.py`) is vid.stab, through ffmpeg. The player shows a steadied copy of those few seconds.
 
 ## Why it's built this way
 
