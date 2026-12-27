@@ -11,6 +11,7 @@ import functools
 import json
 from pathlib import Path
 
+from engine import framing
 from spike import ff
 from spike.ingest import MediaFile
 from spike.render import Original
@@ -60,10 +61,16 @@ def choice(lib, options: dict) -> dict:
     return out
 
 
-def colors(lib, slots: list[dict]) -> list[str | None]:
-    """Each clip's color table as a file."""
-    from engine import color
-    return [str(color.cube(v, lib.color_tables)) if (v := color.of(s)) else None for s in slots]
+def extras(lib, slots: list[dict], w: int, h: int) -> list[dict]:
+    """What the person did to each clip, as spike.render.Clip takes it: its color table and title as files, its framing."""
+    from engine import color, titles
+    out = []
+    for s in slots:
+        v, title = color.of(s), titles.clean(s.get("title"))
+        out.append({"color": str(color.cube(v, lib.color_tables)) if v else None,
+                    "title": (str(titles.picture(title, w, h, lib.color_tables)), title["seconds"]) if title else None,
+                    "frame": functools.partial(framing.filters, s["frame"], W=w, H=h) if s.get("frame") else None})
+    return out
 
 
 def size_bytes(mbps: float, seconds: float) -> int:

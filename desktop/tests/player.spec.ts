@@ -227,6 +227,71 @@ test('pausing, jumping and playing again keeps picture and sound together', asyn
   expect(ms[ms.length >> 1]!).toBeLessThan(250)
 })
 
+test('a clip at another speed shows the right frames for as long as it lasts', async () => {
+  const f: Film = { ...film(3, 2, 3), clips: [
+    { id: 'slow', url: url(takes[0].file), takeIn: 2, takeOut: 4, speed: 0.5 }, { id: 'fast', url: url(takes[1].file), takeIn: 10, takeOut: 14, speed: 2 }, { id: 'plain', url: url(takes[2].file), takeIn: 5, takeOut: 6 }] }
+  expect(place(f.clips).map((c) => c.end - c.start)).toEqual([4, 2, 1].map((n) => expect.closeTo(n, 5)))
+  const got = await page.evaluate(async ({ f, reader }) => {
+    const p = window.player, read = (0, eval)(reader) as () => { take: number; frame: number }
+    await window.open_(f)
+    const still = []
+    for (const t of [0.01, 1, 3.9, 4.5, 5.9, 6.5]) { await p.seek(t); still.push(read()) }
+    const seen: Seen[] = []
+    await p.seek(0)
+    p.onframe = (t) => seen.push({ t, ...read(), wall: 0 })
+    const ended = new Promise<void>((r) => { p.onend = r })
+    await p.play(); await ended
+    p.onframe = () => {}
+    return { still, seen }
+  }, { f, reader })
+  expect(got.still).toEqual([{ take: 0, frame: 60 }, { take: 0, frame: 75 }, { take: 0, frame: 118 }, { take: 1, frame: 330 }, { take: 1, frame: 414 }, { take: 2, frame: 165 }])
+  const slow = got.seen.filter((s) => s.take === 0)
+  expect(slow.length).toBeGreaterThan(115)
+  expect(slow.filter((s) => Math.abs(s.frame - (60 + Math.floor(s.t * 15 + 1e-3))) > 1)).toEqual([])
+})
+
+test('color, framing and words are drawn, and tried before they are saved', async () => {
+  const f: Film = { ...film(1, 2, 3), clips: [
+    { id: 'a', url: url(takes[0].file), takeIn: 2, takeOut: 6, look: 'swapped' }, { id: 'b', url: url(takes[3].file), takeIn: 2, takeOut: 4 },
+    { id: 'c', url: url(takes[0].file), takeIn: 2, takeOut: 6, title: { url: 'words', seconds: 3 } }] }
+  const got = await page.evaluate(async (f) => {
+    const real = window.fetch
+    window.fetch = async (at, init) => {  // tables and titles come from the engine, which this page has none of
+      if (String(at) === 'words') { const c = new OffscreenCanvas(1280, 720), d = c.getContext('2d')!; d.fillStyle = '#fff'; d.fillRect(0, 0, 100, 100); return new Response(await c.convertToBlob()) }
+      if (!String(at).startsWith('media://look/')) return real(at, init)
+      const t = new Float32Array(33 ** 3 * 3)
+      for (let b = 0, i = 0; b < 33; b++) for (let g = 0; g < 33; g++) for (let r = 0; r < 33; r++) for (const v of [b, g, r]) t[i++] = v / 32
+      return new Response(t)
+    }
+    const p = window.player, c = document.querySelector<HTMLCanvasElement>('#film')!.getContext('2d', { willReadFrequently: true })!
+    const at = (x: number, y: number) => [...c.getImageData(x, y, 1, 1).data.slice(0, 3)]
+    const points = [[200, 100], [500, 600], [900, 60], [1100, 650], [30, 400]] as const, read = () => points.map(([x, y]) => at(x, y))
+    await window.open_(f)
+    await p.seek(1); const swapped = read()
+    await p.try('a', { look: undefined, view: undefined }); const plain = read()
+    await p.try('a', { look: undefined, view: { zoom: 200 } }); const zoomed = [at(640 - 80, 360 - 160), at(640 + 300, 360 + 100)]
+    await p.try('a', { look: undefined, view: undefined }); const zoomedFrom = [at(640 - 40, 360 - 80), at(640 + 150, 360 + 50)]
+    await p.try('a', null); const again = read()
+    await p.seek(5); const tall = [at(100, 360), at(1200, 360)]
+    await p.try('b', { view: { zoom: 400 } }); const filled = [at(100, 200), at(1200, 200)]
+    await p.try('b', null)
+    const words = []
+    for (const t of [6, 6.25, 7.5, 8.9, 9.5]) { await p.seek(t); words.push(at(50, 50)) }
+    window.fetch = real
+    return { swapped, plain, again, zoomed, zoomedFrom, tall, filled, words }
+  }, f)
+  const near = (a: number[][], b: number[][], by = 6) => a.forEach((x, i) => x.forEach((v, k) => expect(Math.abs(v - b[i]![k]!), `${i}: ${a} and ${b}`).toBeLessThanOrEqual(by)))
+  near(got.swapped, got.plain.map(([r, g, b]) => [b!, g!, r!]))
+  expect(got.again).toEqual(got.swapped)
+  near(got.zoomed, got.zoomedFrom, 25)
+  expect(got.tall).toEqual([[0, 0, 0], [0, 0, 0]])
+  expect(got.filled.every((c) => c.some((v) => v > 20))).toBe(true)
+  expect(got.words[2]).toEqual([255, 255, 255])
+  expect(got.words[1]!.every((v, k) => v <= 255 && v > got.words[4]![k]! - 90)).toBe(true)
+  expect(got.words[0]).not.toEqual([255, 255, 255])
+  expect(got.words[4]).not.toEqual([255, 255, 255])
+})
+
 test('music plays under the clips, loops, crossfades and dips', async () => {
   // Clips: a loud one, then silence, then loud. The song changes at 14 s; the first is started 5 s before its end, so it loops.
   const loud = { id: 'a', url: url(takes[0].file), takeIn: 5, takeOut: 15 }

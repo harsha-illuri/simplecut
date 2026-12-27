@@ -38,9 +38,16 @@ export interface Story {
   spec: { min_minutes: number; max_minutes: number; places_share_min: number; places_share_max: number; chapters: { name: string; days?: string[]; hint?: string }[]; must_include: string[]; featured: string[] }
 }
 
-export interface PlanClip { shot: string; in: number; out: number; take: string; take_in: number; take_out: number; focus?: string; reason?: string; role?: string; alternates?: PlanClip[]; locked?: boolean; edited?: boolean; marker?: string[] }
-export interface Plan { title: string; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
-export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number }
+export interface PlanClip { shot: string; in: number; out: number; take: string; take_in: number; take_out: number; focus?: string; reason?: string; role?: string; alternates?: PlanClip[]; locked?: boolean; edited?: boolean; marker?: string[]
+  color?: ClipColor; frame?: Framing; speed?: number; steady?: boolean; title?: ClipTitle }
+export type ColorSlider = 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'temperature' | 'tint' | 'vibrance' | 'saturation' | 'hue'
+export type Look = 'warm' | 'cool' | 'vivid' | 'soft' | 'film' | 'bw'
+/** -100 to 100 each. `auto`: SimpleCut worked it out, and does again when the clip shows another shot. */
+export type ClipColor = Partial<Record<ColorSlider, number>> & { look?: Look | null; auto?: boolean; of?: string }
+export interface Framing { zoom?: number; x?: number; y?: number; turn?: number }
+export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner'; seconds: number }
+export interface Plan { title: string; auto_color?: boolean; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
+export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null }
 export interface Timeline { clips: TimelineClip[]; beats: number[]; runtime_s: number }
 export interface Take { id: string; proxy: string; duration: number; event?: string; event_take?: string }
 export interface Candidate { shot: string; in: number; out: number; summary: string; brief_fit: number; take?: string; take_in?: number }
@@ -55,7 +62,20 @@ export type Edit =
   | { op: 'move'; chapter: number; index: number; to_index: number; to_chapter?: number }
   | { op: 'length'; chapter: number; seconds: number }
   | { op: 'add_must_have'; item: number }
+  | { op: 'color'; chapter: number; index: number; values?: Partial<ClipColor>; reset?: boolean }
+  | { op: 'auto_color'; chapter?: number; index?: number; on: boolean }
+  | { op: 'copy_color'; chapter: number; index: number; to: 'recording' | 'chapter' | 'film' }
+  | { op: 'frame'; chapter: number; index: number; values: Framing }
+  | { op: 'speed'; chapter: number; index: number; speed: number }
+  | { op: 'steady'; chapter: number; index: number; on: boolean }
+  | { op: 'title'; chapter: number; index: number; text: string; note?: string; place?: ClipTitle['place']; seconds?: number }
+  | { op: 'titles'; on: boolean }
   | { op: 'undo' }
+
+export interface Lut { id: string; name: string; path: string; events?: number }
+/** One camera's videos: how many, how many in a flat log profile, and one to look at. */
+export interface CameraRow { camera: string; videos: number; log: number; hdr: boolean; sample: { path: string; at: number }; lut?: string | null }
+export interface EventLuts { cameras: CameraRow[]; videos: Record<string, string | null>; stale: number }
 
 export interface Marker { id: string; event: string; note: string; found: boolean; take: string | null; take_in: number | null; take_out: number | null; state?: 'in_cut' | 'missing' | 'skipped' | 'not_found' | 'no_cut'; clip?: { chapter: number; index: number } | null }
 export interface MarkerResult { marker: Marker; added: boolean; error: string | null }
@@ -85,7 +105,7 @@ export interface AppSettings {
   notifications: { enabled: boolean; analysed: boolean; cut_ready: boolean; exported: boolean; failed: boolean }
   export_folder: string; export_folder_is_default: boolean; allow_downloads: boolean; debug_log: boolean
   faces: { enabled: boolean; matching: 'strict' | 'balanced' | 'loose'; ask_children: boolean }
-  film: { min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean }
+  film: { min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean; auto_color: boolean }
   music: { folders: string[]; licensed_only: boolean; online: boolean }
   advanced: Record<'proxy_encoder' | 'shot_detector' | 'beat_tracker', string | null>
   locked: string[]; effective: Record<string, string>; config_file: string | null

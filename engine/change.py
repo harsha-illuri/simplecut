@@ -19,7 +19,7 @@ from engine.edit import Cut
 from spike import logs
 from spike.config import Config
 from spike.llm import LocalModel
-from spike.plan import Spec, lively, strong
+from spike.plan import Spec, film_seconds, lively, strong
 
 POOL_MAX = 80  # unused shots offered to the model
 
@@ -34,6 +34,9 @@ OP_SCHEMA = {
         "seconds": {"type": "number"}, "item": {"type": "integer"}, "locked": {"type": "boolean"},
         **{k: {"type": "integer", "minimum": -100, "maximum": 100} for k in SLIDERS},
         "look": {"type": "string", "enum": [*LOOKS, "none"]}, "on": {"type": "boolean"},
+        "speed": {"type": "number"}, "zoom": {"type": "number"}, "x": {"type": "number"}, "y": {"type": "number"},
+        "turn": {"type": "number"}, "text": {"type": "string"}, "note": {"type": "string"},
+        "place": {"type": "string", "enum": ["middle", "corner"]},
     },
     "required": ["op"],
 }
@@ -70,14 +73,22 @@ earlier operations in your reply remove or move clips):
   warm, cool, vivid, soft, film, bw (black and white) or none, only when a whole style is asked for.
   "Warmer and brighter" is one adjust with temperature and exposure. Use this for anything about light or color.
 - auto_color {chapter?, index?, on}: even out brightness and color by itself, as for "fix the colors"
-Give each operation only the fields it lists. Never touch locked clips, except their color. Use only shots listed. If nothing fits the request, reply with no operations
+- speed {chapter, index, speed}: 0.5 is slow motion at half speed, 2 is twice as fast, 1 is normal
+- frame {chapter, index, zoom?, x?, y?, turn?}: zoom 100 is the whole picture and 150 is clearly closer; x and y from
+  -100 (left, top) to 100 choose what stays in view; turn straightens, in degrees clockwise
+- steady {chapter, index, on}: take the shake out of a clip
+- title {chapter, index, text, note?, place?}: words over the start of a clip, place middle or corner; empty text
+  removes them. Use the person's own words, or the chapter's name.
+- titles {on}: every chapter's name over its first clip
+Give each operation only the fields it lists. Locked clips keep
+their place and length; everything else about them may change. Use only shots listed. If nothing fits the request, reply with no operations
 and say why in the message."""
 
 
 def describe_cut(cut: Cut) -> str:
     lines = []
     for ci, ch in enumerate(cut.plan["chapters"]):
-        secs = sum(s["out"] - s["in"] for s in ch["slots"])
+        secs = sum(map(film_seconds, ch["slots"]))
         lines.append(f"Chapter {ci}: {ch['name']} ({secs:.0f}s)")
         for si, sl in enumerate(ch["slots"]):
             r = cut.by_id.get(sl["shot"], {})

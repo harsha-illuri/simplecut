@@ -17,6 +17,7 @@ from pathlib import Path
 
 from spike.files import write_text
 from spike import music as m
+from spike.plan import film_seconds
 
 SCHEMA = """
 create table if not exists music (
@@ -377,7 +378,7 @@ class Music:
         if plan:
             out: list[tuple[str, float]] = []
             for c in plan["chapters"]:
-                secs = sum(s["out"] - s["in"] for s in c["slots"])
+                secs = sum(map(film_seconds, c["slots"]))
                 if out and out[-1][0] == c["name"]:  # a chapter split by days is still one chapter here
                     out[-1] = (c["name"], out[-1][1] + secs)
                 else:

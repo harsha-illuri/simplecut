@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from engine import steady
 from engine.edit import Cut
 from engine.library import Library
 from spike.render import clips_from_plan, extend_beats, fit_to_beats
@@ -39,9 +40,11 @@ def timeline(lib: Library, project_id: str) -> dict | None:
             shift = round(c.take_in - sl["take_in"], 3)  # snapping may slide a clip back within its shot
             lo, hi = cut.limits(sl)
             out.append({"chapter": ci, "index": si, "shot": sl["shot"], "take": c.take,
-                        "in": round(sl["in"] + shift, 3), "out": round(sl["in"] + shift + c.length, 3),
+                        "in": round(sl["in"] + shift, 3), "out": round(sl["in"] + shift + c.length * c.speed, 3),
                         "take_in": c.take_in, "take_out": c.take_out, "start": round(t, 3),
                         "length": round(c.length, 3), "snapped": c.snapped, "trimmed": bool(sl.get("trimmed")),
-                        "min_in": lo, "max_out": hi})
+                        "min_in": lo, "max_out": hi, "speed": c.speed})
             t += c.length
+    for x, copy in zip(out, steady.previews(d, [sl for ch in plan["chapters"] for sl in ch["slots"]])):
+        x["steady"] = copy
     return {"clips": out, "beats": [round(float(b), 3) for b in beats if b <= t + 1], "runtime_s": round(t, 3)}

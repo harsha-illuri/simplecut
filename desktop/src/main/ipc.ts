@@ -63,6 +63,7 @@ export function makeHandlers(engine: Engine) {
       if (process.platform === 'darwin') return pick(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], filters: [{ name: 'Videos', extensions: VIDEOS }] })
       return pick(win, { properties: ['openDirectory', 'multiSelections'] })
     },
+    chooseLuts: (win: Win): Promise<string[]> => pick(win, { properties: ['openFile', 'multiSelections'], buttonLabel: 'Add', filters: [{ name: 'LUTs', extensions: ['cube', '3dl'] }] }),
     chooseMusic: async (win: Win): Promise<string[]> => process.platform === 'darwin'
       ? pick(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], filters: [{ name: 'Music', extensions: SONGS }] })
       : pick(win, { properties: ['openDirectory', 'multiSelections'] }),

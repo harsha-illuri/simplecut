@@ -90,12 +90,15 @@ async function tool(program: 'ffmpeg' | 'ffprobe', args: string[]): Promise<Buff
 }
 
 const frames = new Map<string, Promise<Buffer | null>>()
-/** One frame of a video as a JPEG, kept in memory for as long as it's in use. */
-export function frame(path: string, at: number, width: number): Promise<Buffer | null> {
-  const key = `${path}@${at.toFixed(2)}@${width}`
+/** A file's name inside ffmpeg's filters, whatever its folder is called (spike/ingest.py filter_path). */
+const inFilter = (path: string) => path.replaceAll('\\', '/').replace(/[\\':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&')
+
+/** One frame of a video as a JPEG, in the colors of some LUT files, kept in memory for as long as it's in use. */
+export function frame(path: string, at: number, width: number, luts: string[] = []): Promise<Buffer | null> {
+  const key = [path, at.toFixed(2), width, ...luts].join('@')
   const have = frames.get(key)
   if (have) { frames.delete(key); frames.set(key, have); return have }
-  const made = tool('ffmpeg', ['-v', 'error', '-ss', at.toFixed(3), '-i', path, '-frames:v', '1', '-an', '-vf', `scale=${width}:-2`, '-q:v', '4', '-f', 'image2pipe', '-c:v', 'mjpeg', '-pix_fmt', 'yuvj420p', '-'])
+  const made = tool('ffmpeg', ['-v', 'error', '-ss', at.toFixed(3), '-i', path, '-frames:v', '1', '-an', '-vf', [`scale=${width}:-2`, ...luts.map((l) => `lut3d=file=${inFilter(l)}:interp=trilinear`)].join(','), '-q:v', '4', '-f', 'image2pipe', '-c:v', 'mjpeg', '-pix_fmt', 'yuvj420p', '-'])
   frames.set(key, made)
   void made.then((b) => { if (!b) frames.delete(key) })
   if (frames.size > 1500) frames.delete(frames.keys().next().value!)

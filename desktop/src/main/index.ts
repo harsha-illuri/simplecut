@@ -26,7 +26,7 @@ void app.whenReady().then(() => {
   setUpAppearance()
   followTheme()
   setUpMenu()
-  serveMedia((id) => engine.picture(`music/online/thumb/${encodeURIComponent(id)}`))
+  serveMedia({ get: (path) => engine.picture(path), file: async (path) => (await engine.get<{ path: string }>(path))?.path ?? null, library: () => config().library })
   for (const dir of (process.env.SIMPLECUT_MEDIA ?? '').split(':').filter(Boolean)) allowFolder(dir)
   if (testing) app.dock?.hide()
   listen(makeHandlers(engine))

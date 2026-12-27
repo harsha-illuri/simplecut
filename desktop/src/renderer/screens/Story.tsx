@@ -94,7 +94,7 @@ function Ask({ question: q, value, story, segments, onAnswer }: { question: Ques
 
 function Summary({ project: p, story, segments, onAnswer }: { project: Project; story: Story; segments: Segment[]; onAnswer: (a: Record<string, Answer>) => void }) {
   const plan = usePlan(p), must = useMustHaves(story, plan, segments), names = [...new Set(useSummaries(p.events).flatMap((s) => s.people ?? []))].sort()
-  const planned = new Map((plan?.chapters ?? []).map((c) => [c.name, c.slots.reduce((n, s) => n + s.out - s.in, 0)]))
+  const planned = new Map((plan?.chapters ?? []).map((c) => [c.name, c.slots.reduce((n, s) => n + (s.out - s.in) / (s.speed ?? 1), 0)]))
   const strong = new Map<string, number>()
   for (const s of segments) if ((s.desc?.brief_fit ?? 0) >= 4 && s.time) strong.set(s.time.slice(0, 10), (strong.get(s.time.slice(0, 10)) ?? 0) + s.end - s.start)
   const spec = story.spec, runtime = useTimeline(p)?.runtime_s ?? plan?.meta.runtime_s ?? 0, peak = plan && [...spec.chapters].sort((a, b) => (planned.get(b.name) ?? 0) - (planned.get(a.name) ?? 0))[0]?.name

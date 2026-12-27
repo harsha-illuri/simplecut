@@ -52,6 +52,8 @@ granted); the Host check defeats DNS rebinding.
     GET    /events/{id}/luts            its cameras and their LUTs   PUT {cameras?, files?}: choose them
     GET    /color/table?exposure=..     a clip's color as a table: 33³ RGB float32, red fastest (engine/color.py)
     GET    /color/cube?exposure=..      the same as a .cube file: {path}
+    GET    /titles/picture?text=&note=&place=   a title as a see-through 1280x720 PNG (engine/titles.py)
+    GET    /abilities                   what this computer's ffmpeg can do: {steady}
     GET    /privacy                     addresses, model downloads, debug logs, faces
     DELETE /privacy/debug-logs          POST /people/forget
     POST   /projects/{id}/previews      make cleared previews again
@@ -80,7 +82,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from engine import __version__, color
+from engine import __version__, color, steady, titles
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.music import MusicError
@@ -504,6 +506,19 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.get("/color/cube", dependencies=deps)
     def color_cube(request: Request):
         return {"path": str(color.cube(_color(request), lib.color_tables))}
+
+    @app.get("/titles/picture", dependencies=deps)
+    def title_picture(text: str = "", note: str = "", place: str = "middle"):
+        try:
+            if not titles.clean({"text": text, "note": note, "place": place}):
+                raise HTTPException(404)
+            return Response(titles.draw({"text": text, "note": note, "place": place}, 1280, 720), media_type="image/png")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/abilities", dependencies=deps)
+    def abilities():
+        return {"steady": steady.possible()}
 
     @app.get("/projects/{pid}/takes", dependencies=deps)
     def takes(pid: str):

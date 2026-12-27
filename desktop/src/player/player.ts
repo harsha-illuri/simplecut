@@ -1,5 +1,6 @@
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, UrlSource } from 'mediabunny'
-import { clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, type PlacedClip, type Stretch } from './film'
+import { type Clip, clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, type PlacedClip, type Stretch, titleShows } from './film'
+import { Painter } from './picture'
 import duckWorklet from './duck.worklet.js?url'
 
 /**
@@ -16,9 +17,12 @@ const SOUND_AHEAD = 1.5
 /** The next clip's decoder opens this long before its cut. */
 const CLIP_AHEAD = 2.5
 
-interface Frame { at: number; canvas: CanvasImageSource; clip: PlacedClip }
+type Picture = HTMLCanvasElement | OffscreenCanvas
+interface Frame { at: number; canvas: Picture; clip: PlacedClip }
+/** What a slider being dragged does to a clip before it's saved. */
+export type Trial = Pick<Clip, 'look' | 'view'>
 interface Source { input: Input; video: Promise<CanvasSink | null>; still: Promise<CanvasSink | null>; sound: Promise<AudioBufferSink | null> }
-type Frames = AsyncGenerator<{ canvas: CanvasImageSource; timestamp: number }, void, unknown>
+type Frames = AsyncGenerator<{ canvas: Picture; k: number }, void, unknown>
 
 export interface PlayerStats { shown: number; skipped: number; lateSound: number; seekMs: number[]; startMs: number[] }
 
@@ -35,6 +39,11 @@ export class FilmPlayer {
   duration = 0
 
   private readonly draw: CanvasRenderingContext2D
+  private readonly painter = new Painter(WIDTH, HEIGHT)
+  private last: Frame | null = null
+  private trial: { clip: string; does: Trial } | null = null
+  private readonly titles = new Map<string, Promise<ImageBitmap | null>>()
+  private readonly words = new Map<string, ImageBitmap>()
   private readonly natural = this.context.createGain()
   private readonly music = this.context.createGain()
   private readonly naturalLevel = this.context.createGain()
@@ -53,7 +62,7 @@ export class FilmPlayer {
   private seeking = false
   private ticking = 0
   private skimming: object | null = null
-  private peeked: { url: string; t: number } | null = null
+  private peeked: { url: string; t: number; clip?: string } | null = null
   private peeking = false
   /** 1 while playing with sound, more while running ahead without it. */
   rate = 1
@@ -75,6 +84,7 @@ export class FilmPlayer {
     const again = this.playing
     this.pause()
     this.film = film
+    this.trial = null
     this.clips = place(film.clips)
     this.duration = this.clips.at(-1)?.end ?? 0
     this.songs = musicStretches(film.music, this.duration)
@@ -113,7 +123,7 @@ export class FilmPlayer {
     await this.context.resume()
     const from = this.position
     // One pump for the picture, one for the clips' sound, one per song (they overlap while crossfading).
-    const natural = this.clips.map((c) => ({ url: c.url, at: c.start, from: c.takeIn, length: c.end - c.start }))
+    const natural = this.clips.filter((c) => (c.speed ?? 1) === 1).map((c) => ({ url: c.url, at: c.start, from: c.takeIn, length: c.end - c.start }))
     const pumps = [this.pumpFrames(from, run), this.pumpSound(natural, from, run),
       ...this.film!.music.map((_, i) => this.pumpSound(this.songs.filter((s) => s.piece === i), from, run))]
     await Promise.all(pumps.map((p) => p.next()))  // the first picture and sounds are ready before the clock starts
@@ -150,22 +160,30 @@ export class FilmPlayer {
   }
 
   /** Show one frame of a recording without moving in the film, while a clip's edge is dragged. Null shows the film again. */
-  async peek(url: string | null, t = 0): Promise<void> {
+  async peek(url: string | null, t = 0, clip?: string): Promise<void> {
     if (url === null) { this.peeked = null; await this.look(this.position); return }
     if (this.moving) this.pause()
-    this.peeked = { url, t }
+    this.peeked = { url, t, clip }
     if (this.peeking) return
     this.peeking = true
     try {
       while (this.peeked) {
-        const now: { url: string; t: number } = this.peeked
+        const now: { url: string; t: number; clip?: string } = this.peeked
         const got = await (await this.source(now.url).still)?.getCanvas(now.t)
-        if (got && this.peeked) this.draw.drawImage(got.canvas, 0, 0)
+        const clip = this.clips.find((c) => c.id === now.clip)
+        if (got && this.peeked) this.picture(got.canvas, clip)
         if (this.peeked === now) break
       }
     } finally {
       this.peeking = false
     }
+  }
+
+  /** See a color or a framing on a clip before it's saved; null shows the clip as it is. */
+  async try(clip: string, does: Trial | null): Promise<void> {
+    this.trial = does && { clip, does }
+    await this.painter.ready(does?.look)
+    if (!this.moving && !this.peeked && this.last && (!does || this.trial?.does === does)) this.paint(this.last)
   }
 
   /** Go to a film time and show its frame. While dragging, only the latest place asked for is decoded. */
@@ -202,6 +220,7 @@ export class FilmPlayer {
     this.stop()
     for (const s of this.sources.values()) s.input.dispose()
     this.sources.clear()
+    this.painter.destroy()
     await this.context.close()
   }
 
@@ -225,9 +244,38 @@ export class FilmPlayer {
   }
 
   private show(f: Frame): void {
-    this.draw.drawImage(f.canvas, 0, 0)
+    this.paint(f)
     this.stats.shown++
     this.onframe(f.at)
+  }
+
+  private paint(f: Frame): void {
+    this.last = f
+    this.picture(f.canvas, f.clip)
+    const { title, start, end } = f.clip, words = title && this.words.get(title.url)
+    if (!words) return
+    this.draw.globalAlpha = titleShows(title, end - start, f.at - start)
+    this.draw.drawImage(words, 0, 0, WIDTH, HEIGHT)
+    this.draw.globalAlpha = 1
+  }
+
+  private picture(canvas: Picture, clip?: PlacedClip): void {
+    const does = clip && (this.trial?.clip === clip.id ? { ...clip, ...this.trial.does } : clip)
+    const painted = this.painter.paint(canvas, does?.look, does?.view)
+    if (painted) { this.draw.drawImage(painted, 0, 0); return }
+    if (canvas.width < WIDTH || canvas.height < HEIGHT) { this.draw.fillStyle = '#000'; this.draw.fillRect(0, 0, WIDTH, HEIGHT) }
+    this.draw.drawImage(canvas, (WIDTH - canvas.width) / 2, (HEIGHT - canvas.height) / 2)
+  }
+
+  /** A clip's color table and its words, before they're due. */
+  private async prepare(clip: PlacedClip): Promise<void> {
+    const url = clip.title?.url
+    if (url && !this.titles.has(url)) {
+      this.titles.set(url, fetch(url).then((r) => r.ok ? r.blob() : null).then((b) => b && createImageBitmap(b)).catch(() => null))
+      if (this.titles.size > 40) { const [old] = this.titles.keys(); this.titles.delete(old!); this.words.get(old!)?.close(); this.words.delete(old!) }
+    }
+    const [words] = await Promise.all([url && this.titles.get(url), this.painter.ready(clip.look)])
+    if (url && words) this.words.set(url, words)
   }
 
   private async frame(t: number): Promise<Frame | null> {
@@ -235,7 +283,7 @@ export class FilmPlayer {
     if (!clip) return null
     const sink = await this.source(clip.url).still
     const k = Math.min(clip.frames - 1, Math.floor((t - clip.start) * FPS + 1e-4))
-    const got = await sink?.getCanvas((clip.firstFrame + k + 0.5) / FPS)
+    const [got] = await Promise.all([sink?.getCanvas(sourceTime(clip, k)), this.prepare(clip)])
     return got ? { at: clip.start + k / FPS, canvas: got.canvas, clip } : null
   }
 
@@ -254,7 +302,7 @@ export class FilmPlayer {
         const { frames, first } = await (next ?? this.open(clip, skip))
         next = null
         for (let f = first; !f.done; f = await frames.next()) {
-          const at = clip.start + Math.round(f.value.timestamp * FPS - clip.firstFrame) / FPS
+          const at = clip.start + f.value.k / FPS
           if (at >= clip.end - 1e-6) break
           this.queue.push({ at, canvas: f.value.canvas, clip })
           yield
@@ -272,10 +320,9 @@ export class FilmPlayer {
 
   private async open(clip: PlacedClip, skip: number): Promise<Opened> {
     const sink = await this.source(clip.url).video
-    const frames: Frames = sink
-      ? sink.canvases((clip.firstFrame + skip + 0.5) / FPS, (clip.firstFrame + clip.frames) / FPS)
-      : (async function* () {})()
-    return { frames, first: await frames.next() }
+    const frames: Frames = sink ? framesOf(sink, clip, skip) : (async function* () {})()
+    const [first] = await Promise.all([frames.next(), this.prepare(clip)])
+    return { frames, first }
   }
 
   // MARK: sound
@@ -365,7 +412,7 @@ export class FilmPlayer {
     const input = new Input({ source: new UrlSource(url, { maxCacheSize: 16 << 20 }), formats: ALL_FORMATS })
     const video = input.getPrimaryVideoTrack()
     const sink = (poolSize: number) => video.then(async (t) => t && await t.canDecode()
-      ? new CanvasSink(t, { width: WIDTH, height: HEIGHT, fit: 'contain', poolSize }) : null)
+      ? new CanvasSink(t, { ...inside(t.displayWidth, t.displayHeight), fit: 'fill', poolSize }) : null)
     const s: Source = {
       input,
       video: sink(FRAMES_AHEAD + 4),
@@ -377,6 +424,25 @@ export class FilmPlayer {
   }
 }
 
-interface Opened { frames: Frames; first: IteratorResult<{ canvas: CanvasImageSource; timestamp: number }, void> }
+interface Opened { frames: Frames; first: IteratorResult<{ canvas: Picture; k: number }, void> }
+
+/** The picture as large as it fits on the film's frame. */
+function inside(w: number, h: number): { width: number; height: number } {
+  const s = Math.min(WIDTH / w, HEIGHT / h)
+  return { width: Math.round(w * s), height: Math.round(h * s) }
+}
+
+/** Where in the recording a clip's k-th frame is. */
+const sourceTime = (clip: PlacedClip, k: number) => (clip.firstFrame + Math.floor(k * (clip.speed ?? 1) + 1e-6) + 0.5) / FPS
+
+async function* framesOf(sink: CanvasSink, clip: PlacedClip, skip: number): Frames {
+  if ((clip.speed ?? 1) === 1) {
+    for await (const { canvas, timestamp } of sink.canvases(sourceTime(clip, skip), (clip.firstFrame + clip.frames) / FPS)) yield { canvas, k: Math.round(timestamp * FPS - clip.firstFrame) }
+    return
+  }
+  let k = skip
+  const times = function* () { for (let i = skip; i < clip.frames; i++) yield sourceTime(clip, i) }
+  for await (const got of sink.canvasesAtTimestamps(times())) { if (got) yield { canvas: got.canvas, k }; k++ }
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))

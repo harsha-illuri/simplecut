@@ -1108,6 +1108,7 @@ dependencies = [
     { name = "httpx" },
     { name = "jsonschema" },
     { name = "numpy" },
+    { name = "pillow" },
     { name = "uvicorn" },
 ]
 
@@ -1136,6 +1137,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "opencv-python-headless", marker = "extra == 'ml'", specifier = ">=4.10" },
+    { name = "pillow", specifier = ">=11" },
     { name = "transformers", marker = "extra == 'audio'", specifier = ">=4.46" },
     { name = "transnetv2-pytorch", marker = "extra == 'ml'", specifier = ">=1.0.5" },
     { name = "uvicorn", specifier = ">=0.32" },

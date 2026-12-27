@@ -127,8 +127,9 @@ export const useMachines = (): MachineList | undefined => useData<MachineList>('
 // MARK: pictures
 
 const part = (path: string) => encodeURIComponent(path)
-/** A frame of a video, `w` pixels wide. */
-export const frame = (path: string | null | undefined, at = 0, w = 480): string | undefined => path ? `media://frame/${part(path)}?at=${at.toFixed(2)}&w=${w}` : undefined
+/** A frame of a video, `w` pixels wide, in a clip's color (`look`) or through a camera's LUT. */
+export const frame = (path: string | null | undefined, at = 0, w = 480, { look, lut }: { look?: string; lut?: string | null } = {}): string | undefined => path
+  ? `media://frame/${part(path)}?at=${at.toFixed(2)}&w=${w}${look ? `&look=${encodeURIComponent(look)}` : ''}${lut ? `&lut=${lut}` : ''}` : undefined
 /** A file as it is: a face, a song, a video. */
 export const file = (path: string | null | undefined): string | undefined => path ? `media://local/${part(path)}` : undefined
 export const cover = (song: string): string => `media://cover/${part(song)}`

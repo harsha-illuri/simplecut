@@ -15,7 +15,7 @@ const windows = process.platform === 'win32'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The app's own ffmpeg first, then programs this computer keeps outside the path an app gets. */
-export const toolPath = [...(inside() ? [join(inside(), 'bin')] : []), ...(windows ? [] : ['/opt/homebrew/bin', '/usr/local/bin']), process.env.PATH ?? ''].join(delimiter)
+export const toolPath = [...(inside() ? [join(inside(), 'bin')] : [join(import.meta.dirname, '../../vendor/ffmpeg')]), ...(windows ? [] : ['/opt/homebrew/bin', '/usr/local/bin']), process.env.PATH ?? ''].join(delimiter)
 
 export class Engine {
   state: EngineState = { phase: 'connecting' }
@@ -97,7 +97,7 @@ export class Engine {
     return r.status === 200 ? r.data as T : null
   }
 
-  /** A song's cover, as the engine cached it. */
+  /** Something that isn't JSON: a song's cover, a color table, a title. */
   picture(path: string): Promise<Response> { return this.fetch('GET', path) }
 
   private fetch(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {

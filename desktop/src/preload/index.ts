@@ -9,7 +9,7 @@ import type { Job, MenuCommand, SettingsPane, Updates } from '../shared/types'
 type Rest<F> = F extends (win: never, ...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never
 type Asks = { [K in keyof Handlers]: Rest<Handlers[K]> }
 const names: Record<keyof Handlers, true> = {
-  request: true, engineState: true, restartEngine: true, config: true, changeConfig: true, openSettings: true, openRecordings: true, tellFilm: true, chooseFolder: true, chooseVideos: true,
+  request: true, engineState: true, restartEngine: true, config: true, changeConfig: true, openSettings: true, openRecordings: true, tellFilm: true, chooseFolder: true, chooseVideos: true, chooseLuts: true,
   chooseMusic: true, findVideos: true, placeOf: true, lengthOf: true, missing: true, testFootage: true, show: true, play: true, trash: true, saveCopy: true, addMachine: true, setMachineKey: true,
   connectOpenverse: true, disconnectOpenverse: true, updates: true, lookForUpdate: true, setUpdates: true, downloadUpdate: true,
 }

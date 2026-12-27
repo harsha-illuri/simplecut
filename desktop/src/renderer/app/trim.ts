@@ -15,8 +15,8 @@ export function trimTo(c: TimelineClip, edge: 'start' | 'end', to: number, beats
   if (edge === 'start') return [round(clamp(to, Math.max(lo, c.out - MOST), c.out - LEAST)), c.out]
   const least = c.in + LEAST, most = Math.min(hi, c.in + MOST), end = clamp(to, least, most)
   if (!free && beats.length) {
-    const film = c.start + end - c.in, beat = beats.reduce((a, b) => Math.abs(b - film) < Math.abs(a - film) ? b : a)
-    const on = c.in + beat - c.start
+    const film = c.start + (end - c.in) / c.speed, beat = beats.reduce((a, b) => Math.abs(b - film) < Math.abs(a - film) ? b : a)
+    const on = c.in + (beat - c.start) * c.speed
     if (Math.abs(beat - film) <= SNAP && on >= least && on <= most) return [c.in, round(on)]
   }
   return [c.in, round(end)]

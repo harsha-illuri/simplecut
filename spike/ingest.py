@@ -486,12 +486,17 @@ def assign_luts(files: list[MediaFile], chosen: dict) -> None:
             m.lut = lut if m.is_log or (m.camera not in says and not m.hdr) else ""
 
 
-def lut_filter(path: str | Path) -> str:
-    """ffmpeg's filter for a LUT file, whatever its folder is called. `trilinear` is what a graphics card does too."""
+def filter_path(path: str | Path) -> str:
+    """A file's name inside an ffmpeg filter graph, whatever its folder is called."""
     p = Path(path).as_posix()
     for layer in ("\\':", "\\'[],;"):  # once for the option, once for the graph
         p = "".join("\\" + c if c in layer else c for c in p)
-    return f"lut3d=file={p}:interp=trilinear"
+    return p
+
+
+def lut_filter(path: str | Path) -> str:
+    """ffmpeg's filter for a LUT file. `trilinear` is what a graphics card does too."""
+    return f"lut3d=file={filter_path(path)}:interp=trilinear"
 
 
 def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int = 30) -> None:

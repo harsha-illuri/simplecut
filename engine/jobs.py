@@ -208,13 +208,13 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
     from_preview = sum(s["take"] not in found for s in slots)
     if slots and from_preview == len(slots) and want["resolution"] != "720p":
         raise StageError("the original videos can't be found. Connect the drive they're on, or export at 720p")
-    seconds = sum(s["take_out"] - s["take_in"] for s in slots)
+    seconds = sum((s["take_out"] - s["take_in"]) / s.get("speed", 1) for s in slots)
     size, folder = export.size_bytes(want["mbps"], seconds), lib.settings.export_folder()
     for where, need in ((cfg.run_dir, size * 2.2), (folder, size)):  # the clips and the film they make, side by side
         if where.is_dir() and shutil.disk_usage(where).free < need:
             raise StageError(f"there isn't enough space: this film needs about {max(1, round(need / 1e9))} GB free")
     w, h = export.SIZES[want["resolution"]]
-    out = {"width": w, "height": h, "originals": found, "colors": export.colors(lib, slots), "encode": export.encode_args(want["format"], want["mbps"])}
+    out = {"width": w, "height": h, "originals": found, "extras": export.extras(lib, slots, w, h), "encode": export.encode_args(want["format"], want["mbps"])}
     logs.info("export: %s %s at %g Mbps, %d of %d clips from previews", want["resolution"], want["format"],
               want["mbps"], from_preview, len(slots))
     music = options.get("music")

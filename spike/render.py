@@ -18,7 +18,8 @@ import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,7 @@ from spike import ff, logs, moments as mo
 from spike.audio import load_audio
 from spike.config import Config, load_config
 from spike.files import write_text
-from spike.ingest import MediaFile, Take, encoder_args, load_takes, lut_filter, lut_for, tonemap_filter
+from spike.ingest import MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
 
 FPS = 30
@@ -38,6 +39,7 @@ BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 MIN_CLIP_S = 1.0
 MAX_SHIFT_S = 1.5  # never move a cut further than this from the plan
 EARLY_S, LATE_S = 0.35, 0.8  # with the sound known: end at most this much sooner or later, and only in a pause
+TITLE_FADE_S = 0.5
 SLACK_S = 0.1  # a clip already as short as clips get may still lose this much, rather than miss a beat by a hair
 
 
@@ -55,11 +57,15 @@ class Clip:
     out_lo: float | None = None    # cutting into talk or another clip; None where nothing is known
     out_hi: float | None = None
     keep: bool = False  # the user set its edges by hand: they stay where they are, on a beat or not
+    speed: float = 1.0  # 0.5 is half as fast; the times above are the recording's, `length` is the film's
+    steady: tuple[float, float] | None = None  # steadied: from where in the take, and how many seconds
     color: str | None = None  # the .cube file of its color adjustments (engine/color.py)
+    title: tuple[str, float] | None = None  # a see-through picture of its words, and for how long
+    frame: Callable[[int, int], tuple[str, float]] | None = None  # filters for its framing (engine/framing.py)
 
     @property
     def length(self) -> float:
-        return self.take_out - self.take_in
+        return (self.take_out - self.take_in) / self.speed
 
 
 def frames(t: float) -> float:
@@ -79,22 +85,23 @@ def fit_to_beats(clips: list[Clip], beat_times: np.ndarray) -> list[Clip]:
     t = 0.0
     for c in clips:
         planned = c.length
-        avail = c.shot_end - c.shot_start
+        avail = (c.shot_end - c.shot_start) / c.speed
         best = None
         if len(beat_times) and not c.keep:
             lo, hi = t + max(MIN_CLIP_S, planned - MAX_SHIFT_S), t + min(avail, planned + MAX_SHIFT_S)
             if c.out_lo is not None:
-                lo, hi = t + c.out_lo - c.take_in, t + c.out_hi - c.earliest
+                lo, hi = t + (c.out_lo - c.take_in) / c.speed, t + (c.out_hi - c.earliest) / c.speed
             cands = beat_times[(beat_times >= lo) & (beat_times <= hi)]
             if len(cands):
                 best = float(cands[np.argmin(np.abs(cands - (t + planned)))])
         length = frames(best - t) if best is not None else frames(planned)
         length = max(frames(MIN_CLIP_S), min(length, frames(avail)))
-        out = c.take_in + length
+        footage = length * c.speed
+        out = c.take_in + footage
         end = c.shot_end if c.out_hi is None or c.keep else max(c.out_hi, c.take_out)
         if out > end + 1 / FPS:  # slide back into earlier footage of the same shot
-            c.take_in = max(c.shot_start, end - length)
-            out = c.take_in + length
+            c.take_in = max(c.shot_start, end - footage)
+            out = c.take_in + footage
         c.take_out = round(out, 3)
         c.take_in = round(c.take_in, 3)
         c.snapped = best is not None
@@ -137,7 +144,8 @@ def clips_from_plan(plan: dict, run_dir: Path) -> list[Clip]:
             seg = segs[slot["shot"]]
             start, end = bounds[(seg.take, seg.shot_index)]
             out.append(Clip(shot=slot["shot"], take=slot["take"], take_in=slot["take_in"], take_out=slot["take_out"],
-                            shot_start=start, shot_end=end, keep=bool(slot.get("trimmed"))))
+                            shot_start=start, shot_end=end, keep=bool(slot.get("trimmed")), speed=slot.get("speed", 1),
+                            steady=(slot["take_in"], slot["take_out"]) if slot.get("steady") else None))
     sounds = load_audio(run_dir)
     set_pauses(out, mo.talk([{"take": s.take, "start": s.start, "audio": sounds.get(s.id)} for s in all_segs]))
     return out
@@ -148,6 +156,22 @@ class Original:
     """The videos a take was recorded as: where they are, and what ingest found out about each."""
     root: Path
     files: dict[str, MediaFile]
+
+
+STEADY_SPARE_S = 1.5  # around a steadied clip: its movement starts and ends smoothly, and its edges can move to a beat
+
+
+def steady_span(take_in: float, take_out: float, take_s: float) -> tuple[float, float]:
+    """The seconds of a take that are steadied for a clip: from, how many. The preview's copy covers the same ones."""
+    start = max(0.0, take_in - STEADY_SPARE_S)
+    return round(start, 3), round(min(take_s, take_out + STEADY_SPARE_S) - start, 3)
+
+
+def steady_filters(trf: Path) -> tuple[str, str]:
+    """vid.stab's two passes: note how the camera moved, then move the picture against it, zoomed in just enough."""
+    path = filter_path(trf)
+    return (f"vidstabdetect=shakiness=6:accuracy=15:result={path}",
+            f"vidstabtransform=input={path}:smoothing=20:optzoom=1:interpol=bicubic")
 
 
 def canvas_filter(w: int, h: int, aspect: float | None = None) -> str:
@@ -181,16 +205,26 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
     uncompressed until the final mix, so clips join without gaps."""
     n = round(c.length * FPS)
     args, chains, aspect = [], [], None
+    start, length = c.take_in, c.take_out - c.take_in
+    if c.steady:  # steadied as one piece, with a little to spare at both ends; the clip is cut from that
+        start, length = steady_span(*c.steady, take.duration)
+        start, length = min(start, c.take_in), max(start + length, c.take_out) - min(start, c.take_in)
+    lead = c.take_in - start
     if original:
-        parts = pieces(take, c.take_in, c.length)
+        parts = pieces(take, start, length)
         dw, dh = original.files[take.parts[0].path].display_size
-        aspect = dw / dh
     else:
-        parts = [("", c.take_in, c.length)]
-    for i, (path, start, length) in enumerate(parts):
+        parts = [("", start, length)]
+        v = next(s for s in ff.probe(run_dir / take.proxy)["streams"] if s["codec_type"] == "video") if c.frame else None
+        dw, dh = (v["width"], v["height"]) if v else (None, None)
+    if dw:
+        aspect = dw / dh
+    rate = FPS / c.speed  # slow motion shows the frames a fast recording has in between
+    own_sound = c.speed == 1
+    for i, (path, at, secs) in enumerate(parts):
         src = original.root / path if original else run_dir / take.proxy
         spare = 0.2 if i == len(parts) - 1 else 0  # a few frames more than needed; trimmed below
-        args += [*(["-hwaccel", "auto"] if original else []), "-ss", f"{start:.3f}", "-t", f"{length + spare:.3f}", "-i", src]
+        args += [*(["-hwaccel", "auto"] if original else []), "-ss", f"{at:.3f}", "-t", f"{secs + spare:.3f}", "-i", src]
         m = original.files[path] if original else None
         grade = [x for x in (tonemap_filter(m.hdr) if m else None,) if x]
         lut = lut_for(m, cfg) if m else None
@@ -198,16 +232,47 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
             grade.append(lut_filter(lut))
         if c.color:
             grade.append(lut_filter(c.color))
-        chains.append(f"[{i}:v]{','.join([*grade, f'fps={FPS}:start_time=0', 'setsar=1'])}[v{i}]")
-        chains.append(f"[{i}:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[a{i}]"
-                      if not m or m.has_audio else f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.3f}[a{i}]")
+        chains.append(f"[{i}:v]{','.join([*grade, f'fps={rate:g}:start_time=0', 'setsar=1'])}[v{i}]")
+        if own_sound:
+            chains.append(f"[{i}:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[a{i}]"
+                          if not m or m.has_audio else f"anullsrc=r=48000:cl=stereo,atrim=0:{secs:.3f}[a{i}]")
     k = len(parts)
-    graph = (";".join(chains) + ";" + "".join(f"[v{i}][a{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=1[cv][ca];"
-             f"[cv]{canvas_filter(w, h, aspect)},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},format=yuv420p,"
-             f"{BT709}[v];"
-             f"[ca]apad,atrim=end_sample={n * 48000 // FPS}[a]")
-    ff.ffmpeg(*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *encode, "-g", str(FPS * 2),
-              "-r", str(FPS), "-c:a", "pcm_s16le", out)
+    if own_sound:
+        chains.append("".join(f"[v{i}][a{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=1[cv][ca]")
+    else:
+        chains += ["".join(f"[v{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=0[cv]", "anullsrc=r=48000:cl=stereo[ca]"]
+    trf, look = out.with_suffix(".trf"), []
+    try:
+        if c.steady:
+            seen, moved = steady_filters(trf)
+            only = [x for x in chains if not x.startswith("anullsrc") and not x.endswith(tuple(f"[a{i}]" for i in range(k)))]
+            only[-1] = "".join(f"[v{i}]" for i in range(k)) + f"concat=n={k}:v=1:a=0[cv]"
+            ff.ffmpeg(*args, "-filter_complex", ";".join(only) + f";[cv]{seen}[v]", "-map", "[v]", "-f", "null", "-")
+            look.append(moved)
+        if lead > 0:
+            look.append(f"trim=start_frame={round(lead * rate)}")
+        if lead > 0 or not own_sound:
+            look.append(f"setpts=(PTS-STARTPTS)/{c.speed:g}")
+        if c.frame:
+            cut, aspect = c.frame(dw, dh)
+            look.append(cut)
+        look.append(canvas_filter(w, h, aspect))
+        picture = f"[cv]{','.join(look)}"
+        if c.title:
+            path, secs = c.title
+            end = min(secs, n / FPS)
+            args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{end:.3f}", "-i", path]
+            picture += (f"[under];[{k}:v]format=rgba,fade=in:st=0:d={TITLE_FADE_S}:alpha=1,"
+                        f"fade=out:st={max(0, end - TITLE_FADE_S):.3f}:d={TITLE_FADE_S}:alpha=1[words];"
+                        f"[under][words]overlay=eof_action=pass")
+        graph = (";".join(chains) + f";{picture},fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
+                 f"format=yuv420p,{BT709}[v];"
+                 f"[ca]{f'atrim=start={lead:.4f},asetpts=PTS-STARTPTS,' if lead > 0 and own_sound else ''}"
+                 f"apad,atrim=end_sample={n * 48000 // FPS}[a]")
+        ff.ffmpeg(*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *encode, "-g", str(FPS * 2),
+                  "-r", str(FPS), "-c:a", "pcm_s16le", out)
+    finally:
+        trf.unlink(missing_ok=True)
 
 
 # Films are levelled to one loudness, so they play as loud as other videos on a phone or a TV (Apple's -16 LUFS,
@@ -251,16 +316,17 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
                natural: float = 1.0, duck: bool = True, snap: bool = True, music_level: float = 0.3,
                beat_times: np.ndarray | None = None, duck_ratio: float = 8,
                originals: dict[str, Original] | None = None, encode: list[str] | None = None,
-               colors: list[str | None] | None = None) -> dict:
+               extras: list[dict] | None = None) -> dict:
     """Render the plan over `music`. Pass `beat_times` when the music is a prepared bed whose beats are known,
     `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
-    `colors` for each clip's color table, in order."""
+    `extras` for what the person did to each clip, in order: Clip's color, title and frame."""
     run_dir = cfg.run_dir
     plan = json.loads(plan_path.read_text())
     takes = {t.id: t for t in load_takes(run_dir)}
     clips = clips_from_plan(plan, run_dir)
-    for c, color in zip(clips, colors or []):
-        c.color = color
+    for c, extra in zip(clips, extras or []):
+        for k, v in extra.items():
+            setattr(c, k, v)
     t0 = time.monotonic()
     planned_total = sum(c.length for c in clips)
     music_len = float(ff.probe(music)["format"]["duration"])
@@ -311,7 +377,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     report = {"clips": len(clips), "planned_s": round(planned_total, 2), "fitted_s": round(total, 2),
               "rendered_s": round(real, 2), "snapped": sum(c.snapped for c in clips),
               "beats": int(len(beat_times)), "seconds": round(time.monotonic() - t0, 1),
-              "timeline": [asdict(c) for c in clips]}
+              "timeline": [{f.name: getattr(c, f.name) for f in fields(c) if f.name != "frame"} for c in clips]}
     write_text(run_dir / "render" / f"{plan_path.stem}.report.json", json.dumps(report, indent=1))
     logs.info("rendered %.1f min in %.0fs", real / 60, report["seconds"])
     return report

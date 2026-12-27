@@ -25,6 +25,11 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   adjust      [chapter][, index], sliders, look   the same, but added to what's there; for a chapter or the whole film too
   auto_color  [chapter, index,] on        let SimpleCut even out a clip's color, or every clip's
   copy_color  chapter, index, to          give this clip's color to its "recording", "chapter" or "film"
+  frame       chapter, index, values      zoom (100-400), x, y (-100 to 100), turn (degrees): engine/framing.py; {} is as filmed
+  speed       chapter, index, speed       0.5 is half as fast; its own sound is off at any speed but 1
+  steady      chapter, index, on          take the shake out (engine/steady.py)
+  title       chapter, index, text, note, place, seconds   words over the clip's start; empty text takes them away
+  titles      on                          every chapter's name over its first clip
   undo
 
 Marked clips carry "marker": [ids] and are locked; Shorter and the change box leave locked clips alone. Swap and
@@ -41,18 +46,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spike.files import write_text
-from engine import color as colors
+from engine import color as colors, framing, steady as steadying, titles as wording
 from engine import markers as markers_mod
 from engine.library import LibraryError
 from spike import moments as mo
 from spike.audio import load_audio
 from spike.describe import load_catalog
-from spike.plan import (MAX_CLIP_S, MIN_CLIP_S, TIME_EPS, Spec, covered, default_span,
+from spike.plan import (MAX_CLIP_S, MIN_CLIP_S, TIME_EPS, Spec, covered, default_span, film_seconds,
                         link_windows, lively, overlaps, reach, resolve, shooting_order, span_of, strong, top_up,
                         validate)
 from spike.shots import load_segments
 
 HISTORY_KEEP = 50
+ITS_OWN = ("color", "frame", "speed", "steady")  # what the person did to this footage; a title belongs to the place
+SPEEDS = (0.1, 8)
 RESOLVED = ("take", "take_in", "take_out", "source", "source_in", "source_out", "focus")
 
 
@@ -217,7 +224,8 @@ class Cut:
         old = self.bare({"shot": sl["shot"], "in": sl["in"], "out": sl["out"]})
         sl.update(shot=alt["shot"], **{"in": a, "out": b}, edited=True)
         sl.pop("trimmed", None)
-        sl.pop("color", None)
+        for k in ITS_OWN:
+            sl.pop(k, None)
         alts[alternate] = old
 
     def replace(self, chapter: int, index: int, shot: str, **span) -> None:
@@ -234,7 +242,8 @@ class Cut:
         old = self.bare({"shot": sl["shot"], "in": sl["in"], "out": sl["out"]})
         sl.update(shot=shot, **{"in": a, "out": b}, edited=True)
         sl.pop("trimmed", None)
-        sl.pop("color", None)
+        for k in ITS_OWN:
+            sl.pop(k, None)
         sl["alternates"] = [old] + [x for x in sl.get("alternates", []) if x["shot"] != shot][:4]
 
     def trim(self, chapter: int, index: int, by_hand: bool = True, **span) -> None:
@@ -289,6 +298,8 @@ class Cut:
         if len(slots) == 1:
             raise EditError("a chapter needs at least one clip")
         slots.pop(index)
+        if index == 0 and sl.get("title"):  # the chapter's name stays at its start
+            slots[0].setdefault("title", sl["title"])
         for mid in sl.get("marker", []):  # the app asks first: removing a marked clip skips its moments here
             self._skip(mid)
 
@@ -317,7 +328,7 @@ class Cut:
         if not 0 <= chapter < len(self.plan["chapters"]):
             raise EditError("that chapter is not in the cut")
         ch = self.plan["chapters"][chapter]
-        now = sum(s["out"] - s["in"] for s in ch["slots"])
+        now = sum(map(film_seconds, ch["slots"]))
         target = max(MIN_CLIP_S, now + seconds)
         if seconds < 0:
             self._shorten(ch, now, target)
@@ -332,14 +343,14 @@ class Cut:
             if len(ch["slots"]) <= 1 or not pool:
                 break
             for weakest in sorted(pool, key=lambda s: (self.score(s), -(s["out"] - s["in"]))):
-                length = weakest["out"] - weakest["in"]
+                length = film_seconds(weakest)
                 if now - length >= target - 2.0:
                     ch["slots"].remove(weakest)
                     now -= length
                     break
                 out = self._earlier_end(weakest, now - target)  # removing it would overshoot: end it sooner
                 if out is not None:
-                    now -= weakest["out"] - out
+                    now -= (weakest["out"] - out) / weakest.get("speed", 1)
                     weakest.update(out=out, edited=True)
                     break
             else:
@@ -567,7 +578,7 @@ class Cut:
         """After a new cut: every marked moment that isn't in and isn't skipped goes in. Chapters that grew give back
         about as much from their weakest unlocked clips, so the film keeps its length. Returns the ones that
         couldn't go in (their footage is used by a marked clip already)."""
-        before = {ci: sum(s["out"] - s["in"] for s in ch["slots"]) for ci, ch in enumerate(self.plan["chapters"])}
+        before = {ci: sum(map(film_seconds, ch["slots"])) for ci, ch in enumerate(self.plan["chapters"])}
         failed = []
         for m in sorted(self.missing_markers(), key=lambda m: (m["take"], m["take_in"])):
             try:
@@ -576,7 +587,7 @@ class Cut:
                 failed.append(m["id"])
         if rebalance:
             for ci, ch in enumerate(self.plan["chapters"]):
-                now = sum(s["out"] - s["in"] for s in ch["slots"])
+                now = sum(map(film_seconds, ch["slots"]))
                 if now > before[ci] + 1.0:
                     try:
                         self._shorten(ch, now, before[ci])
@@ -648,6 +659,56 @@ class Cut:
             if x is not sl and (to != "recording" or self.by_id.get(x["shot"], {}).get("take") == take):
                 self._color(x, values)
 
+    # --- framing, speed, shake, words ---------------------------------------------------
+
+    def _slot_or(self, sl: dict, key: str, value) -> None:
+        if value:
+            sl[key] = value
+        else:
+            sl.pop(key, None)
+
+    def frame(self, chapter: int, index: int, values: dict | None = None, zoom: float | None = None,
+              x: float | None = None, y: float | None = None, turn: float | None = None) -> None:
+        sl = self.slot(chapter, index)
+        some = {k: v for k, v in (("zoom", zoom), ("x", x), ("y", y), ("turn", turn)) if v is not None}
+        try:
+            self._slot_or(sl, "frame", framing.clean(values if values is not None else {**sl.get("frame", {}), **some}))
+        except ValueError as e:
+            raise EditError(str(e)) from None
+
+    def speed(self, chapter: int, index: int, speed: float) -> None:
+        sl = self.slot(chapter, index)
+        if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not SPEEDS[0] <= speed <= SPEEDS[1]:
+            raise EditError(f"a clip can play from {SPEEDS[0]:g} to {SPEEDS[1]:g} times as fast")
+        if (sl["out"] - sl["in"]) / speed < 1:
+            raise EditError("at that speed the clip would last less than a second")
+        self._slot_or(sl, "speed", round(speed, 2) if speed != 1 else None)
+
+    def steady(self, chapter: int, index: int, on: bool = True) -> None:
+        sl = self.slot(chapter, index)
+        if on and not steadying.possible():
+            raise EditError("this computer's ffmpeg can't steady videos")
+        self._slot_or(sl, "steady", bool(on))
+
+    def title(self, chapter: int, index: int, text: str = "", note: str = "", place: str = "middle",
+              seconds: float | None = None) -> None:
+        try:
+            self._slot_or(self.slot(chapter, index), "title",
+                          wording.clean({"text": text, "note": note, "place": place, "seconds": seconds}))
+        except ValueError as e:
+            raise EditError(str(e)) from None
+
+    def titles(self, on: bool = True) -> None:
+        for ch in self.plan["chapters"]:
+            sl = ch["slots"][0] if ch["slots"] else None
+            name = {"text": re.sub(r"^\d+[.):]\s*", "", ch["name"])[:wording.MOST]}
+            if sl and on:
+                sl.setdefault("title", wording.clean({**name, "place": "corner"}))
+            elif not on:
+                for x in ch["slots"]:
+                    if x.get("title", {}).get("text") == name["text"]:
+                        x.pop("title")
+
     # --- saving ---------------------------------------------------------------------
 
     def finish(self, history: bool = True) -> dict:
@@ -660,6 +721,7 @@ class Cut:
                 sl.setdefault("alternates", [])
         resolve(self.plan, self.by_id, self.dir)
         colors.fill(self.plan, self.dir)
+        steadying.fill(self.dir, self.plan)
         check = validate(self.plan, self.by_id, self.spec)
         self.plan["meta"] = {**self.plan.get("meta", {}), "runtime_s": round(check.runtime_s, 2),
                              "places_share": round(check.places_share, 3), "people_share": round(check.people_share, 3),
@@ -761,14 +823,17 @@ def undo(project_dir: Path) -> dict:
 
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",
-       "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color"}
+       "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color",
+       "frame", "speed", "steady", "title", "titles"}
 
 
 def apply(project_dir: Path, spec: Spec, op: dict) -> dict:
     """Apply one operation and save; returns the new plan."""
     name = op.get("op")
     if name == "undo":
-        return undo_keeping_marks(project_dir, spec)
+        plan = undo_keeping_marks(project_dir, spec)
+        steadying.fill(project_dir, plan)
+        return plan
     if name not in OPS:
         raise EditError(f"unknown edit {name!r}")
     cut = Cut.load(project_dir, spec)

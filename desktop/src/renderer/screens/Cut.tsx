@@ -27,7 +27,7 @@ export function useClips(plan: Plan | null | undefined, project: Project): Clip[
   return useMemo(() => {
     let t = 0
     return (plan?.chapters ?? []).flatMap((c, chapter) => c.slots.map((clip, index) => {
-      const line = timeline?.clips.find((x) => x.chapter === chapter && x.index === index && x.shot === clip.shot), start = line?.start ?? t, length = line?.length ?? clip.out - clip.in
+      const line = timeline?.clips.find((x) => x.chapter === chapter && x.index === index && x.shot === clip.shot), start = line?.start ?? t, length = line?.length ?? (clip.out - clip.in) / (clip.speed ?? 1)
       t = start + length
       const segment = segments.find((s) => s.id === clip.shot)
       return { pos: { chapter, index }, clip, line, start, length, name: segment?.desc?.summary ?? clip.reason ?? clip.shot, segment, proxy: takes?.find((x) => x.id === clip.take)?.proxy }
@@ -293,7 +293,7 @@ function ClipPanel({ project: p, plan, at, edit }: Shared) {
 function useTrim({ project: p, at, film, edit, onEdge }: { project: Project; at: Clip; film: FilmControl; edit: (e: Edit, keep?: Pos) => Promise<void>; onEdge: (words: string | null) => void }) {
   const beats = useTimeline(p)?.beats ?? [], { clip, line, pos, proxy } = at
   const [moved, setMoved] = useState<{ span: Span; edge: 'start' | 'end' } | null>(null), last = useRef<Span | null>(null)
-  const c: TimelineClip = line ?? { ...clip, ...pos, start: at.start, length: at.length, snapped: false, trimmed: false, min_in: clip.in, max_out: clip.out }
+  const c: TimelineClip = line ?? { ...clip, ...pos, speed: clip.speed ?? 1, steady: null, start: at.start, length: at.length, snapped: false, trimmed: false, min_in: clip.in, max_out: clip.out }
   const [lo, hi] = limits(c), span: Span = moved?.span ?? [c.in, c.out], length = span[1] - span[0], onTake = (t: number) => c.take_in + t - c.in
   const drag = (to: Span, edge: 'start' | 'end') => {
     last.current = to

@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { extname, isAbsolute, resolve, sep } from 'node:path'
+import { extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
 import { frame } from './files'
@@ -9,7 +9,9 @@ import { frame } from './files'
  * Pictures and sound for the windows, and only from files they may show: the library, videos the person just chose,
  * and files the engine named.
  *   media://local/<path>              the file itself, in ranges
- *   media://frame/<path>?at=2.5&w=320 one frame of it
+ *   media://frame/<path>?at=2.5&w=320 one frame of it; also &look=<a clip's color> and &lut=<a LUT's id, or none>
+ *   media://look/?exposure=20         a color table for the player, through the engine
+ *   media://title/?text=Hello         a title as a see-through picture, through the engine
  *   media://cover/<song id>           a song's cover, through the engine
  */
 
@@ -30,20 +32,36 @@ export function registerScheme(): void {
 
 const no = (status: number) => new Response(null, { status })
 
-export function serveMedia(cover: (id: string) => Promise<Response>): void {
+/** What the engine makes for pictures: its answers as they are, and where a color's or a LUT's file is. */
+export interface Maker { get: (path: string) => Promise<Response>; file: (path: string) => Promise<string | null>; library: () => string }
+
+export function serveMedia(engine: Maker): void {
+  const passes = async (path: string, type: string, keep = 86400) => {
+    const res = await engine.get(path).catch(() => null)
+    return res?.ok ? new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? type, 'cache-control': `max-age=${keep}`, 'access-control-allow-origin': '*' } }) : no(404)
+  }
+  /** The tables a frame goes through: its camera's LUT, then its clip's color. */
+  const looks = async (q: URLSearchParams): Promise<string[] | null> => {
+    const lut = q.get('lut'), look = q.get('look'), out: string[] = []
+    if (lut) { if (!/^[0-9a-f]+\.(cube|3dl)$/.test(lut)) return null; out.push(join(engine.library(), 'luts', lut)) }
+    if (look) { const cube = await engine.file(`color/cube?${look}`); if (!cube) return null; out.push(cube) }
+    return out
+  }
   protocol.handle('media', async (request) => {
     const url = new URL(request.url)
     const named = decodeURIComponent(url.pathname).slice(1)
     if (url.host === 'cover') {
-      const res = await cover(named).catch(() => null)
-      return res?.ok ? new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? 'image/jpeg', 'cache-control': 'max-age=86400' } }) : no(404)
+      return passes(`music/online/thumb/${encodeURIComponent(named)}`, 'image/jpeg')
     }
+    if (url.host === 'look') return passes(`color/table${url.search}`, 'application/octet-stream')
+    if (url.host === 'title') return passes(`titles/picture${url.search}`, 'image/png')
     const path = resolve(isAbsolute(named) ? named : `/${named}`)
     const type = TYPES[extname(path).toLowerCase()]
     if (!type || !(files.has(path) || [...roots].some((r) => path.startsWith(r)))) return no(403)
     if (url.host === 'frame') {
       const width = Math.min(1920, Math.max(32, Number(url.searchParams.get('w')) || 320))
-      const picture = await frame(path, Math.max(0, Number(url.searchParams.get('at')) || 0), width)
+      const through = await looks(url.searchParams)
+      const picture = through && await frame(path, Math.max(0, Number(url.searchParams.get('at')) || 0), width, through)
       return picture ? new Response(new Uint8Array(picture), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' } }) : no(404)
     }
     const size = await stat(path).then((s) => s.size, () => -1)

@@ -350,6 +350,11 @@ class Check:
     people_share: float
 
 
+def film_seconds(slot: dict) -> float:
+    """How long a clip lasts in the film: a slowed one lasts longer than its footage."""
+    return (slot["out"] - slot["in"]) / slot.get("speed", 1)
+
+
 def validate(plan: dict, catalog: dict[str, dict], spec: Spec) -> Check:
     problems: list[str] = []
     kinds: dict[str, int] = defaultdict(int)
@@ -390,6 +395,7 @@ def validate(plan: dict, catalog: dict[str, dict], spec: Spec) -> Check:
             spans.append((span, where))
             for seg in covered(slot["shot"], slot["in"], slot["out"], catalog):
                 used.setdefault(seg, where)
+            length = film_seconds(slot)
             runtime += length
             focus = catalog[slot["shot"]]["desc"]["focus"]
             places += length if focus == "place" else 0

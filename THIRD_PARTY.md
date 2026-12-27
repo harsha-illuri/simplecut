@@ -7,7 +7,7 @@ SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Insid
 
 | What | License |
 | --- | --- |
-| [FFmpeg](https://ffmpeg.org) 8.1.4, with x264 and zimg | GPL-3.0 (as built here), GPL-2.0-or-later, WTFPL |
+| [FFmpeg](https://ffmpeg.org) 8.1.4, with x264, zimg and vid.stab | GPL-3.0 (as built here), GPL-2.0-or-later, WTFPL, GPL-2.0-or-later |
 | [Electron](https://www.electronjs.org) and Chromium | MIT; Chromium's many are in `LICENSES.chromium.html` |
 | [React](https://react.dev), [TanStack Query](https://tanstack.com/query) | MIT |
 | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
@@ -25,7 +25,7 @@ SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Insid
 
 `uv.lock` and `desktop/pnpm-lock.yaml` name every library and its exact version.
 
-**Source code.** Every release has the exact sources of FFmpeg, x264 and zimg attached. `desktop/scripts/ffmpeg.sh` builds
+**Source code.** Every release has the exact sources of FFmpeg, x264, zimg and vid.stab attached. `desktop/scripts/ffmpeg.sh` builds
 them.
 
 ## Downloaded when you use them

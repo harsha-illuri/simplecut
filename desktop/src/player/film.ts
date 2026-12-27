@@ -8,6 +8,23 @@ export interface Clip {
   /** Seconds into the recording. */
   takeIn: number
   takeOut: number
+  /** Its color, as the engine's query for a table: "exposure=12&look=warm". */
+  look?: string
+  view?: View
+  /** 0.5 is half as fast. A clip at another speed plays without its own sound. */
+  speed?: number
+  title?: Title
+}
+
+/** How a clip is framed: 100 is the whole picture; x and y go from -100 to 100 of the room there is; degrees clockwise. */
+export interface View { zoom?: number; x?: number; y?: number; turn?: number }
+
+/** Words over a clip's first seconds, as a picture of the whole film frame that fades in and out. */
+export interface Title { url: string; seconds: number }
+export const TITLE_FADE = 0.5
+export const titleShows = (title: Title, length: number, t: number): number => {
+  const end = Math.min(title.seconds, length)
+  return Math.max(0, Math.min(1, t / TITLE_FADE, (end - t) / TITLE_FADE))
 }
 
 /** A song under part of the film, as the engine hands it over. */
@@ -52,7 +69,7 @@ export interface Stretch {
 export function place(clips: Clip[]): PlacedClip[] {
   let frame = 0
   return clips.map((c, index) => {
-    const frames = Math.max(1, Math.round((c.takeOut - c.takeIn) * FPS))
+    const frames = Math.max(1, Math.round((c.takeOut - c.takeIn) / (c.speed ?? 1) * FPS))
     const placed = { ...c, index, frames, firstFrame: Math.ceil(c.takeIn * FPS - 1e-6), start: frame / FPS, end: (frame + frames) / FPS }
     frame += frames
     return placed
