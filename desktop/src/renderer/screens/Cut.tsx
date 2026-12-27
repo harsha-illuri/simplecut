@@ -121,6 +121,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
 
   const menu = (c: Clip): MenuEntry[] => { const { pos, clip } = c, last = plan.chapters[pos.chapter]!.slots.length - 1, locked = !!clip.locked
     return [{ label: 'Show on the timeline', onSelect: () => { choose(pos); go({ clip: true }) } }, { label: 'Show recording', onSelect: () => recording(c) }, null,
+      ...TABS.slice(1).map((t) => ({ label: `${t.label}…`, onSelect: () => { choose(pos); openTab(t.value) } })), null,
       { label: locked ? 'Unlock' : 'Lock', icon: locked ? 'unlock' : 'lock', disabled: marked(clip), onSelect: () => edit({ op: 'lock', ...pos, locked: !locked }, pos) },
       ...(pos.index > 0 ? [{ label: 'Move earlier', onSelect: () => edit({ op: 'move', ...pos, to_index: pos.index - 1 }, { ...pos, index: pos.index - 1 }) }] : []),
       ...(pos.index < last ? [{ label: 'Move later', onSelect: () => edit({ op: 'move', ...pos, to_index: pos.index + 1 }, { ...pos, index: pos.index + 1 }) }] : []), null,
@@ -137,7 +138,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
             <Button variant="danger" icon="trash" disabled={at.clip.locked && !marked(at.clip)} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
       : <><div className="cut-board"><View /><div className="scroll stack board" data-testid="storyboard"><Notices {...shared} onBusy={setBusy} />
         {plan.chapters.map((c, i) => <Chapter key={i} {...shared} name={c.name} chapter={i} menu={menu} />)}</div><ChangeBox project={p} /></div>
-        <aside className="cut-rest side-scroll"><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
+        <aside className="cut-rest side-scroll"><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
   </main>
 }
 
@@ -248,6 +249,12 @@ function Balance({ project: p, plan, clips }: Shared) {
     {aim && <div className="row between nowrap"><span className="muted">Asked for {aim.replace(/^./, (c) => c.toLowerCase())}</span><Button size="sm" title="Change the answer in the story, then cut again" onClick={() => go({ page: 'story' })}>Change</Button></div>}</Panel>
 }
 
+/** The way from the storyboard to the selected clip's color, frame and title. */
+function EditClip({ at }: Shared) {
+  return <Panel title="Edit this clip"><p className="soft clip-text" title={at.name}>{at.name}</p>
+    <div className="row nowrap edit-clip">{TABS.slice(1).map((t) => <Button key={t.value} title={t.about} data-testid={`edit-${t.value}`} onClick={() => openTab(t.value)}>{t.label}</Button>)}</div></Panel>
+}
+
 /** What applies to every clip at once. */
 function Whole({ plan, edit, busy }: Shared) {
   const firsts = plan.chapters.flatMap((c) => c.slots[0] ?? []), named = firsts.length > 0 && firsts.every((s) => s.title)
@@ -274,12 +281,16 @@ function ChangeBox({ project: p }: { project: Project }) {
 
 // MARK: one clip
 
-const clipTab = signal<'shot' | 'color' | 'frame' | 'title'>('shot')
+type ClipTab = 'shot' | 'color' | 'frame' | 'title'
+const TABS: { value: ClipTab; label: string; about?: string }[] = [{ value: 'shot', label: 'Shot' }, { value: 'color', label: 'Color', about: 'Looks, light and color' },
+  { value: 'frame', label: 'Frame', about: 'Zoom, straighten, speed and steadying' }, { value: 'title', label: 'Title', about: 'Words over the clip' }]
+const clipTab = signal<ClipTab>('shot')
+const openTab = (tab: ClipTab) => { clipTab.set(tab); go({ clip: true }) }
 /** The selected clip: what it is, and what can be done to it. */
 function ClipPanel(shared: Shared) {
   const tab = clipTab.use(), { film, at } = shared, id = key(at.pos)
   useEffect(() => () => film.try(id, null), [])
-  return <Panel className="clip-panel"><SegmentedControl label="What to change about this clip" value={tab} onChange={(t) => { film.try(id, null); clipTab.set(t) }} data-testid="clipTab" options={[{ value: 'shot', label: 'Shot' }, { value: 'color', label: 'Color' }, { value: 'frame', label: 'Frame' }, { value: 'title', label: 'Title' }]} />
+  return <Panel className="clip-panel"><SegmentedControl label="What to change about this clip" value={tab} onChange={(t) => { film.try(id, null); clipTab.set(t) }} data-testid="clipTab" options={TABS.map(({ value, label }) => ({ value, label }))} />
     {tab === 'shot' ? <ClipShotTab {...shared} /> : tab === 'color' ? <ClipColorTab {...shared} /> : tab === 'frame' ? <ClipFrameTab {...shared} /> : <ClipTitleTab {...shared} />}</Panel>
 }
 

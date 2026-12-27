@@ -367,6 +367,7 @@ plain word exists. What only helps with a problem goes under "For troubleshootin
 - **VideoCard:** one video or segment: picture, name, one quiet line, then what's special about it.
 - **Cut has two views**, switched at the top left and remembered: Storyboard (every clip as a card) and Timeline (the
   whole film in lanes, with the selected clip's trim above it).
+  The storyboard's "Edit this clip" and a clip's menu open its Color, Frame and Title directly.
 - **LaneHandles:** the selected clip's edges on the timeline. Drag to make it longer or shorter; the clips after it move
   along while you drag. On a clip under 36 pt wide they sit just outside it.
 - **RecordingLane:** a whole recording: used, not used, unusable, the best moment, and flags to drag.

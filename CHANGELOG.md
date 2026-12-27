@@ -16,6 +16,8 @@ who use the app.
 - All of it works in plain words too: "make the beach warmer and slow down the big wave"
 - Fixed: choosing another clip while a change was being saved could jump back to the first one
 
+You find these in Cut: choose a clip, then Color, Frame or Title under the film.
+
 Films you already have stay as they are. To even out their color, turn on "Even out color" beside the storyboard.
 
 ## 0.1.1

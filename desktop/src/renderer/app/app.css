@@ -291,6 +291,7 @@
 .tour-drop > .icon { color: var(--text-quiet); }
 
 /* One clip's color, framing and words */
+.edit-clip > * { flex: 1 1 0; }
 .clip-panel > .seg { flex: none; display: flex; }
 .clip-panel > .seg > .seg-item { flex: 1 1 auto; min-width: 0; padding-inline: var(--space-2); }
 .sliders .slider > label { flex: 0 0 92px; }

@@ -67,6 +67,22 @@ test('color: looks, sliders, before and after, and undo', async () => {
   await expect(id('autoColor')).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('color, frame and title are in sight on the storyboard', async () => {
+  await lib.seed().launch()
+  await lib.openCut()
+  await id('clip-T003.01').click()
+  await expect(id('edit-color')).toBeInViewport({ ratio: 1 })
+  if (process.env.SHOT) await lib.page.screenshot({ path: process.env.SHOT })
+  await id('edit-color').click()
+  await expect(id('look-none')).toBeVisible()
+  await expect(id('lane-T003.01')).toHaveAttribute('aria-pressed', 'true')
+  await lib.page.getByRole('radio', { name: 'Storyboard' }).click()
+  await id('clip-T001.01').click({ button: 'right' })
+  await lib.page.getByRole('menuitem', { name: 'Title…' }).click()
+  await expect(id('clipTab-title')).toHaveAttribute('aria-checked', 'true')
+  await expect(id('lane-T001.01')).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('framing, speed and a title, and the export shows what the player showed', async () => {
   const page = await lib.seed().launch()
   await lib.openCut()
