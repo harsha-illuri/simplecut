@@ -231,3 +231,11 @@ def test_the_mix_is_the_films_own_and_survives_using_the_suggestion(lib, tmp_pat
     assert (s["natural"], s["duck"], s["snap"], s["chosen"]) == (0.4, "a_little", False, "suggested")
     with pytest.raises(MusicError):
         lib.music.set_project_music(pid, duck="loud")
+
+
+def test_the_beds_padding_has_an_end(tmp_path, monkeypatch):
+    """An endless apad sometimes ran past atrim on a busy PC, and the bed filled the disk."""
+    seen = []
+    monkeypatch.setattr(m.ff, "ffmpeg", lambda *args: seen.append(args[args.index("-filter_complex") + 1]))
+    m.build_bed([{"track": "a", "at": 0.0, "length": 10.0, "offset": 0.0}], {"a": tmp_path / "a.wav"}, tmp_path / "bed.wav", 12.0)
+    assert "apad=whole_dur=12.000," in seen[0]

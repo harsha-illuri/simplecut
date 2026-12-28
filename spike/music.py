@@ -204,8 +204,10 @@ def build_bed(pieces_: list[dict], paths: dict[str, Path], out: Path, length: fl
                      + (f",afade=t=in:d={xfade:.3f}" if p["at"] > 0 and xfade else "")
                      + (f",afade=t=out:st={p['length']:.3f}:d={on:.3f}" if on else "")
                      + f",adelay={round(p['at'] * 1000)}:all=1[p{i}]")
+    # the silence after the last piece has an end of its own: with an endless apad, a busy PC's ffmpeg sometimes ran past
+    # atrim and wrote until the disk was full
     graph.append("".join(f"[p{i}]" for i in range(len(pieces_)))
-                 + f"amix=inputs={len(pieces_)}:normalize=0:duration=longest,apad,atrim=end={length:.3f}[bed]")
+                 + f"amix=inputs={len(pieces_)}:normalize=0:duration=longest,apad=whole_dur={length:.3f},atrim=end={length:.3f}[bed]")
     ff.ffmpeg(*args, "-filter_complex", ";".join(graph), "-map", "[bed]", "-ar", "48000", "-c:a", "pcm_s16le", out)
 
 

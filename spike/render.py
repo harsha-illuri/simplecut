@@ -292,7 +292,7 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
         graph = (";".join(chains) + f";{picture},fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                  f"format=yuv420p,{BT709}[v];"
                  f"[ca]{f'atrim=start={lead:.4f},asetpts=PTS-STARTPTS,' if lead > 0 and own_sound else ''}"
-                 f"apad,atrim=end_sample={n * 48000 // FPS}[a]")
+                 f"apad=whole_len={n * 48000 // FPS},atrim=end_sample={n * 48000 // FPS}[a]")
         ff.ffmpeg(*args, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *encode, "-g", str(FPS * 2),
                   "-r", str(FPS), "-c:a", "pcm_s16le", out)
     finally:
