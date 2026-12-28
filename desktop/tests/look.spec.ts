@@ -9,7 +9,7 @@ import { Library } from './library'
 let lib: Library
 const id = (name: string, page?: Page) => lib.id(name, page)
 test.beforeEach(() => { lib = new Library() })
-test.afterEach(async () => { const errors = lib.errors; await lib.close(); expect(errors).toEqual([]) })
+test.afterEach(async () => { const errors = [...lib.errors]; await lib.close(); expect(errors).toEqual([]) })
 
 /** A few points of the film as it's drawn. */
 const POINTS = [[160, 90], [400, 500], [640, 360], [900, 200], [1150, 640], [700, 600]] as const
@@ -174,7 +174,7 @@ test('framing, speed and a title, and the export shows what the player showed', 
   const shown = await film(), at = 1
 
   await id('goToExport').click()
-  await page.getByRole('radio', { name: '720p' }).click()
+  await page.getByRole('radio', { name: '720p' }).click(); await expect(page.getByRole('radio', { name: '720p' })).toBeChecked()
   await id('export').click()
   await expect(id('exportDone')).toBeVisible({ timeout: 120_000 })
   const out = join(lib.library, 'exports'), file = join(out, readdirSync(out).find((f) => f.endsWith('.mp4'))!)
@@ -198,7 +198,7 @@ test('a full-screen title: its picture, its place on the timeline, and the expor
   await page.getByRole('radio', { name: 'Trips' }).or(page.getByRole('radio', { name: 'Holidays' })).first().click()
   await page.locator('.themes .look').first().click()
   await expect(id('titleText')).toHaveValue('Fixture film')  // the film's own name, until another is typed
-  await expect(id('lane-opening-0.0')).toBeVisible()
+  await expect(id('lane-opening-0.0')).toBeVisible({ timeout: 30_000 })  // once its picture is made
   await expect.poll(total).toBeGreaterThan(was + 3)
   await expect.poll(async () => apart(await film(), plain)).toBeGreaterThan(20)
   const whole = () => page.evaluate(() => { const d = new OffscreenCanvas(64, 36).getContext('2d')!; d.drawImage(document.querySelector<HTMLCanvasElement>('.cut-film canvas')!, 0, 0, 64, 36); return d.getImageData(0, 0, 64, 36).data.join() })
@@ -220,7 +220,7 @@ test('a full-screen title: its picture, its place on the timeline, and the expor
   await id('undo').click()
 
   await id('goToExport').click()
-  await page.getByRole('radio', { name: '720p' }).click()
+  await page.getByRole('radio', { name: '720p' }).click(); await expect(page.getByRole('radio', { name: '720p' })).toBeChecked()
   await id('export').click()
   await expect(id('exportDone')).toBeVisible({ timeout: 120_000 })
   const out = join(lib.library, 'exports'), file = join(out, readdirSync(out).find((f) => f.endsWith('.mp4'))!)
