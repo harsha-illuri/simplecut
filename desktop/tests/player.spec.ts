@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test'
 import { clipAt, type Film, FPS, place } from '../src/player/film'
 // @ts-expect-error plain JavaScript, shared with the command line
@@ -10,7 +11,7 @@ import { BIT, dir, make, SECONDS, songs, takes } from './make-media.mjs'
 let app: ElectronApplication
 let page: Page
 const errors: string[] = []
-const url = (file: string) => `media://local${file}`
+const url = (file: string) => `media://local${pathToFileURL(file).pathname}`
 
 /** The same film every time: `count` clips of `shortest` to `longest` seconds, never the same recording twice running. */
 function film(count: number, shortest: number, longest: number, more: Partial<Film> = {}): Film {

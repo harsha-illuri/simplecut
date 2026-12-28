@@ -3,8 +3,9 @@
 // recording hums at its own pitch, so a test can tell exactly what is on screen and what is heard.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-export const dir = new URL('./media/', import.meta.url).pathname
+export const dir = fileURLToPath(new URL('./media/', import.meta.url))
 export const SECONDS = 60
 export const takes = [0, 1, 2, 3, 4, 5].map((n) => ({
   n, file: `${dir}take${n}.mp4`, tone: 400 + 200 * n, size: n === 3 ? '404x720' : '1280x720', silent: n === 5,
@@ -32,4 +33,4 @@ export function make() {
   }
 }
 
-if (process.argv[1] === new URL(import.meta.url).pathname) make()
+if (process.argv[1] === fileURLToPath(import.meta.url)) make()

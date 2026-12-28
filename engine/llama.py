@@ -278,6 +278,8 @@ class Llama:
                 "--host", "127.0.0.1", "--port", str(port), "--offline", "--no-ui", "--no-slots"]
         # The key goes in the environment: other programs can read a command line. Its log has timings, not content.
         env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "GGML_", "HF_"))} | {"LLAMA_API_KEY": key}
+        if WINDOWS:  # Microsoft's C++ runtime comes with our Python; a new computer may not have it
+            env["PATH"] = os.pathsep.join([sys.base_prefix, env.get("PATH", "")])
         log = self.dir / "server.log"
         with log.open("wb") as out:
             self._proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.dir)

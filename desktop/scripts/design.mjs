@@ -1,6 +1,7 @@
 // Writes src/renderer/design/{tokens.css,icons.ts} from docs/design, the source of truth. A test fails when
 // they differ. Run `pnpm design` after changing tokens.json or an icon.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const docs = new URL('../../docs/design/', import.meta.url)
 const out = new URL('../src/renderer/design/', import.meta.url)
@@ -44,4 +45,4 @@ export type IconName = keyof typeof icons
 }
 
 export const files = { 'tokens.css': css, 'icons.ts': icons }
-if (process.argv[1] === new URL(import.meta.url).pathname) for (const [name, make] of Object.entries(files)) writeFileSync(new URL(name, out), make())
+if (process.argv[1] === fileURLToPath(import.meta.url)) for (const [name, make] of Object.entries(files)) writeFileSync(new URL(name, out), make())

@@ -387,8 +387,8 @@ test('downloading the built-in AI', async () => {  // stand-in files (engine/mod
   const s = lib.page
   await id('sidebarSettings').click()
   await id('settings-machines', s).click()
-  await expect(id('model-qwen3.5-9b', s)).toContainText('Suggested for this Mac')
-  await expect(id('model-qwen3.6-35b-a3b', s)).toContainText('Needs 48 GB of memory')
+  await expect(id('model-qwen3.5-9b', s)).toContainText(/Suggested for this (Mac|PC)/)
+  await expect(id('model-qwen3.6-35b-a3b', s)).toContainText(process.platform === 'win32' ? 'Needs 24 GB of graphics memory' : 'Needs 48 GB of memory')
   await shot(s, 'builtin-before')
   await id('download-qwen3.5-9b', s).click()
   await expect(id('modelProgress', s)).toContainText(/Downloading .* of 8 MB/)

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { _electron, type ElectronApplication, expect, type Page } from '@playwright/test'
 
 const desktop = join(import.meta.dirname, '..'), repo = join(desktop, '..')
+export const python = join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
 
 /** The real app and engine over a throwaway library and the synthetic fixtures: never real footage, machines or the internet. */
 export class Library {
@@ -18,7 +19,7 @@ export class Library {
 
   /** An analysed event and a film with a cut (tests/ui_library.py). */
   seed(...options: string[]): this {
-    execFileSync(join(repo, '.venv/bin/python'), [join(repo, 'tests/ui_library.py'), this.library, ...options], { stdio: 'pipe', env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}` } })
+    execFileSync(python, [join(repo, 'tests/ui_library.py'), this.library, ...options], { stdio: 'pipe' })
     return this
   }
 

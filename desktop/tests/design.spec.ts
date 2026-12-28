@@ -42,7 +42,7 @@ test.afterEach(() => { expect(errors.splice(0)).toEqual([]) })
 
 test('styles load from one ordered file, so development looks like the built app', () => {
   const dir = join(import.meta.dirname, '../src/renderer')
-  const loads = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/import '([^']+\.css)'/g)].map((m) => `${f}: ${m[1]}`))
+  const loads = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/import '([^']+\.css)'/g)].map((m) => `${f.replaceAll('\\', '/')}: ${m[1]}`))
   expect(loads.sort()).toEqual(['gallery/main.tsx: ./styles.css', 'main.tsx: ./styles.css'])
 })
 
@@ -110,7 +110,7 @@ test('Onest comes with the app, in every weight, and nothing is fetched', async 
 
 test('views hold no colors, corners or bare controls of their own', () => {
   const wrong: string[] = []
-  for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
+  for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' }).map((f) => f.replaceAll('\\', '/'))) {
     if (!/\.(tsx|css)$/.test(file) || file.startsWith('design/')) continue
     const own = file.startsWith('components/')
     readFileSync(join(src, file), 'utf8').split('\n').forEach((line, i) => {
@@ -149,7 +149,7 @@ test('the keyboard reaches and works every control', async () => {
   // focus ring: 2 pt, 3 pt out, in accent-edge
   await page.getByRole('radio', { name: 'Light', exact: true }).focus()
   await page.keyboard.press('Tab')
-  const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement!); return [s.outlineWidth, s.outlineOffset, s.outlineStyle] })
+  const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement!); return [s.outlineWidth, `${Math.round(parseFloat(s.outlineOffset))}px`, s.outlineStyle] })  // a screen at 150% has thirds
   expect(ring).toEqual(['2px', '3px', 'solid'])
 
   const length = page.getByRole('radiogroup', { name: 'Length' })

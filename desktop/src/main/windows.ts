@@ -18,6 +18,8 @@ function make(page: string, options: Electron.BrowserWindowConstructorOptions): 
       autoplayPolicy: 'no-user-gesture-required',
     },
   })
+  // Chromium on Windows draws a hidden window once a second, so there a test's window is shown, but can't be seen or pressed.
+  if (testing && process.platform === 'win32') { window.setOpacity(0); window.setIgnoreMouseEvents(true); window.setSkipTaskbar(true); window.showInactive() }
   // A window only ever shows the app. A song's page opens in the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)

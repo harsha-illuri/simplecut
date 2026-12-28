@@ -10,6 +10,7 @@ import functools
 import hashlib
 import json
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -116,17 +117,21 @@ def table(values: dict) -> np.ndarray:
     return _table(_key(values))
 
 
+_making = threading.Lock()
+
+
 def cube(values: dict, folder: Path) -> Path:
     """The same table as a .cube file, for ffmpeg."""
     key = _key(values)
     out = folder / f"{hashlib.sha1(f'{VERSION}|{key}'.encode()).hexdigest()[:16]}.cube"
-    if not out.exists():
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(f".{os.getpid()}.{id(key)}.tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            f.write(f"LUT_3D_SIZE {SIZE}\n")
-            np.savetxt(f, _table(key).reshape(-1, 3), fmt="%.6f")
-        replace(tmp, out)
+    with _making:  # two at once would replace a file ffmpeg already reads, which Windows refuses
+        if not out.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(f".{os.getpid()}.{id(key)}.tmp")
+            with tmp.open("w", encoding="utf-8") as f:
+                f.write(f"LUT_3D_SIZE {SIZE}\n")
+                np.savetxt(f, _table(key).reshape(-1, 3), fmt="%.6f")
+            replace(tmp, out)
     return out
 
 
