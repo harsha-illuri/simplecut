@@ -56,7 +56,8 @@ the same PC. SimpleCut is new on Windows and has only been tested on one PC, wit
 3. SimpleCut installs for you alone, without an administrator's password, and opens. Nothing else needs installing.
 
 To check the download first, run `Get-FileHash` on it in PowerShell and compare with the `.sha256` file in the release. To remove
-SimpleCut, use **Settings › Apps**. Your library and the AI stay in `%LOCALAPPDATA%\SimpleCut` until you delete that folder.
+SimpleCut, use **Settings › Apps**. Your library and the AI stay in `%LOCALAPPDATA%\SimpleCut`, and your settings in
+`%APPDATA%\simplecut-desktop`, until you delete those folders.
 
 ### The AI
 

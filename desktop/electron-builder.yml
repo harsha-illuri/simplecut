@@ -31,3 +31,4 @@ win:
   icon: AppIcon.ico  # AppIcon.icon as a rounded square, 16 to 256 points
 nsis:
   differentialPackage: false
+  include: scripts/installer.nsh
