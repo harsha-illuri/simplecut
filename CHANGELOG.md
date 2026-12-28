@@ -21,6 +21,7 @@ who use the app.
 - **SimpleCut for Windows.** The same app, for Windows PCs
 - Searching for music with several words finds far more songs, and so do the shelves of music to browse
 - Fixed: the music could end before the film did, and "End on the music's ending" could miss the ending
+- Fixed: some AI models on Ollama only "thought" and never answered. They work now without extra options
 - Fixed: the Frame preview in Recordings cut off upright videos and showed a second picture behind them
 
 You find these in Cut: choose a clip, then Title under the film.
