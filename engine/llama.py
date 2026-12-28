@@ -23,10 +23,10 @@ import secrets
 import shutil
 import socket
 import subprocess
-import sys
 import tarfile
 import threading
 import time
+import zipfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,8 +34,9 @@ from typing import Callable, Iterator
 
 import httpx
 
-from spike import logs, models
-from spike.files import write_text
+from spike import logs, models, system
+from spike.files import read_text, write_text
+from spike.system import MAC, WINDOWS, replace
 
 REPO = "ggml-org/llama.cpp"
 API = f"https://api.github.com/repos/{REPO}/releases"
@@ -66,9 +67,28 @@ class Running:
     model: str
 
 
+# Windows: Vulkan runs on any maker's graphics card, NVIDIA's too. On one of those, llama.cpp's CUDA build reads as fast
+# and writes about a tenth faster, but is a download of 650 MB instead of 30.
+FILE = "bin-win-vulkan-x64.zip" if WINDOWS else "bin-macos-arm64.tar.gz"
+SERVER = "llama-server.exe" if WINDOWS else "llama-server"
+
+
 def memory() -> int:
-    """This computer's memory in bytes."""
-    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    """The memory a model can have here, in bytes, counted as on a Mac, where programs and graphics share one. A PC's
+    graphics card has its own and holds the model alone, so it needs half as much."""
+    if WINDOWS:
+        return min(system.memory(), 2 * _whole_gigabytes(system.graphics_memory()))
+    return system.memory()
+
+
+def _whole_gigabytes(n: int) -> int:
+    """Drivers keep a little of a card's memory for themselves: 8188 MB is an 8 GB card."""
+    return round(n / 2**30) * 2**30
+
+
+def needs(m: models.Model) -> str:
+    """The computer a model needs, in words."""
+    return f"a graphics card with {m.memory // 2**31} GB of memory" if WINDOWS else f"a computer with {m.memory // 2**30} GB of memory"
 
 
 def suggested(mem: int | None = None) -> models.Model | None:
@@ -78,17 +98,7 @@ def suggested(mem: int | None = None) -> models.Model | None:
 
 
 def supported() -> bool:
-    return sys.platform == "darwin" and platform.machine() == "arm64"
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    return True
+    return MAC and platform.machine() == "arm64" or WINDOWS and platform.machine() == "AMD64"
 
 
 class Llama:
@@ -107,7 +117,7 @@ class Llama:
 
     def state(self) -> dict:
         try:
-            return json.loads((self.dir / "state.json").read_text())
+            return json.loads(read_text(self.dir / "state.json"))
         except (OSError, ValueError):
             return {}
 
@@ -117,7 +127,7 @@ class Llama:
             write_text(self.dir / "state.json", json.dumps({**self.state(), **changes}))
 
     def binary(self, build: str | None) -> Path | None:
-        path = self.dir / build / "llama-server" if build else None
+        path = self.dir / build / SERVER if build else None
         return path if path and path.exists() else None
 
     @property
@@ -155,7 +165,7 @@ class Llama:
                 build = get(f"{DOWNLOADS}/{name}/nightly-tag.txt").text.strip()
                 if not re.fullmatch(r"b\d{1,8}", build):
                     raise ValueError("odd build name")
-                wanted = f"llama-{build}-bin-macos-arm64.tar.gz"
+                wanted = f"llama-{build}-{FILE}"
                 asset = next(a for a in get(f"{API}/tags/{build}").json()["assets"] if a["name"] == wanted)
                 digest = str(asset.get("digest") or "")
                 if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -175,19 +185,23 @@ class Llama:
         """Download and unpack a build beside the others. It isn't used until adopt()."""
         if self.binary(rel.build):
             return
-        packed = self.dir / f"{rel.build}.tar.gz"
+        packed = self.dir / f"{rel.build}.{FILE.split('.', 1)[1]}"
         with self._http() as http:
             models.download(rel.url, packed, rel.size, rel.sha256, tick, client=http)
         tmp = self.dir / f".{rel.build}.new"
         shutil.rmtree(tmp, ignore_errors=True)
         try:
-            with tarfile.open(packed) as tar:
-                tar.extractall(tmp, filter="data")  # refuses paths and links that lead outside
-            inner = tmp / f"llama-{rel.build}"
-            if not (inner / "llama-server").is_file():
+            if zipfile.is_zipfile(packed):
+                with zipfile.ZipFile(packed) as z:
+                    z.extractall(tmp)  # keeps every path inside
+            else:
+                with tarfile.open(packed) as tar:
+                    tar.extractall(tmp, filter="data")  # refuses paths and links that lead outside
+            inner = tmp if WINDOWS else tmp / f"llama-{rel.build}"  # the zip has no folder of its own
+            if not (inner / SERVER).is_file():
                 raise LlamaError("the llama.cpp download doesn't have a server in it")
             shutil.rmtree(self.dir / rel.build, ignore_errors=True)
-            inner.replace(self.dir / rel.build)
+            replace(inner, self.dir / rel.build)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             packed.unlink(missing_ok=True)
@@ -318,18 +332,14 @@ class Llama:
         """Stop a server whose engine crashed: it would keep gigabytes of memory for nothing."""
         path = self.dir / "server.json"
         try:
-            left = json.loads(path.read_text())
+            left = json.loads(read_text(path))
             pid, owner = int(left["pid"]), int(left["engine"])
         except (OSError, ValueError, KeyError, TypeError):
             return
-        if owner != os.getpid() and _alive(owner):
+        if owner != os.getpid() and system.alive(owner):
             return
-        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
-        if command.startswith(str(self.dir)):  # still that server, not something else with its number
-            try:
-                os.kill(pid, 15)
-            except ProcessLookupError:
-                pass
+        if os.path.normcase(system.program(pid)).startswith(os.path.normcase(self.dir)):  # still that server, not something else with its number
+            system.end(pid)
         path.unlink(missing_ok=True)
 
     # --- does it see? ---------------------------------------------------------------

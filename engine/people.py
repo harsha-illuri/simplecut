@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from spike.files import read_text
 from spike.faces import decode
 
 RECOGNISE = 0.60  # a cluster this close to a person's faces is them, without asking (same-person splits measured 0.61-0.65)
@@ -50,7 +51,7 @@ class People:
 
     def _clusters(self, event_id: str) -> list[dict]:
         f = self.lib.event_dir(event_id) / "clusters.json"
-        return json.loads(f.read_text()) if f.exists() else []
+        return json.loads(read_text(f)) if f.exists() else []
 
     def _links(self, event_id: str, clusters: list[dict]) -> dict[str, dict]:
         """Current cluster id -> its link row, matching stored links to clusters by shared faces."""
@@ -85,7 +86,7 @@ class People:
         f = self.lib.event_dir(event_id) / "media.jsonl"
         if not f.exists():
             return None
-        days = [json.loads(line).get("created", "")[:10] for line in f.read_text().splitlines() if line.strip()]
+        days = [json.loads(line).get("created", "")[:10] for line in read_text(f).splitlines() if line.strip()]
         days = sorted(d for d in days if d)
         try:
             return date.fromisoformat(days[0]).toordinal() if days else None

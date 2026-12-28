@@ -31,7 +31,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike import logs
 from spike.audio import load_audio
 from spike.config import Config, load_config
@@ -267,7 +267,7 @@ def questions(p: dict, ceiling: float, prefer_balance: str | None = None) -> lis
 
 def load_proposal(path: Path) -> dict:
     """story-proposal.json. Stories from before Dec 25, 2026 say "family" where the balance now says "people"."""
-    data = json.loads(path.read_text())
+    data = json.loads(read_text(path))
     new = lambda v: "mostly people" if v == "mostly family" else v
     for q in data["questions"]:
         if q["id"] == "balance":
@@ -370,9 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     if not brief_path:
         logs.warn("no brief: set brief_file in local.toml or pass --brief")
         return 2
-    answers = json.loads(Path(a.answers).read_text()) if a.answers else None
+    answers = json.loads(read_text(Path(a.answers))) if a.answers else None
     try:
-        run_story(cfg, brief_path.read_text(), endpoint=a.endpoint, answers=answers, out_name=a.out)
+        run_story(cfg, read_text(brief_path), endpoint=a.endpoint, answers=answers, out_name=a.out)
     except ModelError as e:
         logs.warn("story failed: %s", e)
         return 1

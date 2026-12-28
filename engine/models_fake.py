@@ -54,7 +54,7 @@ class FakeLlama(real.Llama):
 
     def fetch(self, rel, tick=lambda n: None):
         (self.dir / rel.build).mkdir(parents=True, exist_ok=True)
-        (self.dir / rel.build / "llama-server").touch()
+        (self.dir / rel.build / real.SERVER).touch()
 
     def look(self, model_id, *, build=None, tick=lambda: None):
         time.sleep(0.5)
@@ -64,7 +64,7 @@ class FakeLlama(real.Llama):
 def llama(models_dir: Path) -> FakeLlama:
     if models.transport is None:
         models.transport = httpx.MockTransport(_serve)
-        models.HELPERS = tuple(_small(m, MB) for m in models.HELPERS)
+        models.HELPERS = tuple(_small(m, MB) for m in models.HELPERS if not m.unpack)
         models.VISION = tuple(_small(m, (4 + 2 * i) * MB) for i, m in enumerate(models.VISION))
         models._earlier = lambda model_id: None  # this computer's real models don't count
         gb = os.environ.get("SIMPLECUT_MEMORY_FAKE")

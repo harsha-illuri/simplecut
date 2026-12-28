@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from spike.files import write_text, writing
+from spike.files import read_text, write_text, writing
 from spike import ff, logs
 from spike.config import Config, Endpoint, load_config
 from spike.ingest import Take, load_takes
@@ -211,9 +211,9 @@ def load_context(cfg: Config, brief: str | None = None, people: str | None = Non
     if brief is None:
         if cfg.brief_file is None or not cfg.brief_file.exists():
             raise FileNotFoundError("no brief: set brief_file in local.toml or pass --brief")
-        brief = cfg.brief_file.read_text()
+        brief = read_text(cfg.brief_file)
     if people is None:
-        people = cfg.people_file.read_text() if cfg.people_file and cfg.people_file.exists() else ""
+        people = read_text(cfg.people_file) if cfg.people_file and cfg.people_file.exists() else ""
     return Context(brief=brief, people=people)
 
 
@@ -241,7 +241,7 @@ def run_describe(cfg: Config, ctx: Context, endpoint_name: str | None = None, *,
         if ctx.earlier and not cached.exists():
             cached = cache_dir / f"{cache_key(seg, takes[seg.take], endpoint, replace(ctx, brief=ctx.earlier), n_frames)}.json"
         if cached.exists():
-            rec = json.loads(cached.read_text())
+            rec = json.loads(read_text(cached))
             rec.update(id=seg.id, take=seg.take)  # ids follow sort order; refresh
             records[seg.id] = rec
         else:
@@ -271,7 +271,7 @@ def run_describe(cfg: Config, ctx: Context, endpoint_name: str | None = None, *,
         logs.content("[%s] %s: %s", endpoint.model, seg.id, json.dumps(rec.get("desc")))
         with lock:
             stats["done"] += 1
-            with described.open("a") as f:
+            with described.open("a", encoding="utf-8") as f:
                 f.write(f"{seg.id}\n")
             if reply is None:
                 stats["failed"] += 1
@@ -318,7 +318,7 @@ def run_describe(cfg: Config, ctx: Context, endpoint_name: str | None = None, *,
 
 
 def load_catalog(run_dir: Path, usable_only: bool = True) -> list[dict]:
-    recs = [json.loads(l) for l in (run_dir / "catalog.jsonl").read_text().splitlines() if l.strip()]
+    recs = [json.loads(l) for l in read_text(run_dir / "catalog.jsonl").splitlines() if l.strip()]
     if usable_only:
         recs = [r for r in recs if r.get("desc") and r["desc"]["usable"]]
     return recs
@@ -340,8 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     cfg = load_config(a.config)
     logs.setup(cfg.run_dir, a.local_debug, a.verbose)
-    ctx = load_context(cfg, Path(a.brief).read_text() if a.brief else None,
-                       Path(a.people).read_text() if a.people else None)
+    ctx = load_context(cfg, read_text(Path(a.brief)) if a.brief else None,
+                       read_text(Path(a.people)) if a.people else None)
     out = run_describe(cfg, ctx, a.endpoint, workers=a.workers, n_frames=a.frames, limit=a.limit,
                        out_name=a.out or "catalog.jsonl", sample=a.sample)
     return 0 if all(r["desc"] is not None for r in out) else 1

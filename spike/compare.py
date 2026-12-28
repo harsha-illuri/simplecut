@@ -17,6 +17,7 @@ import html
 import json
 from pathlib import Path
 
+from spike.files import read_text
 from spike import ff, logs
 from spike.config import load_config
 from spike.ingest import load_takes
@@ -62,7 +63,7 @@ def build(run_dir: Path, catalogs: list[Path]) -> tuple[Path, int, list[str]]:
     by_shot: dict[str, dict] = {}
     rows: dict[str, dict[str, dict]] = {}
     for cat in catalogs:
-        recs = [json.loads(l) for l in cat.read_text().splitlines() if l.strip()]
+        recs = [json.loads(l) for l in read_text(cat).splitlines() if l.strip()]
         if not recs:
             continue
         model = recs[0]["model"]

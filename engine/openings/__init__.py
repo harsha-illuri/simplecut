@@ -25,7 +25,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from spike.files import read_text
 from spike import ff
+from spike.system import replace
 
 HERE = Path(__file__).parent
 ART = HERE / "art"
@@ -45,7 +47,7 @@ def themes() -> dict[str, dict]:
     """Every opening there is, in the order they're offered."""
     out = {}
     for f in sorted(ART.glob("*/about.json")):
-        out[f.parent.name] = json.loads(f.read_text())
+        out[f.parent.name] = json.loads(read_text(f))
     return dict(sorted(out.items(), key=lambda x: (GROUPS.index(x[1]["group"]), x[1].get("order", 999), x[0])))
 
 
@@ -391,7 +393,7 @@ def preview(title: dict, count: int, folder: Path) -> Path:
         ff.feed(frames(title["theme"], title["text"], title["note"], 1280, 720, count), 1280, 720, FPS,
                 "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
-        tmp.replace(out)
+        replace(tmp, out)
         for old in sorted(folder.glob("opening-*.mp4"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
             old.unlink(missing_ok=True)
     return out

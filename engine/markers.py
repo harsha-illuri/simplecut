@@ -18,7 +18,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 
 SCHEMA = """
 create table if not exists markers (
@@ -89,7 +89,7 @@ class Markers:
 
     def _takes(self, event_id: str) -> list[dict]:
         f = self.lib.event_dir(event_id) / "takes.json"
-        return json.loads(f.read_text()) if f.exists() else []
+        return json.loads(read_text(f)) if f.exists() else []
 
     def _row(self, r, takes: list[dict]) -> dict:
         at = to_take(takes, r["source"], r["t_in"], r["t_out"])
@@ -198,7 +198,7 @@ class Markers:
 def load(project_dir: Path) -> list[dict]:
     """The project's markers, as Markers.sync wrote them (only those whose recording is found)."""
     f = Path(project_dir) / "markers.json"
-    return [m for m in json.loads(f.read_text()) if m.get("found")] if f.exists() else []
+    return [m for m in json.loads(read_text(f)) if m.get("found")] if f.exists() else []
 
 
 def marked_records(project_dir: Path, markers: list[dict], catalog: dict[str, dict]) -> list[dict]:
@@ -207,9 +207,9 @@ def marked_records(project_dir: Path, markers: list[dict], catalog: dict[str, di
     d = Path(project_dir)
     if not markers or not (d / "shots.jsonl").exists():
         return []
-    takes = {t["id"]: t for t in json.loads((d / "takes.json").read_text())} if (d / "takes.json").exists() else {}
+    takes = {t["id"]: t for t in json.loads(read_text(d / "takes.json"))} if (d / "takes.json").exists() else {}
     out = []
-    for line in (d / "shots.jsonl").read_text().splitlines():
+    for line in read_text(d / "shots.jsonl").splitlines():
         if not line.strip():
             continue
         s = json.loads(line)

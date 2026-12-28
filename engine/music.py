@@ -15,10 +15,11 @@ import time
 import uuid
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 from engine import titles
 from spike import music as m
 from spike.plan import film_seconds
+from spike.system import replace
 
 SCHEMA = """
 create table if not exists music (
@@ -139,7 +140,7 @@ class Music:
         saved = None
         if f.exists():
             try:
-                saved = json.loads(f.read_text())
+                saved = json.loads(read_text(f))
             except ValueError:
                 saved = None
         if saved and time.time() - saved.get("at", 0) < ttl_days * 86400:
@@ -153,8 +154,8 @@ class Music:
         results = [{k: v for k, v in r.items() if k != "track"} for r in results]
         folder.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
-        tmp.write_text(json.dumps({"at": time.time(), "results": results}))
-        tmp.replace(f)
+        tmp.write_text(json.dumps({"at": time.time(), "results": results}), encoding="utf-8")
+        replace(tmp, f)
         return results
 
     def _marked(self, found: list[dict], instrumental: bool = False) -> list[dict]:
@@ -266,7 +267,7 @@ class Music:
             raise KeyError(openverse_id)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_bytes(data)
-        tmp.replace(f)
+        replace(tmp, f)
         none.unlink(missing_ok=True)
         return data, image_type(data)
 
@@ -309,7 +310,7 @@ class Music:
         tracks = self.tracks()
         out = []
         for f in self.lib.settings.get("music", "folders"):
-            inside = [t for t in tracks if t["path"].startswith(f.rstrip("/") + "/")]
+            inside = [t for t in tracks if Path(f) in Path(t["path"]).parents]
             out.append({"path": f, "connected": Path(f).is_dir(), "tracks": len(inside)})
         return out
 
@@ -334,7 +335,7 @@ class Music:
         out: set[str] = set()
         for f in (self.lib.root / "projects").glob("*/music.json"):
             try:
-                out |= {t for t in json.loads(f.read_text()).get("tracks", {}).values() if t}
+                out |= {t for t in json.loads(read_text(f)).get("tracks", {}).values() if t}
             except (ValueError, AttributeError):
                 pass
         return out
@@ -348,7 +349,7 @@ class Music:
         used = self.used()
         gone = 0
         for t in self.tracks():
-            if t["path"].startswith(folder.rstrip("/") + "/") and t["id"] not in used:
+            if Path(folder) in Path(t["path"]).parents and t["id"] not in used:
                 self.lib.x("delete from music where id = ?", (t["id"],))
                 gone += 1
         return gone
@@ -405,7 +406,7 @@ class Music:
             pool = [t for t in pool if t["license"]]
         suggested, why = m.suggest(chapters, pool, tone)
         f = self._file(project_id)
-        saved = json.loads(f.read_text()) if f.exists() else None
+        saved = json.loads(read_text(f)) if f.exists() else None
         film = self.lib.settings.get("film")
         # the mix is the user's whether or not the music is: it survives "use my suggestion"
         mix = {"level": film["music_level"], "end_on_music": film["end_on_music"], "natural": 1.0,
@@ -469,7 +470,7 @@ class Music:
     def use_suggestion(self, project_id: str) -> dict:
         f = self._file(project_id)
         if f.exists():
-            saved = json.loads(f.read_text())
+            saved = json.loads(read_text(f))
             write_text(f, json.dumps({k: v for k, v in saved.items() if k in MIX_KEYS} | {"chosen": "suggested"}))
         return self.project_music(project_id)
 

@@ -25,7 +25,7 @@ import numpy as np
 
 from spike import logs
 from spike.config import Config, load_config
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike.ingest import load_takes
 from spike.models import by_id, ensure
 from spike.shots import load_segments
@@ -50,9 +50,11 @@ class FaceModels:
     def __init__(self, cfg: Config):
         import cv2
         self.cv2 = cv2
-        yunet, sface = (str(ensure("faces", cfg.models_dir) / f.name) for f in by_id("faces").files)
-        self.detector = cv2.FaceDetectorYN.create(yunet, "", (320, 320), MIN_SCORE, 0.3, 5000)
-        self.recognizer = cv2.FaceRecognizerSF.create(sface, "")
+        # as bytes: OpenCV can't open a file whose folder has an accent in its name on Windows
+        yunet, sface = (np.fromfile(ensure("faces", cfg.models_dir) / f.name, np.uint8) for f in by_id("faces").files)
+        none = np.zeros(0, np.uint8)
+        self.detector = cv2.FaceDetectorYN.create("onnx", yunet, none, (320, 320), MIN_SCORE, 0.3, 5000)
+        self.recognizer = cv2.FaceRecognizerSF.create("onnx", sface, none)
 
     def faces(self, frame: np.ndarray) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
         """(detection row, unit embedding, aligned 112 px crop) for each clear face in a BGR frame."""
@@ -77,7 +79,7 @@ def find_faces(cfg: Config, models: FaceModels | None = None) -> dict:
     segs = load_segments(run_dir)
     out_file, crops, done_file = run_dir / "faces.jsonl", run_dir / "faces", run_dir / "faces-done.json"
     crops.mkdir(exist_ok=True)
-    done = set(json.loads(done_file.read_text())) if done_file.exists() else set()
+    done = set(json.loads(read_text(done_file))) if done_file.exists() else set()
     todo = [s for s in segs if s.id not in done and s.take in takes]
     t0 = time.monotonic()
     found = 0
@@ -87,7 +89,7 @@ def find_faces(cfg: Config, models: FaceModels | None = None) -> dict:
         for s in todo:
             by_take.setdefault(s.take, []).append(s)
         n = 0
-        with out_file.open("a") as out:
+        with out_file.open("a", encoding="utf-8") as out:
             for take_id, ss in by_take.items():
                 cap = cv2.VideoCapture(str(run_dir / takes[take_id].proxy))
                 try:
@@ -102,7 +104,7 @@ def find_faces(cfg: Config, models: FaceModels | None = None) -> dict:
                             for row, emb, crop in models.faces(frame):
                                 fid = f"{s.id}#{k}"
                                 k += 1
-                                cv2.imwrite(str(crops / f"{fid}.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                                cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tofile(crops / f"{fid}.jpg")  # not imwrite: accents, as above
                                 out.write(json.dumps({"id": fid, "segment": s.id, "take": take_id, "t": round(t, 2),
                                                       "box": [round(float(x), 1) for x in row[:4]],
                                                       "score": round(float(row[-1]), 3), "emb": encode(emb)}) + "\n")
@@ -128,7 +130,7 @@ def find_faces(cfg: Config, models: FaceModels | None = None) -> dict:
 
 def load_faces(run_dir: Path) -> list[dict]:
     f = run_dir / "faces.jsonl"
-    return [json.loads(line) for line in f.read_text().splitlines() if line.strip()] if f.exists() else []
+    return [json.loads(line) for line in read_text(f).splitlines() if line.strip()] if f.exists() else []
 
 
 def cluster(faces: list[dict], threshold: float = SAME_PERSON) -> list[dict]:

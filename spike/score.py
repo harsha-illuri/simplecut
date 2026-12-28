@@ -28,6 +28,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from spike.files import read_text
 from spike import logs
 from spike.config import load_config
 from spike.ingest import Take, load_takes
@@ -102,7 +103,7 @@ def hit(m: Interval, clips: list[Interval], min_overlap: float) -> bool:
 
 def diagnose(m: Interval, run_dir: Path, alts: list[Interval], min_overlap: float) -> str:
     """Where a missed must-have was lost: shots (junk kind), describe, or planner."""
-    shots = [json.loads(l) for l in (run_dir / "shots.jsonl").read_text().splitlines() if l.strip()] \
+    shots = [json.loads(l) for l in read_text(run_dir / "shots.jsonl").splitlines() if l.strip()] \
         if (run_dir / "shots.jsonl").exists() else []
     segs = [s for s in shots if overlap(m, Interval(s["take"], s["start"], s["end"])) > 0]
     if not segs:
@@ -113,7 +114,7 @@ def diagnose(m: Interval, run_dir: Path, alts: list[Interval], min_overlap: floa
     cat_path = run_dir / "catalog.jsonl"
     cat = {}
     if cat_path.exists():
-        cat = {r["id"]: r for r in map(json.loads, cat_path.read_text().splitlines()) if r}
+        cat = {r["id"]: r for r in map(json.loads, read_text(cat_path).splitlines()) if r}
     recs = [cat.get(s["id"]) for s in kept]
     if not any(r and r.get("desc") for r in recs):
         return "not described (failed)"
@@ -146,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     cuts: list[tuple[str, list[Interval], list[Interval]]] = []
     for name in a.plans or [str(run_dir / "plan.json")]:
         path = Path(name) if Path(name).exists() else run_dir / name
-        chosen, alts = plan_intervals(json.loads(path.read_text()))
+        chosen, alts = plan_intervals(json.loads(read_text(path)))
         cuts.append((path.name, chosen, alts))
     for name in a.clips:
         chosen, bad = csv_intervals(Path(name), takes)

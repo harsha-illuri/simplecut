@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -26,8 +25,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
+from spike.files import read_text
 from spike import logs
 from spike.config import Config
+from spike.system import MAC, WINDOWS, file_name, on_battery, replace as replace_file, stay_awake
 
 from engine.library import Library, LibraryError
 
@@ -98,7 +99,7 @@ def heard_voices(event_dir: Path) -> bool:
     path = event_dir / "audio.jsonl"
     if not path.exists():
         return True  # made without sound analysis: nothing to bring up to date
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         first = f.readline()
     return not first.strip() or "voice" in json.loads(first)
 
@@ -188,17 +189,16 @@ def stage_previews(cfg: Config, project: dict, lib: Library, options: dict | Non
 
 def export_copy(film: Path, folder: Path, title: str) -> Path:
     """Copy the film into the export folder, named after the project; never over an existing file."""
-    import re
     import shutil
     if not folder.is_dir():
         raise StageError(f"the export folder “{folder.name}” isn't there; choose another in Settings › Library")
-    stem = re.sub(r'[/:\\]+', "-", title).strip(" .") or "Film"
+    stem = file_name(title, "Film")
     out, n = folder / f"{stem}.mp4", 2
     while out.exists():
         out, n = folder / f"{stem} {n}.mp4", n + 1
     tmp = folder / f".{out.name}.part"
     shutil.copyfile(film, tmp)
-    tmp.replace(out)
+    replace_file(tmp, out)
     return out
 
 
@@ -210,7 +210,7 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
     options = options or {}
     if not (cfg.run_dir / "plan.json").exists():
         raise StageError("make the cut first")
-    want, plan = export.choice(lib, options), json.loads((cfg.run_dir / "plan.json").read_text())
+    want, plan = export.choice(lib, options), json.loads(read_text(cfg.run_dir / "plan.json"))
     slots = [s for ch in plan["chapters"] for s in ch["slots"]]
     found = export.originals(lib, cfg.run_dir)
     from_preview = sum(s["take"] not in found for s in slots)
@@ -329,17 +329,6 @@ def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> floa
     return at.timestamp()
 
 
-def on_battery() -> bool:
-    """True on a Mac running from its battery (pmset says so); False on power, or when it can't tell."""
-    if sys.platform != "darwin":
-        return False
-    try:
-        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return "Battery Power" in out
-
-
 class Runner:
     def __init__(self, lib: Library, stages: dict[str, StageFn] | None = None, *, local_debug: bool = False,
                  keep_awake: bool = True):
@@ -431,9 +420,9 @@ class Runner:
             raise LibraryError("download one model at a time")
         for m in vision:
             if not llama.supported():
-                raise LibraryError("the built-in AI needs a Mac with Apple silicon")
+                raise LibraryError("the built-in AI can't run on this PC" if WINDOWS else "the built-in AI needs a Mac with Apple silicon")
             if llama.memory() < m.memory:
-                raise LibraryError(f"{m.name} needs a computer with {m.memory // 2**30} GB of memory")
+                raise LibraryError(f"{m.name} needs {llama.needs(m)}")
         if not self.lib.settings.get("allow_downloads"):
             raise LibraryError("downloads are turned off in Settings › Privacy")
         if any(j["kind"] in ("download", "runtime") for j in self.jobs(active_only=True)):
@@ -444,7 +433,7 @@ class Runner:
         d.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(d).free < need + SPARE:
             raise LibraryError(f"there isn't enough space: this needs {round((need + SPARE) / 1e9)} GB free")
-        if sys.platform == "darwin" and not d.is_relative_to(tempfile.gettempdir()):
+        if MAC and not d.is_relative_to(tempfile.gettempdir()):
             subprocess.run(["tmutil", "addexclusion", str(d)], capture_output=True)  # no backups of what can be downloaded again
         if want:
             return self.queue("download", "library", "now", {"models": [m.id for m in want], "vision": vision[0].id if vision else None})
@@ -664,7 +653,7 @@ class Runner:
                    (time.time(), jid))
         stage.update(state="running", started=time.time())
         save()
-        awake = self._caffeinate()
+        awake = self._stay_awake()
         state, error = "done", None
         try:
             stage["summary"] = (self.lib.footage.copy_waiting(job["target"], tick) if job["kind"] == "copy"
@@ -729,7 +718,7 @@ class Runner:
         self._changed()
         logs.setup(cfg.run_dir, self.local_debug or self.lib.settings.get("debug_log"))
         logs.set_progress_hook(self._hook)
-        awake = self._caffeinate()
+        awake = self._stay_awake()
         state, error = "done", None
         try:
             for st in job["stages"]:
@@ -798,11 +787,6 @@ class Runner:
                        (json.dumps(self._current["stages"]), self._current["id"]))
         self._changed()
 
-    def _caffeinate(self):
-        """Keep the Mac awake while a job runs (the display may still sleep)."""
-        if not self.keep_awake or not self.lib.settings.get("keep_awake") or sys.platform != "darwin":
-            return None
-        try:
-            return subprocess.Popen(["caffeinate", "-i"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError:
-            return None
+    def _stay_awake(self):
+        """Keep the computer awake while a job runs (the display may still sleep)."""
+        return stay_awake() if self.keep_awake and self.lib.settings.get("keep_awake") else None

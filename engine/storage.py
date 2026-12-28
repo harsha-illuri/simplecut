@@ -11,6 +11,8 @@ import os
 import shutil
 from pathlib import Path
 
+from spike.links import ENDING
+
 LOW_SPACE = 20e9
 
 
@@ -24,7 +26,7 @@ def size(path: Path) -> int:
     for root, dirs, files in os.walk(path, followlinks=False):
         for f in files:
             p = os.path.join(root, f)
-            if not os.path.islink(p):
+            if not os.path.islink(p) and not p.endswith(ENDING):
                 try:
                     total += os.lstat(p).st_size
                 except OSError:

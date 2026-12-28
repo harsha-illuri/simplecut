@@ -17,6 +17,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from spike.system import replace
+
 from engine import openings
 
 FONT = Path(__file__).with_name("Onest-Variable.ttf")
@@ -159,5 +161,5 @@ def picture(title: dict, w: int, h: int, folder: Path) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp")
         tmp.write_bytes(draw(title, w, h))
-        tmp.replace(out)
+        replace(tmp, out)
     return out

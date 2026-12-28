@@ -14,14 +14,14 @@ HOP = 256
 
 def beats_beat_this(path: Path, models_dir: Path | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Beats and downbeats in seconds. Downloads the Beat This checkpoint on first use."""
-    import torch
+    from spike import gpu
+    gpu.torch(models_dir)
     from beat_this.inference import Audio2Beats
 
     from spike.models import by_id, ensure
     checkpoint = ensure("beats", models_dir) / by_id("beats").files[0].name
-    device = "cuda" if torch.cuda.is_available() else "cpu"
     signal = ff.read_audio(path, sr=SR)
-    a2b = Audio2Beats(checkpoint_path=str(checkpoint), device=device, dbn=False)
+    a2b = Audio2Beats(checkpoint_path=str(checkpoint), device=gpu.device(), dbn=False)
     beats, downbeats = a2b(signal, SR)
     return np.asarray(beats, float), np.asarray(downbeats, float)
 

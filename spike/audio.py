@@ -39,11 +39,12 @@ from typing import Callable
 
 import numpy as np
 
-from spike.files import write_text, writing
+from spike.files import read_text, write_text, writing
 from spike import ff, logs
 from spike.config import Config, load_config
 from spike.ingest import load_takes
 from spike.shots import load_segments
+from spike.system import WINDOWS
 
 AUDIO_VERSION = 3
 SR = 16000
@@ -81,15 +82,15 @@ class ASTTagger:
     MODEL = "MIT/ast-finetuned-audioset-10-10-0.4593"
 
     def __init__(self, device: str | None = None, batch: int = 16, models_dir: Path | None = None):
-        import torch
+        from spike import gpu
+        torch = gpu.torch(models_dir)
         from transformers import ASTFeatureExtractor, ASTForAudioClassification
 
         from spike.models import ensure
 
         self.torch = torch
         self.batch = batch
-        self.device = device or ("mps" if torch.backends.mps.is_available() else
-                                 "cuda" if torch.cuda.is_available() else "cpu")
+        self.device = device or ("mps" if torch.backends.mps.is_available() else gpu.device())
         files = ensure("sound", models_dir)  # from here on nothing asks Hugging Face
         self.fe = ASTFeatureExtractor.from_pretrained(files)
         self.model = ASTForAudioClassification.from_pretrained(files, use_safetensors=True).eval()
@@ -148,7 +149,8 @@ class WhisperTranscriber:
 
         self.size = size
         self.languages = tuple(languages)
-        self.model = WhisperModel(str(ensure("speech", models_dir)) if size == "small" else size, device="auto", compute_type="int8")
+        # its libraries would find an NVIDIA card on Windows, and then miss the CUDA 12 files that are not in them
+        self.model = WhisperModel(str(ensure("speech", models_dir)) if size == "small" else size, device="cpu" if WINDOWS else "auto", compute_type="int8")
 
     @property
     def name(self) -> str:
@@ -274,7 +276,7 @@ def run_audio(cfg: Config, tagger: Tagger | None = None, transcriber: Transcribe
         if n % 10 == 0 or n == len(todo):
             logs.info("  %d/%d takes, %.0fs so far", n, len(todo), time.monotonic() - t0)
 
-    per_take = {tid: json.loads((cache_dir / f"{keys[tid]}.json").read_text()) for tid in wanted}
+    per_take = {tid: json.loads(read_text(cache_dir / f"{keys[tid]}.json")) for tid in wanted}
     records = []
     for seg in segments:
         d = per_take[seg.take]
@@ -302,7 +304,7 @@ def load_audio(run_dir: Path) -> dict[str, dict]:
     path = run_dir / "audio.jsonl"
     if not path.exists():
         return {}
-    return {r["id"]: r for r in (json.loads(l) for l in path.read_text().splitlines() if l.strip())}
+    return {r["id"]: r for r in (json.loads(l) for l in read_text(path).splitlines() if l.strip())}
 
 
 @logs.quiet_main

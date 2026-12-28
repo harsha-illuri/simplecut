@@ -44,7 +44,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike import logs, moments as mo
 from spike.config import Config, load_config
 from spike.describe import load_catalog
@@ -966,7 +966,7 @@ def main(argv: list[str] | None = None) -> int:
     spec_path = Path(a.spec) if a.spec else cfg.story_spec
     spec = Spec.load(spec_path) if spec_path else Spec()
     brief_path = Path(a.brief) if a.brief else cfg.brief_file
-    brief = brief_path.read_text() if brief_path else ""
+    brief = read_text(brief_path) if brief_path else ""
     if not brief and not a.baseline:
         logs.warn("no brief: set brief_file in local.toml or pass --brief")
         return 2

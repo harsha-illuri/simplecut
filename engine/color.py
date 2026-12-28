@@ -15,7 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
+from spike.files import read_text
 from spike import ff
+from spike.system import replace
 
 VERSION = 1  # part of a table's file name: change it when the math changes
 SIZE = 33
@@ -121,10 +123,10 @@ def cube(values: dict, folder: Path) -> Path:
     if not out.exists():
         folder.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(f".{os.getpid()}.{id(key)}.tmp")
-        with tmp.open("w") as f:
+        with tmp.open("w", encoding="utf-8") as f:
             f.write(f"LUT_3D_SIZE {SIZE}\n")
             np.savetxt(f, _table(key).reshape(-1, 3), fmt="%.6f")
-        tmp.replace(out)
+        replace(tmp, out)
     return out
 
 
@@ -179,7 +181,7 @@ def fill(plan: dict, project_dir: Path) -> None:
                 todo.append(sl)
     if not todo:
         return
-    proxies = {t["id"]: project_dir / t["proxy"] for t in json.loads((project_dir / "takes.json").read_text())}
+    proxies = {t["id"]: project_dir / t["proxy"] for t in json.loads(read_text(project_dir / "takes.json"))}
 
     def one(sl: dict) -> dict | None:
         try:

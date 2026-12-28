@@ -11,8 +11,9 @@ import functools
 import json
 from pathlib import Path
 
+from spike.files import read_text
 from engine import framing
-from spike import ff
+from spike import ff, links
 from spike.ingest import MediaFile
 from spike.render import Original
 
@@ -82,7 +83,7 @@ def size_bytes(mbps: float, seconds: float) -> int:
 
 def _media(path: Path) -> dict[str, MediaFile]:
     out, fields = {}, MediaFile.__dataclass_fields__
-    for line in path.read_text().splitlines() if path.exists() else []:
+    for line in read_text(path).splitlines() if path.exists() else []:
         try:
             m = MediaFile(**{k: v for k, v in json.loads(line).items() if k in fields})
         except TypeError:  # a record from before ingest noted all of this: cut that one from its preview
@@ -95,7 +96,7 @@ def originals(lib, run_dir: Path) -> dict[str, Original]:
     """Take id -> its original videos, for the takes that still have all of them, through the links in its event's
     folder. (Workspaces from before takes named their event: the folder their proxy is in.)"""
     out, media = {}, {}
-    for t in json.loads((run_dir / "takes.json").read_text()):
+    for t in json.loads(read_text(run_dir / "takes.json")):
         event = lib.event_dir(t["event"]) if t.get("event") else (run_dir / t["proxy"]).parents[1]
         if event not in media:
             media[event] = _media(event / "media.jsonl")
@@ -104,7 +105,7 @@ def originals(lib, run_dir: Path) -> dict[str, Original]:
             m = media[event].get(p)
             if m and m.lut and not Path(m.lut).exists():
                 m.lut = str(lib.luts.dir / Path(m.lut).name)
-        if all(p in media[event] and (event / "sources" / p).is_file() and
+        if all(p in media[event] and links.real(event / "sources" / p).is_file() and
                (not media[event][p].lut or Path(media[event][p].lut).exists()) for p in parts):
             out[t["id"]] = Original(event / "sources", {p: media[event][p] for p in parts})
     return out
@@ -118,7 +119,7 @@ def info(lib, project_id: str) -> dict:
     if not (d / "plan.json").exists() or not (d / "takes.json").exists():
         return out
     found, sharp = originals(lib, d), []
-    for ch in json.loads((d / "plan.json").read_text())["chapters"]:
+    for ch in json.loads(read_text(d / "plan.json"))["chapters"]:
         for s in ch["slots"]:
             if s["take"] not in found:
                 out["missing"] += 1

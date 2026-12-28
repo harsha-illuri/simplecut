@@ -25,14 +25,18 @@ from pathlib import Path
 import numpy as np
 
 from spike import beats as beat_mod
-from spike import ff, logs, moments as mo
+from spike import ff, links, logs, moments as mo
 from spike.audio import load_audio
 from spike.config import Config, load_config
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike.ingest import MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
+from spike.system import WINDOWS, replace
 
 FPS = 30
+# The video chip reads the originals too. Not on Windows: there ffmpeg picks DXVA2, which now and then never finished,
+# and the processor needs only about a tenth longer even for 4K.
+DECODE = [] if WINDOWS else ["-hwaccel", "auto"]
 AT_ONCE = 3  # clips cut at the same time: keeps the video chip busy; more gains little
 TV = "out_range=tv:out_color_matrix=bt709"  # older videos use other color numbers: convert, as ingest's proxies do
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
@@ -233,9 +237,9 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
     rate = FPS / c.speed  # slow motion shows the frames a fast recording has in between
     own_sound = c.speed == 1
     for i, (path, at, secs) in enumerate(parts):
-        src = original.root / path if original else run_dir / take.proxy
+        src = links.real(original.root / path) if original else run_dir / take.proxy
         spare = 0.2 if i == len(parts) - 1 else 0  # a few frames more than needed; trimmed below
-        args += [*(["-hwaccel", "auto"] if original else []), "-ss", f"{at:.3f}", "-t", f"{secs + spare:.3f}", "-i", src]
+        args += [*(DECODE if original else []), "-ss", f"{at:.3f}", "-t", f"{secs + spare:.3f}", "-i", src]
         m = original.files[path] if original else None
         grade = [x for x in (tonemap_filter(m.hdr) if m else None,) if x]
         lut = lut_for(m, cfg) if m else None
@@ -349,7 +353,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
     `extras` for what the person did to each clip, in order: Clip's color, title, frame and opening."""
     run_dir = cfg.run_dir
-    plan = json.loads(plan_path.read_text())
+    plan = json.loads(read_text(plan_path))
     takes = {t.id: t for t in load_takes(run_dir)}
     clips = clips_from_plan(plan, run_dir)  # an opening's length comes with its picture, in extras
     for c, extra in zip(clips, extras or []):
@@ -392,7 +396,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
         pool.shutdown(cancel_futures=True)  # stopped or failed: the clips under way finish, no more start
     listing = out_dir / "clips.txt"
     names = [x for i, c in enumerate(clips, 1) for x in ([f"{i:04d}-opening.mov"] if c.before else []) + [f"{i:04d}.mov"]]
-    listing.write_text("".join(f"file '{(clip_dir / x).resolve().as_posix()}'\n" for x in names))
+    listing.write_text("".join(f"file '{(clip_dir / x).resolve().as_posix()}'\n" for x in names), encoding="utf-8")
     logs.progress("mix", parts, steps)
     joined, tag = out_dir / "joined.mov", ("-tag:v", "hvc1") if "hvc1" in encode else ()
     ff.ffmpeg("-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", *tag, joined)
@@ -401,7 +405,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     done = out_dir / "film.mp4"  # the last export stays whole until this one is finished
     mix(joined, music, done, total, natural, duck, music_level, duck_ratio, tag=tag)
     logs.progress("mix", steps, steps)
-    done.replace(final)
+    replace(done, final)
     shutil.rmtree(out_dir)
 
     real = float(ff.probe(final)["format"]["duration"])

@@ -23,9 +23,10 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from spike.files import write_text, writing
-from spike import ff, logs
+from spike.files import read_text, write_text, writing
+from spike import ff, links, logs
 from spike.config import Config, load_config
+from spike.system import replace
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mts", ".mkv"}
 SKIP_EXTS = {".lrf", ".insv", ".thm"}  # previews and unstitched 360 files
@@ -180,7 +181,8 @@ def detect_vfr(stream: dict, times: list[float]) -> bool:
 
 def probe_file(root: Path, path: Path, clock_offsets: dict[str, float], quick: bool = False) -> MediaFile | None:
     """`quick` leaves out whether the frame rate varies, which means reading into the file."""
-    info = ff.probe(path)
+    file = links.real(path)
+    info = ff.probe(file)
     streams = info.get("streams", [])
     video = next((s for s in streams if s.get("codec_type") == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
@@ -203,7 +205,7 @@ def probe_file(root: Path, path: Path, clock_offsets: dict[str, float], quick: b
     trc = video.get("color_transfer", "")
     hdr = "hlg" if trc == "arib-std-b67" else "pq" if trc == "smpte2084" else None
 
-    vendor = sony_meta(path) if path.suffix.lower() in (".mp4", ".mxf") else {}
+    vendor = sony_meta(file) if path.suffix.lower() in (".mp4", ".mxf") else {}
     if "make" in vendor and camera_name(tags, "") == "unknown":
         tags = {**tags, "make": vendor["make"], "model": vendor["model"]}
     camera = camera_name(tags, path.name)
@@ -212,7 +214,7 @@ def probe_file(root: Path, path: Path, clock_offsets: dict[str, float], quick: b
         created += timedelta(seconds=clock_offsets[camera])
 
     duration = float(fmt.get("duration") or video.get("duration") or 0)
-    st = path.stat()
+    st = file.stat()
     return MediaFile(
         path=path.relative_to(root).as_posix(),
         size=st.st_size,
@@ -229,7 +231,7 @@ def probe_file(root: Path, path: Path, clock_offsets: dict[str, float], quick: b
         bit_depth=depth,
         hdr=hdr,
         fps=_rate(video.get("avg_frame_rate")) or _rate(video.get("r_frame_rate")),
-        vfr=not quick and detect_vfr(video, ff.packet_times(path)),
+        vfr=not quick and detect_vfr(video, ff.packet_times(file)),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
         color_transfer=video.get("color_transfer", ""),
         color_primaries=video.get("color_primaries", ""),
@@ -320,9 +322,9 @@ def camera_summary(files: list[MediaFile]) -> list[str]:
     return lines
 
 
-def walk_files(root: Path):
-    """Every file under root, following symlinked folders (an event's sources are links), once each."""
-    seen: set[str] = set()
+def walk_files(root: Path, seen: set[str] | None = None):
+    """Every file under root, following linked folders (an event's sources are links), once each."""
+    seen = set() if seen is None else seen
     for d, dirs, files in os.walk(root, followlinks=True):
         real = os.path.realpath(d)
         if real in seen:  # a link loop, or the same folder linked twice
@@ -331,13 +333,19 @@ def walk_files(root: Path):
         seen.add(real)
         dirs[:] = [x for x in dirs if not x.startswith(".")]
         for f in files:
-            yield Path(d) / f
+            linked = links.name_of(Path(d) / f)
+            if linked is None:
+                yield Path(d) / f
+            elif not (to := links.real(linked)).is_dir():
+                yield linked
+            elif os.path.realpath(to) not in seen:
+                yield from (linked / x.relative_to(to) for x in walk_files(to, seen))
 
 
 def find_media(root: Path) -> tuple[list[Path], int]:
     found, skipped = [], 0
     for p in sorted(walk_files(root)):
-        if not p.is_file() or p.name.startswith("."):
+        if not links.real(p).is_file() or p.name.startswith("."):
             continue
         ext = p.suffix.lower()
         if ext in VIDEO_EXTS:
@@ -503,7 +511,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
     h = cfg.proxy_height
     args: list[str] = []
     for part in take.parts:
-        args += ["-i", str(root / part.path)]  # ffmpeg bakes in display rotation on decode
+        args += ["-i", str(links.real(root / part.path))]  # ffmpeg bakes in display rotation on decode
     n = len(take.parts)
     chains = []
     for i, part in enumerate(take.parts):
@@ -530,7 +538,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", tmp,
     )
-    tmp.replace(out)
+    replace(tmp, out)
 
 
 # --- driver ---------------------------------------------------------------
@@ -582,7 +590,7 @@ def ingest(cfg: Config, footage: Path, fps: int = 30, make_proxies: bool = True)
 
     takes_path = run_dir / "takes.json"
     if takes_path.exists():
-        keep_ids(takes, json.loads(takes_path.read_text()))
+        keep_ids(takes, json.loads(read_text(takes_path)))
     for take in takes:
         take.proxy = f"proxies/{take.key}.mp4"
     # what's being worked on, for the app's per-video status; takes.json changes only once every proxy is made
@@ -609,7 +617,7 @@ def ingest(cfg: Config, footage: Path, fps: int = 30, make_proxies: bool = True)
 
 def load_takes(run_dir: Path) -> list[Take]:
     out = []
-    for t in json.loads((run_dir / "takes.json").read_text()):
+    for t in json.loads(read_text(run_dir / "takes.json")):
         t["parts"] = [TakePart(**p) for p in t["parts"]]
         t["gps"] = tuple(t["gps"]) if t["gps"] else None
         out.append(Take(**{k: v for k, v in t.items() if k in Take.__dataclass_fields__}))  # projects add event ids

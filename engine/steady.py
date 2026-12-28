@@ -9,9 +9,11 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from spike.files import read_text
 from spike import ff
 from spike.ingest import encoder_args
 from spike.render import steady_filters, steady_span
+from spike.system import replace
 
 
 def possible() -> bool:
@@ -24,7 +26,7 @@ def _file(project_dir: Path, proxy: Path, start: float, length: float) -> Path:
 
 
 def _takes(project_dir: Path) -> dict[str, dict]:
-    return {t["id"]: t for t in json.loads((project_dir / "takes.json").read_text())}
+    return {t["id"]: t for t in json.loads(read_text(project_dir / "takes.json"))}
 
 
 def preview(project_dir: Path, slot: dict, takes: dict[str, dict]) -> dict | None:
@@ -61,7 +63,7 @@ def _make(project_dir: Path, slot: dict, take: dict) -> Path | None:
         ff.ffmpeg(*source, "-an", "-vf", f"fps=30,{seen}", "-f", "null", "-")
         ff.ffmpeg(*source, "-vf", f"fps=30,{moved},format=yuv420p", *encoder_args("libx264"), "-g", "30",
                   "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp)
-        tmp.replace(out)
+        replace(tmp, out)
     finally:
         trf.unlink(missing_ok=True)
         tmp.unlink(missing_ok=True)

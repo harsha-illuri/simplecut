@@ -15,15 +15,15 @@ from __future__ import annotations
 import ctypes
 import json
 import os
-import re
 import shutil
-import sys
 import time
 from collections import Counter
 from pathlib import Path
 from typing import Callable
 
-from spike.files import write_text
+from spike import links
+from spike.files import read_text, write_text
+from spike.system import MAC, file_name, replace
 from spike.describe import DESCRIBED
 from spike.ingest import TAKES_PARTIAL, VIDEO_EXTS, find_media
 
@@ -63,14 +63,14 @@ class Footage:
         todo = list(dict.fromkeys(todo))
         if copy:
             root = self.lib.root.stat().st_dev
-            need = sum(p.stat().st_size for p in todo if p.stat().st_dev != root)  # the same disk: a clone, no space
+            need = sum(p.stat().st_size for p in todo if p.stat().st_dev != root or not MAC)  # a Mac's same disk: a clone, no space
             if need and need + SPARE > shutil.disk_usage(self.lib.root).free:
                 raise LibraryError("there isn't enough free space to copy these videos into the library")
         for p in todo:
             link = self._link_name(event_id, p)
             at = self._links(event_id) / link
             at.parent.mkdir(parents=True, exist_ok=True)
-            at.symlink_to(p, target_is_directory=p.is_dir())
+            links.link(at, p)
             target = str(self._copies_home(event_id) / link) if copy else None
             self.lib.x("insert into sources (event_id, path, link, added, copy_to) values (?, ?, ?, ?, ?)",
                        (event_id, str(p), link, time.time(), target))
@@ -79,25 +79,25 @@ class Footage:
         return self.lib.event_dir(event_id) / "sources"
 
     def _link_name(self, event_id: str, p: Path) -> str:
-        links = self._links(event_id)
+        root = self._links(event_id)
 
         def free(parent: Path, stem: str, ext: str = "") -> str:
             name, n = stem + ext, 1
-            while (parent / name).exists() or (parent / name).is_symlink():
+            while (parent / name).exists() or links.is_link(parent / name):
                 n += 1
                 name = f"{stem} {n}{ext}"
             return name
 
         if p.is_dir():
-            return free(links, p.name or "source")
+            return free(root, p.name or "source")
         # files from one folder share a folder of links (always a real folder, never a link to the user's own)
         for s in self.lib.sources(event_id):
             if "/" in s["link"] and Path(s["original"] or s["path"]).parent == p.parent:
-                home = str(Path(s["link"]).parent)
+                home = Path(s["link"]).parent.as_posix()
                 break
         else:
-            home = free(links, p.parent.name or "videos")
-        return f"{home}/{free(links / home, p.stem, p.suffix)}"
+            home = free(root, p.parent.name or "videos")
+        return f"{home}/{free(root / home, p.stem, p.suffix)}"
 
     # --- copying -------------------------------------------------------------------
 
@@ -113,10 +113,10 @@ class Footage:
     def _copies_home(self, event_id: str) -> Path:
         if at := self.copies_folder(event_id):
             return at
-        name = re.sub(r'[/:\\]+', "-", self.lib.event(event_id)["name"]).strip(" .") or "Event"
+        name = file_name(self.lib.event(event_id)["name"], "Event")
         out, n = self.lib.root / "footage" / name, 1
         while out.exists() or self.lib.q("select id from sources where substr(copy_to, 1, ?) = ?",
-                                         (len(str(out)) + 1, f"{out}/")):
+                                         (len(str(out)) + 1, f"{out}{os.sep}")):
             n += 1
             out = self.lib.root / "footage" / f"{name} {n}"
         return out
@@ -143,8 +143,8 @@ class Footage:
                 continue
             copy_file(src, dst, lambda n: tick(done + n, total))
             at = self._links(event_id) / s["link"]
-            at.unlink(missing_ok=True)
-            at.symlink_to(dst)
+            links.unlink(at)
+            links.link(at, dst)
             self.lib.x("update sources set path = ?, original = ?, copy_to = null where id = ?",
                        (str(dst), str(src), s["id"]))
             done += sizes[0]
@@ -158,8 +158,7 @@ class Footage:
 
     def unlink(self, event_id: str, source: dict) -> None:
         at = self._links(event_id) / source["link"]
-        if at.is_symlink():
-            at.unlink()
+        links.unlink(at)
         self.lib.x("delete from sources where id = ?", (source["id"],))
 
     def remove(self, event_id: str, paths: list[str]) -> list[str]:
@@ -195,13 +194,14 @@ class Footage:
         return trash
 
     def _open_folder(self, event_id: str, s: dict) -> None:
-        links = self._links(event_id)
-        found = [f.relative_to(links / s["link"]) for f in find_media(links / s["link"])[0]]
+        home = self._links(event_id)
+        folder = links.real(home / s["link"])
+        found = [f.relative_to(folder) for f in find_media(folder)[0]]
         self.unlink(event_id, s)
         for rel in found:
             link = Path(s["link"]) / rel  # the same place as before, so caches and markers still fit
-            (links / link).parent.mkdir(parents=True, exist_ok=True)
-            (links / link).symlink_to(Path(s["path"]) / rel)
+            (home / link).parent.mkdir(parents=True, exist_ok=True)
+            links.link(home / link, Path(s["path"]) / rel)
             self.lib.x("insert into sources (event_id, path, link, added) values (?, ?, ?, ?)",
                        (event_id, str(Path(s["path"]) / rel), link.as_posix(), s["added"]))
 
@@ -209,7 +209,7 @@ class Footage:
     def _forget(d: Path, takes: set[str], rels: set[str]) -> None:
         if not takes:
             return
-        kept = [t for t in json.loads((d / "takes.json").read_text()) if t["id"] not in takes]
+        kept = [t for t in json.loads(read_text(d / "takes.json")) if t["id"] not in takes]
         write_text(d / "takes.json", json.dumps(kept, indent=1))
 
         def take_of(r: dict) -> str:
@@ -218,15 +218,15 @@ class Footage:
         for name in ("shots.jsonl", "catalog.jsonl", "audio.jsonl", "faces.jsonl"):
             f = d / name
             if f.exists():
-                rows = [ln for ln in f.read_text().splitlines() if ln.strip() and take_of(json.loads(ln)) not in takes]
+                rows = [ln for ln in read_text(f).splitlines() if ln.strip() and take_of(json.loads(ln)) not in takes]
                 write_text(f, "".join(ln + "\n" for ln in rows))
         if (d / "media.jsonl").exists():
-            rows = [ln for ln in (d / "media.jsonl").read_text().splitlines()
+            rows = [ln for ln in read_text(d / "media.jsonl").splitlines()
                     if ln.strip() and json.loads(ln).get("path") not in rels]
             write_text(d / "media.jsonl", "".join(ln + "\n" for ln in rows))
         if (d / "clusters.json").exists():
             out = []
-            for c in json.loads((d / "clusters.json").read_text()):
+            for c in json.loads(read_text(d / "clusters.json")):
                 c["faces"] = [x for x in c["faces"] if x.split(".")[0] not in takes]
                 c["segments"] = [x for x in c["segments"] if x.split(".")[0] not in takes]
                 if c["faces"]:
@@ -270,7 +270,7 @@ class Footage:
         steps ("done", "working", "waiting", "failed", "off"), and a recording says which parts can't be used and why.
         Nothing is called unusable before it has been looked at."""
         d = self.lib.event_dir(event_id)
-        links = d / "sources"
+        root = d / "sources"
         original = self._original(event_id)
 
         def file_row(rel: str) -> dict:
@@ -292,8 +292,8 @@ class Footage:
                                "files": [file_row(p) for p in parts], "films": films.get(t["id"], []),
                                **status.of(t)})
         bad = d / "unreadable.json"
-        unreadable = set(json.loads(bad.read_text())) if bad.exists() else set()
-        found = {f.relative_to(links).as_posix() for f in find_media(links)[0]}
+        unreadable = set(json.loads(read_text(bad))) if bad.exists() else set()
+        found = {f.relative_to(root).as_posix() for f in find_media(root)[0]}
         new = [{**file_row(r), "unreadable": r in unreadable} for r in sorted(found - held)]
         offline = [{"id": s["id"], "path": s["path"]} for s in self.lib.sources(event_id) if not Path(s["path"]).exists()]
         return {"recordings": recordings, "new_files": new, "offline_sources": offline}
@@ -313,7 +313,7 @@ class Progress:
         self.off = {s["name"] for s in json.loads(job[0]["stages"]) if "skipped" in (s.get("summary") or {})} if job else set()
         partial = d / TAKES_PARTIAL
         fresh = self.stage.get("ingest", "done") != "done" and partial.exists()
-        self.takes = json.loads(partial.read_text()) if fresh else lib._takes(d)
+        self.takes = json.loads(read_text(partial)) if fresh else lib._takes(d)
         self.segs: dict[str, list[dict]] = {}
         if self._settled("shots"):
             for s in _jsonl(d / "shots.jsonl"):
@@ -321,9 +321,9 @@ class Progress:
         self.cat = {r["id"]: r for r in _jsonl(d / "catalog.jsonl")} if self._settled("describe") else {}
         seen = d / DESCRIBED
         self.described = set(self.cat) or (
-            set(seen.read_text().split()) if self.stage.get("shots") == "done" and seen.exists() else set())
+            set(read_text(seen).split()) if self.stage.get("shots") == "done" and seen.exists() else set())
         faces = d / "faces-done.json"
-        self.faces = set(json.loads(faces.read_text())) if not self._settled("faces") and faces.exists() else set()
+        self.faces = set(json.loads(read_text(faces))) if not self._settled("faces") and faces.exists() else set()
         self.first: dict[str, str] = {}  # the recording each running stage is on
         for t in self.takes:
             for step, stage in STEPS.items():
@@ -407,13 +407,13 @@ def copy_file(src: Path, dst: Path, tick: Callable[[int], None]) -> None:
             if tmp.stat().st_size != st.st_size:
                 raise OSError("the copy is incomplete")
         os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
-        tmp.replace(dst)
+        replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def _clone(src: Path, dst: Path) -> bool:
-    if sys.platform != "darwin":
+    if not MAC:
         return False
     try:
         return ctypes.CDLL(None).clonefile(os.fsencode(src), os.fsencode(dst), 0) == 0

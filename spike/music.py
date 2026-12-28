@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from spike.files import read_text
 from spike import beats as beat_mod
 from spike import ff
 
@@ -53,7 +54,7 @@ def read_tags(path: Path) -> dict:
         for f in sorted(path.parent.iterdir()):
             if f.is_file() and (f.suffix.lower() in (".txt", ".md") or f.stem.upper().startswith("LICEN")) \
                     and f.stat().st_size < 200_000:
-                m = LICENSE_RE.search(f.read_text(errors="ignore"))
+                m = LICENSE_RE.search(read_text(f))
                 if m:
                     license = m.group(0)
                     break

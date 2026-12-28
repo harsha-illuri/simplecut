@@ -15,7 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from spike import ff
-from spike.files import write_text
+from spike.files import read_text, write_text
+from spike.links import real
 from spike.ingest import MediaFile, assign_luts, find_media, lut_filter, probe_file
 
 KINDS = (".cube", ".3dl")
@@ -32,7 +33,7 @@ class Luts:
 
     def _index(self) -> dict:
         f = self.dir / "index.json"
-        return json.loads(f.read_text()) if f.exists() else {}
+        return json.loads(read_text(f)) if f.exists() else {}
 
     def list(self) -> list[dict]:
         used = self._used()
@@ -91,7 +92,7 @@ class Luts:
 
     def choice(self, event_id: str) -> dict:
         f = self.lib.event_dir(event_id) / "luts.json"
-        return {"cameras": {}, "files": {}, **(json.loads(f.read_text()) if f.exists() else {})}
+        return {"cameras": {}, "files": {}, **(json.loads(read_text(f)) if f.exists() else {})}
 
     def choose(self, event_id: str, cameras: dict[str, str | None] | None = None,
                files: dict[str, str | None] | None = None) -> dict:
@@ -170,7 +171,7 @@ class Luts:
         d = self.lib.event_dir(event_id)
         links, done = d / "sources", _media(d / "media.jsonl")
         c, original = self.choice(event_id), self.lib.footage._original(event_id)
-        files = self.look_at([p for p in find_media(links)[0] if p.exists()], links, done)
+        files = self.look_at([p for p in find_media(links)[0] if real(p).exists()], links, done)
         rows = self._rows(files, lambda m: original(m.path)[0])
         for r in rows:
             r["lut"] = c["cameras"].get(r["camera"])

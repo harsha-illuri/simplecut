@@ -16,7 +16,7 @@ import time
 
 from spike import ff, logs, moments as mo
 from spike.config import Config
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike.ingest import load_takes
 from spike.llm import LocalModel, ModelError, image_part
 
@@ -112,7 +112,7 @@ def finish_actions(cfg: Config, plan: dict, by_id: dict[str, dict], model: Local
                            .encode()).hexdigest()[:20]
         kept = cache / f"{key}.json"
         if kept.exists():
-            data = json.loads(kept.read_text())
+            data = json.loads(read_text(kept))
             stats["cached"] += 1
         else:
             try:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from spike.files import write_text, writing
+from spike.files import read_text, write_text, writing
 from spike import ff, logs
 from spike.config import Config, load_config
 from spike.ingest import Take, load_takes
@@ -86,11 +86,12 @@ _transnet = None
 def boundaries_transnet(proxy: Path, threshold: float, fps: float = 30.0) -> list[float]:
     """Cut times from TransNetV2 (needs the ml extra)."""
     global _transnet
-    import torch
+    from spike import gpu
+    torch = gpu.torch()
     from transnetv2_pytorch import TransNetV2
 
     if _transnet is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"  # MPS gives inconsistent results
+        device = gpu.device()  # MPS gives inconsistent results
         _transnet = TransNetV2(device=device).eval()
     frames = ff.read_frames(proxy, width=48, height=27, fps=fps)
     if len(frames) < 2:
@@ -229,7 +230,7 @@ def run_shots(cfg: Config, detector: str | None = None, th: Thresholds | None = 
         logs.progress("shots", i - 1, len(takes))
         cache = cache_dir / f"{take.key}.json"
         if cache.exists():
-            data = json.loads(cache.read_text())
+            data = json.loads(read_text(cache))
             if data["settings"] == settings:
                 segs = [Segment(**s) for s in data["segments"]]
                 for s in segs:  # take ids follow sort order; refresh them
@@ -267,7 +268,7 @@ def run_shots(cfg: Config, detector: str | None = None, th: Thresholds | None = 
 
 
 def load_segments(run_dir: Path, include_junk: bool = False) -> list[Segment]:
-    segs = [Segment(**json.loads(l)) for l in (run_dir / "shots.jsonl").read_text().splitlines() if l.strip()]
+    segs = [Segment(**json.loads(l)) for l in read_text(run_dir / "shots.jsonl").splitlines() if l.strip()]
     return segs if include_junk else [s for s in segs if not s.junk]
 
 

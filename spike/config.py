@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from spike.system import WINDOWS, data_dir
+
 DEFAULT_CONFIG = Path("local.toml")
 CONFIG_ENV = "SIMPLECUT_CONFIG"
 MODELS_ENV = "SIMPLECUT_MODELS"
@@ -135,7 +137,7 @@ class Endpoint:
 
 def default_models_dir() -> Path:
     """Where downloaded AI models live (see spike/models.py)."""
-    return Path(os.environ.get(MODELS_ENV) or "~/Library/Application Support/SimpleCut/models").expanduser()
+    return Path(os.environ.get(MODELS_ENV) or data_dir() / "models").expanduser()
 
 
 @dataclass
@@ -233,4 +235,4 @@ def downloads_allowed() -> bool:
 
 class DownloadBlocked(RuntimeError):
     def __init__(self, what: str):
-        super().__init__(f"Download blocked in Settings: the {what} model isn't on this Mac yet")
+        super().__init__(f"Download blocked in Settings: the {what} model isn't on this {'PC' if WINDOWS else 'Mac'} yet")

@@ -10,7 +10,7 @@
     uv run python -m engine jobs                          list jobs
 
 Common options: --library DIR (default: library_dir in local.toml, or
-~/Library/Application Support/SimpleCut), --config, --local-debug.
+~/Library/Application Support/SimpleCut, on Windows %%LOCALAPPDATA%%\\SimpleCut), --config, --local-debug.
 Console output is aggregates only: counts, stages, timings.
 """
 
@@ -24,8 +24,10 @@ import sys
 import time
 from pathlib import Path
 
+from spike.files import read_text
 from spike import logs
 from spike.config import load_config
+from spike.system import alive, children_end_with_me, replace
 
 from engine.jobs import Runner
 from engine.library import Library, default_library, LibraryError
@@ -49,10 +51,10 @@ def write_engine_file(lib: Library, port: int, token: str) -> Path:
     path = lib.root / "engine.json"
     tmp = path.with_name(".engine.json.tmp")  # the app looks for it while it's written
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump({"port": port, "token": token, "pid": os.getpid()}, f)
     os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    replace(tmp, path)
     return path
 
 
@@ -64,20 +66,17 @@ def exit_with(pid: int) -> None:
     def watch():
         while True:
             time.sleep(2)
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
+            if not alive(pid):
                 logs.info("the app (pid %d) is gone; stopping", pid)
                 os.kill(os.getpid(), signal.SIGTERM)
                 return
-            except PermissionError:
-                pass  # alive, owned by someone else
 
     threading.Thread(target=watch, name="exit-with-app", daemon=True).start()
 
 
 def cmd_serve(a) -> int:
     import uvicorn
+    children_end_with_me()
     if a.exit_with:
         exit_with(a.exit_with)
 
@@ -148,7 +147,7 @@ def cmd_film(a) -> int:
         logs.warn("%d event name(s) not in the library", len(missing))
         return 2
     events = [by_name[n]["id"] for n in a.events]
-    brief = Path(a.brief).read_text() if a.brief else ""
+    brief = read_text(Path(a.brief)) if a.brief else ""
     lo, hi = a.minutes
     project = next((p for p in lib.projects() if p["title"] == a.title), None)
     if project is None:

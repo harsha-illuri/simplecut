@@ -18,15 +18,17 @@ import uuid
 from dataclasses import replace
 from pathlib import Path
 
+from spike.files import read_text
+from spike.system import WINDOWS, movies_dir, replace as replace_file
 from spike.config import Config, Endpoint, NonLocalEndpointError, check_endpoint, endpoint_host, is_private_host
 
 CHOICES = {
-    "proxy_encoder": ("h264_videotoolbox", "libx264"),
+    "proxy_encoder": ("h264_nvenc" if WINDOWS else "h264_videotoolbox", "libx264"),
     "shot_detector": ("transnetv2", "ffmpeg"),
     "beat_tracker": ("beat_this", "onset"),
 }
 ADVANCED = tuple(CHOICES)
-DEFAULT_EXPORT = Path("~/Movies").expanduser()  # tests point this at a temporary folder
+DEFAULT_EXPORT = movies_dir()  # tests point this at a temporary folder
 
 DEFAULTS: dict = {
     "machines": None,  # None until imported from local.toml
@@ -34,7 +36,7 @@ DEFAULTS: dict = {
     "keep_awake": True,
     "power_only": False,
     "notifications": {"enabled": True, "analysed": True, "cut_ready": True, "exported": True, "failed": True},
-    "export_folder": None,  # None: ~/Movies
+    "export_folder": None,  # None: the person's folder for films
     "allow_downloads": True,
     "debug_log": False,
     "faces": {"enabled": True, "matching": "balanced", "ask_children": True},
@@ -68,7 +70,7 @@ class SettingsError(ValueError):
 def _pretty(name: str, url: str) -> str:
     host = endpoint_host(url)
     if host in ("localhost", "127.0.0.1", "::1"):
-        return "This Mac"
+        return "This PC" if WINDOWS else "This Mac"
     return re.sub(r"[-_]+", " ", name).strip().capitalize() or host
 
 
@@ -86,7 +88,7 @@ class Settings:
         self.base = base
         self._lock = threading.RLock()
         self.keys: dict[str, str] = {}  # machine id -> API key, memory only
-        saved = json.loads(self.path.read_text()) if self.path.exists() else {}
+        saved = json.loads(read_text(self.path)) if self.path.exists() else {}
         self.data = self._merge(copy.deepcopy(DEFAULTS), saved)
         if self.data["machines"] is None and self.base.endpoints:  # first run only: removed machines stay removed
             self.data["machines"] = self._import(first_machine)
@@ -325,8 +327,8 @@ class Settings:
 
     def _write(self) -> None:
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=1))
-        tmp.replace(self.path)
+        tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
+        replace_file(tmp, self.path)
 
     # --- applying ---------------------------------------------------------------------
 

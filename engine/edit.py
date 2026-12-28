@@ -49,7 +49,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 from engine import color as colors, framing, steady as steadying, titles as wording
 from engine import markers as markers_mod
 from engine.library import LibraryError
@@ -95,7 +95,7 @@ class Cut:
         catalog += markers_mod.marked_records(project_dir, marks, {r["id"]: r for r in catalog})
         if (project_dir / "shots.jsonl").exists():
             link_windows(catalog, {sg.id: sg.shot_index for sg in load_segments(project_dir, include_junk=True)})
-        plan = json.loads((project_dir / "plan.json").read_text())
+        plan = json.loads(read_text(project_dir / "plan.json"))
         return cls(project_dir, plan, {r["id"]: r for r in catalog}, spec, marks)
 
     # --- helpers ---------------------------------------------------------------
@@ -684,7 +684,7 @@ class Cut:
 
     def recording(self, takes: list[str], color: dict | None = None, frame: dict | None = None,
                   auto: bool = False) -> None:
-        known = {t["id"]: t for t in json.loads((self.dir / "takes.json").read_text())}
+        known = {t["id"]: t for t in json.loads(read_text(self.dir / "takes.json"))}
         if not takes or any(t not in known for t in takes):
             raise EditError("that recording is not in this film")
         try:
@@ -876,7 +876,7 @@ def snapshot(project_dir: Path) -> None:
     d.mkdir(exist_ok=True)
     files = sorted(d.glob("plan-*.json"))
     n = int(files[-1].stem.split("-")[1]) + 1 if files else 1
-    write_text(d / f"plan-{n:04d}.json", src.read_text())
+    write_text(d / f"plan-{n:04d}.json", read_text(src))
     for old in files[:max(0, len(files) + 1 - HISTORY_KEEP)]:
         old.unlink()
 
@@ -904,7 +904,7 @@ def undo(project_dir: Path) -> dict:
     if not files:
         raise EditError("nothing to undo")
     shutil.move(files[-1], project_dir / "plan.json")
-    return json.loads((project_dir / "plan.json").read_text())
+    return json.loads(read_text(project_dir / "plan.json"))
 
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",

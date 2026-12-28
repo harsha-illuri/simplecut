@@ -3,7 +3,7 @@
     <library>/library.db          events, their sources, jobs
     <library>/events/<id>/        the event's analysis workspace (the spike run-folder layout:
                                    media.jsonl, takes.json, proxies/, shots.jsonl, catalog.jsonl, ...)
-    <library>/events/<id>/sources/ one symlink per folder or file the user added
+    <library>/events/<id>/sources/ one link per folder or file the user added (spike/links.py)
     <library>/projects/<id>/      a film's workspace: its events' analysis assembled into one catalogue,
                                    story-proposal.json, story.toml, plan.json, render/
 
@@ -27,12 +27,14 @@ from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike.config import Config
 from spike.ingest import find_media
+from spike.links import real
+from spike.system import data_dir
 
 KINDS = ("trip", "party", "everyday", "other")
-DEFAULT_LIBRARY = Path("~/Library/Application Support/SimpleCut").expanduser()
+DEFAULT_LIBRARY = data_dir()
 
 SCHEMA = """
 create table if not exists events (
@@ -200,7 +202,7 @@ class Library:
         """A quick look before analysis: how many video files and how many bytes. No probing."""
         found, skipped = find_media(self.event_dir(event_id) / "sources")
         offline = [s["path"] for s in self.sources(event_id) if not Path(s["path"]).exists()]
-        return {"files": len(found), "bytes": sum(p.stat().st_size for p in found if p.exists()),
+        return {"files": len(found), "bytes": sum(p.stat().st_size for p in map(real, found) if p.exists()),
                 "skipped": skipped, "offline_sources": len(offline)}
 
     def event_files(self, event_id: str) -> dict:
@@ -225,7 +227,7 @@ class Library:
             out["cameras"] = sorted({m["camera"] for m in media})
             out["dates"] = [times[0][:10], times[-1][:10]] if times else None
         if (d / "takes.json").exists():
-            takes = json.loads((d / "takes.json").read_text())
+            takes = json.loads(read_text(d / "takes.json"))
             out["recordings"] = len(takes)
             out["minutes"] = round(sum(t["duration"] for t in takes) / 60, 1)
         segs = _jsonl(d / "shots.jsonl")
@@ -281,7 +283,7 @@ class Library:
         """The film's opening clip once there is a cut; the first event's poster before that."""
         if (d / "plan.json").exists() and (d / "takes.json").exists():
             proxy = {t["id"]: t["proxy"] for t in self._takes(d)}
-            for c in json.loads((d / "plan.json").read_text()).get("chapters", []):
+            for c in json.loads(read_text(d / "plan.json")).get("chapters", []):
                 for slot in c.get("slots", []):
                     if slot.get("take") in proxy:
                         return {"proxy": str((d / proxy[slot["take"]]).resolve()),
@@ -303,7 +305,7 @@ class Library:
 
     @staticmethod
     def _takes(d: Path) -> list[dict]:
-        return json.loads((d / "takes.json").read_text()) if (d / "takes.json").exists() else []
+        return json.loads(read_text(d / "takes.json")) if (d / "takes.json").exists() else []
 
     def takes_of(self, event_id: str) -> list[dict]:
         """An event's takes with absolute proxy paths."""
@@ -488,7 +490,7 @@ class Library:
             def ren(x: str) -> str:
                 return prefix + x
 
-            for t in json.loads((d / "takes.json").read_text()) if (d / "takes.json").exists() else []:
+            for t in json.loads(read_text(d / "takes.json")) if (d / "takes.json").exists() else []:
                 t["event"], t["event_take"] = eid, t["id"]  # for the source view
                 t["id"] = ren(t["id"])
                 t["proxy"] = str((d / t["proxy"]).resolve())
@@ -562,7 +564,7 @@ class Library:
     def plan(self, project_id: str) -> dict | None:
         self.project(project_id)
         f = self.project_dir(project_id) / "plan.json"
-        return json.loads(f.read_text()) if f.exists() else None
+        return json.loads(read_text(f)) if f.exists() else None
 
     def _editable(self, project_id: str) -> Path:
         p = self.project(project_id)
@@ -623,13 +625,13 @@ class Library:
         """The change box's last request and what came of it."""
         self.project(project_id)
         f = self.project_dir(project_id) / "change.json"
-        return json.loads(f.read_text()) if f.exists() else None
+        return json.loads(read_text(f)) if f.exists() else None
 
     def last_titles(self, project_id: str) -> dict | None:
         """The titles the AI last thought of, and for which clip."""
         self.project(project_id)
         f = self.project_dir(project_id) / "titles.json"
-        return json.loads(f.read_text()) if f.exists() else None
+        return json.loads(read_text(f)) if f.exists() else None
 
     def plan_candidates(self, project_id: str, chapter: int, index: int) -> list[dict]:
         from engine.edit import candidates
@@ -658,7 +660,7 @@ class Library:
 def _jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in read_text(path).splitlines() if line.strip()]
 
 
 def default_library(cfg: Config) -> Path:

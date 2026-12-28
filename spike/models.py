@@ -3,7 +3,8 @@
 Every file is pinned to one published version and checked against its SHA-256, so what arrives is what was tested.
 A download that stops (paused, closed lid, lost Wi-Fi) goes on where it was. Nothing is sent but the request.
 
-They live in ~/Library/Application Support/SimpleCut/models ($SIMPLECUT_MODELS moves it), not in Caches, which macOS
+They live in ~/Library/Application Support/SimpleCut/models, on Windows in %LOCALAPPDATA%\\SimpleCut\\models
+($SIMPLECUT_MODELS moves it), not in Caches, which macOS
 may empty when the disk fills up.
 """
 
@@ -14,6 +15,7 @@ import os
 import shutil
 import threading
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -22,6 +24,7 @@ import httpx
 
 from spike import logs
 from spike.config import DownloadBlocked, default_models_dir, downloads_allowed
+from spike.system import nvidia, replace
 
 Tick = Callable[[int], None]  # bytes that just arrived; may raise logs.Stopped
 CHUNK = 1 << 20
@@ -50,6 +53,7 @@ class Model:
     files: tuple[File, ...]
     memory: int = 0  # vision models: bytes of memory the computer needs
     note: str = ""
+    unpack: bool = False  # its one file is a Python wheel, unpacked once it is here (spike/gpu.py uses it)
 
     @property
     def size(self) -> int:
@@ -86,6 +90,16 @@ HELPERS = (
         ("vocabulary.txt", 459861, "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"),
         ("model.bin", 483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"))),
 )
+
+# PyTorch made for NVIDIA cards does the analysis about twenty times faster. It is too big to come with the app, so only
+# PCs with such a card get it: from the RTX 20 and GTX 16 series on, with a driver for CUDA 13. The version is the one
+# uv.lock has; a test compares them.
+NVIDIA = Model("nvidia", "Faster analysis on NVIDIA cards (PyTorch)", "download.pytorch.org", "BSD-3-Clause, NVIDIA CUDA EULA", (
+    File("torch-2.15.0+cu132-cp312-cp312-win_amd64.whl",
+         "https://download.pytorch.org/whl/cu132/torch-2.15.0%2Bcu132-cp312-cp312-win_amd64.whl",
+         2108273925, "14424b1514fc10a8a2352710234869c9af86a9223b582c3767b7512ec038f979"),), unpack=True)
+if (card := nvidia()) and card[0] >= 75 and card[1] >= 1300:
+    HELPERS += (NVIDIA,)
 
 # The model that looks at the footage and plans films, for the llama.cpp server inside SimpleCut. Smallest first.
 # In each: the weights, then the part that sees (mmproj).
@@ -132,6 +146,8 @@ def _earlier(model_id: str) -> tuple[Path, Path] | None:
 
 
 def _whole(d: Path, m: Model) -> bool:
+    if m.unpack:
+        return (d / m.files[0].sha256[:12]).is_dir()
     try:
         return all((d / f.name).stat().st_size == f.size for f in m.files)
     except OSError:
@@ -208,7 +224,24 @@ def fetch(m: Model, models_dir: Path, tick: Tick = lambda n: None) -> Path:
     d = models_dir / m.id
     for f in m.files:
         download(f.url, d / f.name, f.size, f.sha256, tick)
+    if m.unpack:
+        _unpack(d, m.files[0], tick)
     return d
+
+
+def _unpack(d: Path, f: File, tick: Tick) -> None:
+    """Into a folder named after the file's checksum, which is there only when all of it is. An older version goes."""
+    new = d / "new"
+    for old in d.iterdir():
+        if old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+    with zipfile.ZipFile(d / f.name) as z:
+        for part in z.infolist():
+            if not part.filename.startswith(("torch/include/", "torch/share/")) and not part.filename.endswith(".lib"):  # for building with it
+                z.extract(part, new)
+                tick(0)
+    replace(new, d / f.sha256[:12])
+    (d / f.name).unlink(missing_ok=True)
 
 
 def download(url: str, to: Path, size: int, sha256: str, tick: Tick = lambda n: None,
@@ -245,7 +278,7 @@ def download(url: str, to: Path, size: int, sha256: str, tick: Tick = lambda n: 
         if part.stat().st_size != size or _sha256(part, tick) != sha256:
             part.unlink()
             raise DownloadFailed("a file arrived damaged and was deleted. Resume downloads it again")
-        part.replace(to)
+        replace(part, to)
     return to
 
 
