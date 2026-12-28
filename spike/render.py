@@ -19,7 +19,7 @@ import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -348,26 +348,27 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
                natural: float = 1.0, duck: bool = True, snap: bool = True, music_level: float = 0.3,
                beat_times: np.ndarray | None = None, duck_ratio: float = 8,
                originals: dict[str, Original] | None = None, encode: list[str] | None = None,
-               extras: list[dict] | None = None) -> dict:
-    """Render the plan over `music`. Pass `beat_times` when the music is a prepared bed whose beats are known,
+               extras: list[dict] | None = None, fitted: list[Clip] | None = None) -> dict:
+    """Render the plan over `music`. Pass `beat_times` when the music's beats are known, `fitted` when the clips are on
+    the beat already and the music was made to their length (engine.music.Music.lay),
     `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
     `extras` for what the person did to each clip, in order: Clip's color, title, frame and opening."""
     run_dir = cfg.run_dir
     plan = json.loads(read_text(plan_path))
     takes = {t.id: t for t in load_takes(run_dir)}
-    clips = clips_from_plan(plan, run_dir)  # an opening's length comes with its picture, in extras
+    clips = [replace(c) for c in fitted] if fitted else clips_from_plan(plan, run_dir)  # an opening's length comes with its picture, in extras
     for c, extra in zip(clips, extras or []):
         for k, v in extra.items():
-            setattr(c, k, v)
+            if not (fitted and k == "before"):  # it ends on a beat by now
+                setattr(c, k, v)
     t0 = time.monotonic()
     planned_total = sum(c.before + c.length for c in clips)
-    music_len = float(ff.probe(music)["format"]["duration"])
-    if not snap:
+    if fitted or not snap:
         beat_times = np.zeros(0)
     elif beat_times is None:
         beat_times, _ = beat_mod.track(music, cfg.beat_tracker, cfg.models_dir)
-    beat_times = extend_beats(beat_times, music_len, planned_total + 30)
-    fit_to_beats(clips, beat_times)
+    if not fitted:
+        fit_to_beats(clips, extend_beats(beat_times, float(ff.probe(music)["format"]["duration"]), planned_total + 30))
     total = sum(c.before + c.length for c in clips)
     logs.info("render: %d clips, %.1f min planned -> %.1f min on beats (%d beats, %d snapped, mean shift %.2fs)",
               len(clips), planned_total / 60, total / 60, len(beat_times), sum(c.snapped for c in clips),

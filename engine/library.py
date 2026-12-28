@@ -406,7 +406,7 @@ class Library:
         for e in events:
             self.event(e)
         lo, hi = sorted((float(min_minutes), float(max_minutes)))
-        if lo <= 0:
+        if lo <= 0 and (lo, hi) != (0, 0):  # both 0: as long as it needs
             raise LibraryError("the length must be positive")
         pid = uuid.uuid4().hex[:12]
         self.project_dir(pid).mkdir(parents=True)
@@ -530,7 +530,7 @@ class Library:
 
     def answer_story(self, project_id: str, answers: dict) -> dict:
         """Apply answers to the opening questions; code only, no model call."""
-        from spike.story import apply_answers, load_proposal, spec_toml
+        from spike.story import apply_answers, load_proposal, spec_toml, worth
         d = self.project_dir(project_id)
         if not (d / "story-proposal.json").exists():
             raise LibraryError("set up the story first")
@@ -540,6 +540,8 @@ class Library:
         if unknown:
             raise LibraryError(f"unknown questions: {', '.join(sorted(unknown))}")
         merged = {**data.get("answers", {}), **answers}
+        if "worth" not in data["proposal"] and (d / "catalog.jsonl").exists():  # a story from before films could be as long as they need
+            data["proposal"]["worth"] = worth(d)
         spec = apply_answers(data["proposal"], data["questions"], merged, data["places_ceiling"])
         spec.featured = [str(n) for n in merged.get("featured", self.default_featured(project_id))]
         data["answers"] = merged
@@ -559,7 +561,8 @@ class Library:
         from spike.plan import Spec
         p = self.project(project_id)
         f = self.project_dir(project_id) / "story.toml"
-        return Spec.load(f) if f.exists() else Spec(min_minutes=p["min_minutes"], max_minutes=p["max_minutes"])
+        return Spec.load(f) if f.exists() else (
+            Spec(min_minutes=p["min_minutes"], max_minutes=p["max_minutes"]) if p["max_minutes"] else Spec(auto_length=True))
 
     def plan(self, project_id: str) -> dict | None:
         self.project(project_id)

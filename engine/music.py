@@ -11,15 +11,21 @@ or a longer cut can change it.
 from __future__ import annotations
 
 import json
+import threading
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
+
+import numpy as np
 
 from spike.files import read_text, write_text
 from engine import titles
+from spike import ff
 from spike import music as m
+from spike import system
 from spike.plan import film_seconds
-from spike.system import replace
+from spike.render import clips_from_plan, fit_to_beats
 
 SCHEMA = """
 create table if not exists music (
@@ -45,6 +51,11 @@ class Music:
         self.lib = lib
         self._openverse = None
         lib.db.executescript(SCHEMA)
+        self._reading = threading.Lock()
+        have = {r["name"] for r in lib.q("pragma table_info(music)")}
+        for column in ("fades", "over"):  # spike.music.extent; tracks from before Dec 27, 2026 get theirs when they're used
+            if column not in have:
+                lib.x(f"alter table music add column {column} real")
 
     # --- the library ------------------------------------------------------------
 
@@ -155,7 +166,7 @@ class Music:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_text(json.dumps({"at": time.time(), "results": results}), encoding="utf-8")
-        replace(tmp, f)
+        system.replace(tmp, f)
         return results
 
     def _marked(self, found: list[dict], instrumental: bool = False) -> list[dict]:
@@ -243,6 +254,34 @@ class Music:
             raise error
         return out
 
+    def suggested_songs(self, project_id: str, instrumental: bool = False, transport=None) -> dict | None:
+        """Songs for this film, by the words the AI picked for it (engine/songs.py): {searches, songs, at}; None before it
+        has. The best of every search first. Kept for a week, like a shelf."""
+        from engine import songs
+        self.lib.project(project_id)
+        f = self.lib.project_dir(project_id) / "songs.json"
+        if not f.exists():
+            return None
+        self._online_on()
+        kept = json.loads(read_text(f))
+        searches = [[w for w in s if w in songs.ALL] for s in kept["searches"]]
+        found, error = [], None
+        for s in filter(None, searches):
+            q = songs.query(s)
+            try:
+                found.append(self._cached("shelf", q, SHELF_DAYS, lambda q=q: self.openverse.search(q, transport=transport)))
+            except MusicError as e:
+                error = error or e
+        if error and not found:
+            raise error
+        out, seen = [], set()
+        for i in range(max(map(len, found), default=0)):
+            for one in found:
+                if i < len(one) and one[i]["id"] not in seen:
+                    seen.add(one[i]["id"])
+                    out.append(one[i])
+        return {"searches": searches, "songs": self._marked(out, instrumental)[:18], "at": kept["at"]}
+
     def online_thumb(self, openverse_id: str, transport=None) -> tuple[bytes, str]:
         """A song's cover picture and its media type: fetched from Openverse once, then from disk."""
         from engine.openverse import ID_RE, OnlineError, image_type
@@ -267,7 +306,7 @@ class Music:
             raise KeyError(openverse_id)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_bytes(data)
-        replace(tmp, f)
+        system.replace(tmp, f)
         none.unlink(missing_ok=True)
         return data, image_type(data)
 
@@ -364,13 +403,29 @@ class Music:
         except Exception:
             self.lib.x("update music set state = 'failed' where id = ?", (track_id,))
             raise
-        self.lib.x("update music set bpm = ?, loudness = ?, mood = ?, beats = ?, state = 'ready' where id = ?",
-                   (a["bpm"], a["loudness"], a["mood"], json.dumps(a["beats"]), track_id))
+        self.lib.x("update music set bpm = ?, loudness = ?, mood = ?, beats = ?, fades = ?, over = ?, state = 'ready' where id = ?",
+                   (a["bpm"], a["loudness"], a["mood"], json.dumps(a["beats"]), *a["extent"], track_id))
         return self.track(track_id)
 
     def beats(self, track_id: str) -> list[float]:
         rows = self.lib.q("select beats from music where id = ?", (track_id,))
         return json.loads(rows[0]["beats"]) if rows and rows[0]["beats"] else []
+
+    def extents(self, ids) -> dict[str, dict]:
+        """Where each of these tracks fades away and where it's over (spike.music.extent)."""
+        out = {}
+        with self._reading:
+            for i in ids:
+                r = self.lib.q("select path, duration, fades, over from music where id = ?", (i,))[0]
+                fades, over = r["fades"], r["over"]
+                if over is None:
+                    try:
+                        fades, over = m.extent(ff.read_audio(Path(r["path"]), sr=11025), 11025)
+                    except (ff.FFmpegError, OSError):
+                        fades = over = r["duration"]
+                    self.lib.x("update music set fades = ?, over = ? where id = ?", (fades, over, i))
+                out[i] = {"fades": min(fades, r["duration"]), "over": min(over, r["duration"])}
+        return out
 
     # --- a project's music ------------------------------------------------------
 
@@ -398,6 +453,12 @@ class Music:
 
     def project_music(self, project_id: str) -> dict:
         """What plays under the film: the settings (saved, or the suggestion), why, and where each track plays."""
+        return self.lay(project_id)["music"]
+
+    def lay(self, project_id: str) -> dict:
+        """The film and its music, fitted to each other: {music (as project_music gives it), clips (on the beat, as they
+        export; None before the first cut), beats, seconds}. The music is laid under the clips' final lengths, so it plays
+        to the film's last frame. The app's timeline and preview and the export all use this."""
         chapters = self.chapters(project_id)
         tracks = {t["id"]: t for t in self.tracks(ready_only=True)}
         tone = self.lib.project_spec(project_id).tone
@@ -418,14 +479,51 @@ class Music:
         else:
             settings = suggested | mix | {"chosen": "suggested"}
         settings = {"mode": "one", "tracks": {}} | settings
-        pieces = m.pieces(chapters, settings, tracks, settings["end_on_music"])
+        clips, beats, chapters = self._fit(project_id, chapters, settings, tracks)
+        pieces, seconds = self._pieces(chapters, settings, tracks), sum(s for _, s in chapters)
         # chapter -> track as a list too: dictionary keys are chapter names, which clients may not keep verbatim
         assignments = ([{"chapter": n, "track": settings["tracks"].get("*")} for n, _ in chapters]
                        if settings["mode"] == "one" else
                        [{"chapter": n, "track": settings["tracks"].get(n)} for n, _ in chapters])
-        return {"settings": settings, "why": why, "assignments": assignments, "chapters": [{"name": n, "seconds": round(s, 1)} for n, s in chapters],
-                "pieces": pieces, "runtime": round(sum(s for _, s in chapters), 1),
+        music = {"settings": settings, "why": why, "assignments": assignments, "chapters": [{"name": n, "seconds": round(s, 1)} for n, s in chapters],
+                "pieces": pieces, "runtime": round(seconds, 1),
                 "ready": bool(pieces), "analysing": len(self.pending())}
+        return {"music": music, "clips": clips, "beats": beats, "seconds": seconds}
+
+    def _pieces(self, chapters: list[tuple[str, float]], settings: dict, tracks: dict) -> list[dict]:
+        used = {t for t in settings["tracks"].values() if t in tracks}
+        ends = self.extents(used)
+        return m.pieces(chapters, settings, {i: tracks[i] | ends[i] for i in used}, settings["end_on_music"], self.lib.settings.get("film", "crossfade_s"))
+
+    def _fit(self, project_id: str, chapters: list[tuple[str, float]], settings: dict, tracks: dict):
+        """(clips on the beat, the beats, chapters with the lengths that gives them). Cuts move onto beats and so change
+        how long the film is, which can move the music (a later chapter's track, a track that ends with the film). So
+        fit, lay the music again and repeat until nothing moves, which takes two or three rounds."""
+        d, plan = self.lib.project_dir(project_id), self.lib.plan(project_id)
+        if not plan or not (d / "takes.json").exists():
+            return None, np.zeros(0), chapters
+        planned = clips_from_plan(plan, d, titles.before)
+        names, n = [], 0  # each clip's chapter, counting a chapter split by days once
+        for i, c in enumerate(plan["chapters"]):
+            n += i > 0 and c["name"] != plan["chapters"][i - 1]["name"]
+            names += [n] * len(c["slots"])
+        grid = {t: self.beats(t) for t in set(settings["tracks"].values()) if t in tracks}
+        best = None
+        for _ in range(8):
+            beats = m.bed_beats(self._pieces(chapters, settings, tracks), grid, beyond=30)
+            clips = [replace(c) for c in planned]
+            fit_to_beats(clips, beats if settings["snap"] else np.zeros(0))
+            secs = [0.0] * len(chapters)
+            for c, i in zip(clips, names):
+                secs[i] += c.before + c.length
+            moved = max((abs(a - b) for a, (_, b) in zip(secs, chapters)), default=0.0)
+            now = [(name, s) for (name, _), s in zip(chapters, secs)]
+            if best is None or moved < best[0]:
+                best = moved, clips, beats, now
+            if moved < 0.02:
+                break
+            chapters = now
+        return best[1:]
 
     def set_project_music(self, project_id: str, mode: str | None = None, tracks: dict | None = None,
                           level: float | None = None, end_on_music: bool | None = None,
@@ -474,27 +572,10 @@ class Music:
             write_text(f, json.dumps({k: v for k, v in saved.items() if k in MIX_KEYS} | {"chosen": "suggested"}))
         return self.project_music(project_id)
 
-    def _bed_pieces(self, project_id: str, extra: float):
-        pm = self.project_music(project_id)
-        if not pm["ready"]:
+    def bed(self, laid: dict, out: Path) -> None:
+        """Build the music of a film that `lay` fitted, as one WAV as long as the film."""
+        pieces = laid["music"]["pieces"]
+        if not pieces:
             raise MusicError("choose music for the film first")
-        pieces = pm["pieces"]
-        pieces[-1]["length"] += extra
-        if pm["settings"]["end_on_music"]:
-            pieces[-1]["offset"] = max(0.0, pieces[-1]["offset"] - extra)
-        tracks = {i: self.track(i) for i in {p["track"] for p in pieces}}
-        return pm, pieces, tracks
-
-    def bed(self, project_id: str, out: Path, extra: float = 15.0):
-        """Build the project's music bed (a WAV as long as the film plus `extra`) and its beats."""
-        pm, pieces, tracks = self._bed_pieces(project_id, extra)
-        m.build_bed(pieces, {i: Path(t["path"]) for i, t in tracks.items()}, out,
+        m.build_bed(pieces, {i: Path(self.track(i)["path"]) for i in {p["track"] for p in pieces}}, out, laid["seconds"],
                     xfade=self.lib.settings.get("film", "crossfade_s"))
-        beats = m.bed_beats(pieces, {i: self.beats(i) for i in tracks}, {i: t["duration"] for i, t in tracks.items()})
-        return beats, pm
-
-    def bed_beats(self, project_id: str, extra: float = 15.0):
-        """The beats `bed` would give, and the bed's length, without building it."""
-        pm, pieces, tracks = self._bed_pieces(project_id, extra)
-        beats = m.bed_beats(pieces, {i: self.beats(i) for i in tracks}, {i: t["duration"] for i, t in tracks.items()})
-        return beats, max(p["at"] + p["length"] for p in pieces)

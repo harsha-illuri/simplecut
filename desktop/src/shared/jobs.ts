@@ -10,6 +10,7 @@ export function doing(job: Job, name: string): string {
     case 'render': return `exporting ${n}`
     case 'change': return `changing the cut of ${n}`
     case 'title': return `thinking of titles for ${n}`
+    case 'songs': return `thinking of music for ${n}`
     case 'previews': return `making previews for ${n}`
     case 'music': return 'reading new music'
     case 'copy': return `copying the videos of ${n}`

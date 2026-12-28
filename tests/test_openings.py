@@ -116,3 +116,39 @@ def test_an_edit_and_the_ai_offer(tmp_path):
     ok = {"titles": [{"title": "Salt and sand", "note": "June 2025"}, {"title": "Ana by the sea", "note": "June 3"}]}
     assert wording.facts(ok, said) == []
     assert len(wording.facts({"titles": [{"title": "Summer 2019", "note": "Lisbon"}, {"title": "The sea", "note": "the sea"}]}, said)) == 3
+
+
+def test_every_theme_makes_a_chapter_card():
+    """The simple version: at most two pieces, none near the words, nothing in the air, and no cut edge in the frame."""
+    W, H = openings.ART_W, openings.ART_H
+    for key, t in openings.themes().items():
+        s = openings.simpler(key)
+        assert len(s["parts"]) <= 2 and not s["air"] and s["font"] == t["font"] and s["ink"] == t["ink"], key
+        for p in s["parts"]:
+            was = next(q for q in t["parts"] if q["file"] == p["file"])
+            for a, size, end in (("x", "w", W), ("y", "h", H)):  # an edge the picture was cut off at is still outside
+                assert was[a] > 1 or p[a] <= 24, (key, p["file"])
+                assert was[a] + was[size] < end - 1 or p[a] + p[size] >= end - 24, (key, p["file"])
+    assert sum(bool(openings.simpler(k)["parts"]) for k in openings.themes()) > 55
+    card = openings.Opening(KEY, "The long lunch", "", 320, 180, 3, card=True)
+    assert np.abs(card.frame(0).astype(int) - card.frame(1.5)).max() > 80  # its words have arrived
+    assert titles.before({"title": titles.clean({"text": "Lunch", "place": "card", "theme": KEY})}) == 3
+    with pytest.raises(ValueError):
+        titles.clean({"text": "Lunch", "place": "card"})
+
+
+def test_chapter_cards_go_with_the_films_opening(tmp_path):
+    other = list(openings.themes())[5]
+    d, spec = workspace(tmp_path)
+    firsts = lambda p: [c["slots"][0].get("title", {}) for c in p["chapters"]]
+    with pytest.raises(edit.EditError):  # no opening to go with, and no theme given
+        edit.apply(d, spec, {"op": "titles", "on": True, "place": "card"})
+    edit.apply(d, spec, {"op": "title", "chapter": 0, "index": 0, "text": "Our trip", "place": "opening", "theme": KEY})
+    p = edit.apply(d, spec, {"op": "titles", "on": True, "place": "card"})
+    assert firsts(p)[0]["text"] == "Our trip" and all((t["place"], t["theme"]) == ("card", KEY) for t in firsts(p)[1:]) and len(firsts(p)) > 1
+    p = edit.apply(d, spec, {"op": "title", "chapter": 0, "index": 0, "text": "Our trip", "place": "opening", "theme": other})
+    assert {t["theme"] for t in firsts(p)} == {other}  # another opening: its cards change too
+    p = edit.apply(d, spec, {"op": "titles", "on": True, "place": "corner"})
+    assert [t["place"] for t in firsts(p)][1:] == ["corner"] * (len(firsts(p)) - 1)
+    p = edit.apply(d, spec, {"op": "titles", "on": False})
+    assert [bool(t) for t in firsts(p)] == [True] + [False] * (len(firsts(p)) - 1)

@@ -37,7 +37,7 @@ OP_SCHEMA = {
         "look": {"type": "string", "enum": [*LOOKS, "none"]}, "on": {"type": "boolean"},
         "speed": {"type": "number"}, "zoom": {"type": "number"}, "x": {"type": "number"}, "y": {"type": "number"},
         "turn": {"type": "number"}, "text": {"type": "string"}, "note": {"type": "string"},
-        "place": {"type": "string", "enum": ["middle", "corner", "opening"]}, "theme": {"type": "string", "enum": [*themes(), "none"]},
+        "place": {"type": "string", "enum": ["middle", "corner", "card", "opening"]}, "theme": {"type": "string", "enum": [*themes(), "none"]},
     },
     "required": ["op"],
 }
@@ -82,7 +82,9 @@ earlier operations in your reply remove or move clips):
   removes them. Use the person's own words, or the chapter's name. Place opening shows them in a moving picture of their
   own before the clip, as for "an opening title"; the film's is chapter 0, index 0. It needs a theme, the picture that
   fits best: """ + ", ".join(themes()) + """
-- titles {on}: every chapter's name over its first clip
+- titles {on, place?, theme?}: every chapter's name, place corner (over its first clip) or card (on a simple title card of its
+  own ahead of the chapter, as for "chapter title cards"). Cards take the opening title's theme when there is one; without an
+  opening, give the theme that fits best
 Give each operation only the fields it lists. Locked clips keep
 their place and length; everything else about them may change. Use only shots listed. If nothing fits the request, reply with no operations
 and say why in the message."""

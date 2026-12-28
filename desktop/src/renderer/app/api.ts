@@ -110,7 +110,7 @@ export function follow(): void {
   const set = (s: EngineState) => { const was = engine.get().phase; engine.set(s); if (s.phase === 'connected' && was !== 'connected') { void refresh(); void refreshSlow('machines') } }
   d.on('engine-state', set)
   d.on('jobs', (jobs) => { active.set([...jobs].sort((a, b) => a.id - b.id)); moved() })
-  d.on('job-finished', (job) => { know(`jobs/${job.id}`, job); void refresh(); if (job.kind === 'analyze' || job.kind === 'copy') void refreshSlow('events'); if (job.kind === 'runtime') void refreshSlow('machines') })
+  d.on('job-finished', (job) => { know(`jobs/${job.id}`, job); void refresh(); if (job.kind === 'analyze' || job.kind === 'copy') void refreshSlow('events'); if (job.kind === 'songs') void refreshSlow(`projects/${job.target}/songs`); if (job.kind === 'runtime') void refreshSlow('machines') })
   void d.engineState().then((s) => { active.set(s.active); set(s.state) })
 }
 

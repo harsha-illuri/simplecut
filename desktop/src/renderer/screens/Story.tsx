@@ -11,10 +11,10 @@ import { usePlan, useTimeline } from './Project'
 const LABELS: Record<string, string> = { balance: 'Split', chapters: 'Chapters', must_haves: 'Must-haves', shape: 'Order', tone: 'Tone', minutes: 'Length' }
 const HELP: Record<string, string> = {
   chapters: 'Found from the days and places in your footage. Click one to leave it out.', must_haves: 'These will be in the first cut, whatever else changes.', shape: 'Clips keep their real order inside a chapter either way.',
-  tone: 'It guides which moments are picked and how fast they change.', minutes: 'The first cut lands between these two.',
+  tone: 'It guides which moments are picked and how fast they change.', minutes: 'As long as it needs: everything that matters is in, and repeats and clips without much to them stay out.',
 }
 const choiceOf = (s: Story, q: Question): Answer => s.answers[q.id] ?? q.default
-const minutesWords = (v: Answer) => Array.isArray(v) ? (v[0] === v[1] ? `${v[0]} min` : `${v[0]}–${v[1]} min`) : ''
+const minutesWords = (v: Answer) => Array.isArray(v) ? (!v[1] ? 'As long as it needs' : v[0] === v[1] ? `${v[0]} min` : `${v[0]}–${v[1]} min`) : ''
 
 function inWords(q: Question, v: Answer): string {
   if (q.kind === 'range') return minutesWords(v)
@@ -75,7 +75,7 @@ function Ask({ question: q, value, story, segments, onAnswer }: { question: Ques
     }
     if (q.kind === 'one') return <OptionRows label={q.question} value={String(value)} options={options.map((o) => { const [, name, more] = /^([^(]+?)(?:, (day by day.*)| (\(.*))?$/.exec(o) ?? [, o]; return { value: o, label: capital(name ?? o), note: more ? capital(more) : undefined } })} onChange={onAnswer} />
     if (q.kind === 'range') {
-      const now = (value as number[]).join(), usual = ['2,3', '4,6', '7,10']
+      const now = (value as number[]).join(), usual = ['0,0', '2,3', '4,6', '7,10']
       const all = usual.includes(now) ? usual : [...usual, now].sort((a, b) => parseFloat(a) - parseFloat(b))
       return <SegmentedControl label={q.question} value={now} options={all.map((v) => ({ value: v, label: minutesWords(v.split(',').map(Number)) }))} onChange={(v) => onAnswer(v.split(',').map(Number))} />
     }
@@ -100,7 +100,7 @@ function Summary({ project: p, story, segments, onAnswer }: { project: Project; 
   const spec = story.spec, runtime = useTimeline(p)?.runtime_s ?? plan?.meta.runtime_s ?? 0, peak = plan && [...spec.chapters].sort((a, b) => (planned.get(b.name) ?? 0) - (planned.get(a.name) ?? 0))[0]?.name
   return <div className="stack" style={{ gap: 'var(--space-6)' }}>
     <header><h1 className="type-question">{plan ? 'The plan for this film' : 'Ready for a first cut'}</h1>
-      <p className="quiet lead" data-testid="storyTotals"><span className="time">{runtime ? timecode(runtime) : '—'}</span> of {minutesWords([spec.min_minutes, spec.max_minutes])} · {plan ? `${Math.round(plan.meta.places_share * 100)}% places` : 'places —'} (aim {Math.round(spec.places_share_min * 100)}–{Math.round(spec.places_share_max * 100)}%)</p></header>
+      <p className="quiet lead" data-testid="storyTotals"><span className="time">{runtime ? timecode(runtime) : '—'}</span>{spec.auto_length ? ', as long as it needs' : ` of ${minutesWords([spec.min_minutes, spec.max_minutes])}`} · {plan ? `${Math.round(plan.meta.places_share * 100)}% places` : 'places —'} (aim {Math.round(spec.places_share_min * 100)}–{Math.round(spec.places_share_max * 100)}%)</p></header>
     <section><h2 className="type-panel-title" title="In trip order. Each bar shows the planned length inside the good footage available.">Chapters</h2>
       {spec.chapters.map((c) => { const now = planned.get(c.name), have = Math.max((c.days ?? []).reduce((n, d) => n + (strong.get(d) ?? 0), 0), now ?? 0, 1), days = c.days?.length ? dayRange([c.days[0]!, c.days.at(-1)!]) : null
         return <div key={c.name} className="chapter-line" data-testid={`chapter-${c.name}`}><div><p className="type-control-label row nowrap" style={{ gap: 6 }}>{chapterTitle(c.name)}{c.name === peak && spec.chapters.length > 1 && <span title="The film's biggest chapter"><Icon name="star-fill" size={16} label="The film's biggest chapter" /></span>}</p>

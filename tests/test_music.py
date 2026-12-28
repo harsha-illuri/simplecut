@@ -58,7 +58,8 @@ def test_pieces_join_chapters_on_one_track_and_can_end_on_the_music():
     assert [(x["track"], x["chapters"], x["at"], x["length"]) for x in p] == \
         [("a", ["One", "Two"], 0, 150), ("b", ["Three"], 150, 120)]
     p = m.pieces(chapters, {"mode": "one", "tracks": {"*": "b"}}, tracks, end_on_music=True)
-    assert len(p) == 1 and p[0]["length"] == 270 and p[0]["offset"] == 0  # longer than the track: it loops
+    # longer than the track: it plays again, the second time to its own ending
+    assert [(x["at"], x["length"], x["offset"]) for x in p] == [(0, 198, 0), (198, 72, 128)]
     p = m.pieces(chapters[:2], {"mode": "one", "tracks": {"*": "b"}}, tracks, end_on_music=True)
     assert p[0]["offset"] == 50  # starts 50 s in, so the track's ending is the film's
 
@@ -66,10 +67,50 @@ def test_pieces_join_chapters_on_one_track_and_can_end_on_the_music():
 def test_bed_beats_follow_the_pieces():
     pieces = [{"track": "a", "at": 0, "length": 10, "offset": 0}, {"track": "b", "at": 10, "length": 10, "offset": 5}]
     beats = m.bed_beats(pieces, {"a": list(np.arange(0, 30, 0.5)), "b": list(np.arange(0.25, 30, 1.0))},
-                        {"a": 30, "b": 30})
+                        beyond=0)
     assert beats[0] == 0 and beats[19] == 9.5 and beats[20] == pytest.approx(10.25) and beats[-1] == pytest.approx(19.25)
-    looped = m.bed_beats([{"track": "a", "at": 0, "length": 50, "offset": 0}], {"a": [0.0, 10.0]}, {"a": 20})
-    assert list(looped) == [0, 10, 20, 30, 40]
+    assert list(m.bed_beats([{"track": "a", "at": 0, "length": 5, "offset": 0}], {"a": [0.0, 4.0, 8.0, 80.0]}, beyond=5)) == [0, 4, 8]
+
+
+def tone(seconds: float, sr: int = 8000) -> np.ndarray:
+    return 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(seconds * sr)) / sr).astype(np.float32)
+
+
+def test_where_a_track_fades_and_where_it_is_over():
+    song = np.concatenate([tone(60), tone(10) * np.linspace(1, 0, 80000) ** 2, np.zeros(8000 * 6, np.float32)])
+    fades, over = m.extent(song, 8000)
+    assert 62 < fades < 69 and 67 < over < 71.5  # and never the 6 s of silence after it
+    assert m.extent(tone(30), 8000) == (30, 30)
+    quiet = np.concatenate([tone(20), tone(40) * 0.1])  # a long quiet part isn't an ending
+    assert m.extent(quiet, 8000) == (60, 60)
+
+
+def test_music_covers_the_whole_film_whatever_its_length():
+    for length in (3, 19, 60, 171, 180, 181, 184, 200, 363, 1000):
+        for end in (False, True):
+            p = m.passes(length, 170, 180, True, end)
+            assert sum(n for _, n in p) == pytest.approx(length)
+            assert all(offset >= 0 and offset + n <= 180.03 for offset, n in p)
+            assert all(offset + n + m.XFADE_S <= 170.01 for offset, n in p[:-1])  # the next one is in before it fades
+            assert len(p) == 1 or p[-1][1] >= m.LAST_S  # never a few seconds of the song again at the very end
+            assert not end or sum(p[-1]) == pytest.approx(180)  # the song's ending is the film's
+
+
+def test_the_music_file_has_no_holes_and_ends_with_the_film(tmp_path):
+    a = tmp_path / "a.wav"
+    ff.ffmpeg("-f", "lavfi", "-i", "anoisesrc=r=44100:d=40:a=0.3:c=pink:seed=3", "-af", "afade=t=out:st=32:d=6,apad=pad_dur=4", a)
+    t = {"a": {"id": "a", "duration": 44.0}}
+    fades, over = m.extent(ff.read_audio(a, sr=11025), 11025)
+    t["a"] |= {"fades": fades, "over": over}
+    p = m.pieces([("One", 50), ("Quiet", 10), ("Two", 47)], {"mode": "chapters", "tracks": {"One": "a", "Quiet": None, "Two": "a"}}, t)
+    assert p[0]["at"] == 0 and sum(x["length"] for x in p) == pytest.approx(97) and p[-1]["at"] + p[-1]["length"] == pytest.approx(107)
+    m.build_bed(p, {"a": a}, tmp_path / "bed.wav", 107)
+    bed = ff.read_audio(tmp_path / "bed.wav", sr=8000)
+    assert len(bed) / 8000 == pytest.approx(107, abs=0.05)
+    level = lambda x, y: float(np.sqrt(np.mean(bed[int(x * 8000):int(y * 8000)] ** 2)))
+    full = level(5, 10)
+    assert min(level(s, s + 1) for s in range(0, 49)) > full * 0.5 and level(53, 59) < full * 0.01  # the chapter without music
+    assert min(level(s, s + 1) for s in range(63, 100)) > full * 0.5
 
 
 @pytest.fixture
@@ -139,16 +180,15 @@ def test_project_music_follows_the_suggestion_until_chosen(lib, tmp_path):
     assert pm["settings"]["chosen"] == "you" and len(pm["settings"]["tracks"]) == 1
     pm = lib.music.set_project_music(p["id"], tracks={"*": ids["b"]}, level=0.5, end_on_music=True)
     assert pm["settings"]["tracks"] == {"*": ids["b"]} and pm["settings"]["level"] == 0.5
-    assert pm["pieces"] == [{"track": ids["b"], "chapters": ["One", "Two", "Three"], "at": 0, "length": 60,
-                             "offset": 0}]
+    assert {x["track"] for x in pm["pieces"]} == {ids["b"]} and len(pm["pieces"]) == 3  # 25 s of music, three times
+    assert pm["pieces"][-1]["at"] + pm["pieces"][-1]["length"] == 60
     pm = lib.music.use_suggestion(p["id"])
     assert pm["settings"]["chosen"] == "suggested" and pm["settings"]["level"] == 0.5
 
-    # the bed: as long as the film plus a tail, beats where the pieces put them
-    beats, pm = lib.music.bed(p["id"], tmp_path / "bed.wav")
+    # the bed: exactly as long as the film
+    lib.music.bed(lib.music.lay(p["id"]), tmp_path / "bed.wav")
     length = float(ff.probe(tmp_path / "bed.wav")["format"]["duration"])
-    assert length == pytest.approx(75, abs=0.5)
-    assert np.all(np.diff(beats) > 0.3) and beats[-1] > 60
+    assert length == pytest.approx(60, abs=0.05)
 
 
 def test_api_music(lib, tmp_path):

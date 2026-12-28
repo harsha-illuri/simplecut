@@ -42,6 +42,7 @@ import time
 import tomllib
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from spike.files import read_text, write_text
@@ -59,6 +60,7 @@ MAX_CLIP_S = mo.MAX_CLIP_S
 TIME_EPS = 0.006  # plan times are rounded to 2 decimals; shot lengths are not
 MERGE_GAP_S = 5.0  # clips from one recording this close together play through the gap instead of cutting
 CHAPTER_CAP = 0.35  # without strong-footage counts: at most this share of a chapter's days' footage
+SCENE_GAP_S = 5 * 60  # no footage for this long starts a new scene
 STRONG_CAP = 0.5  # a chapter gets at most half its days' strong footage...
 FLOOR_CAP = 0.2  # ...or a fifth of all their footage, whichever is more
 MAX_PER_TAKE_S = 45.0  # at most this much film from any one recording...
@@ -213,6 +215,7 @@ class Spec:
     tone: str = ""
     shape: str = ""
     notes: str = ""
+    auto_length: bool = False  # as long as the good footage lasts: the minutes above are what that comes to
 
     @classmethod
     def load(cls, path: Path) -> "Spec":
@@ -223,7 +226,9 @@ class Spec:
         return spec
 
     def render(self) -> str:
-        lines = [f"Runtime: {self.min_minutes:g} to {self.max_minutes:g} minutes."]
+        lines = [f"Runtime: as long as it needs and no longer, at most {self.max_minutes:g} minutes. Every moment that matters "
+                 "is in; leave out repeats, near-duplicates and anything without impact."] if self.auto_length else [
+            f"Runtime: {self.min_minutes:g} to {self.max_minutes:g} minutes."]
         lines.append(f"Places, scenery, wildlife, food and activities (focus=place) must fill between "
                      f"{self.places_share_min:.0%} and {self.places_share_max:.0%} of the runtime.")
         if self.chapters:
@@ -403,7 +408,9 @@ def validate(plan: dict, catalog: dict[str, dict], spec: Spec) -> Check:
             for ai, alt in enumerate(slot["alternates"], 1):
                 check_span(f"{where} alternate {ai}", alt["shot"], alt["in"], alt["out"])
 
-    if runtime < spec.min_minutes * 60 or runtime > spec.max_minutes * 60:
+    if spec.auto_length:
+        pass  # it is as long as it is
+    elif runtime < spec.min_minutes * 60 or runtime > spec.max_minutes * 60:
         bad("runtime", f"runtime is {runtime / 60:.1f} min; it must be {spec.min_minutes:g}-{spec.max_minutes:g} min")
     share = places / runtime if runtime else 0.0
     if share < spec.places_share_min - 0.02:
@@ -473,6 +480,19 @@ def strong_footage(catalog: list[dict]) -> dict[str, float]:
     for r in catalog:
         if strong(r):
             out[(r.get("time") or "unknown")[:10]] += r["duration"]
+    return dict(out)
+
+
+def worth_showing(catalog: list[dict]) -> dict[str, float]:
+    """Film seconds per shooting day when the film may be as long as it needs: the strong moments, all of the lively
+    ones and about half of the rest (the same view a second time, a longer look than it takes)."""
+    out: dict[str, float] = defaultdict(float)
+    left = take_caps(catalog)
+    for m in sorted(mo.build(catalog), key=lambda m: (-lively(m), -m["desc"]["brief_fit"], m["id"])):
+        if strong(m) and m["duration"] >= mo.GOOD_CLIP_S - TIME_EPS:
+            secs = min(m["duration"], left[m["take"]])
+            left[m["take"]] -= secs
+            out[(m.get("time") or "unknown")[:10]] += secs * (1 if lively(m) else STRONG_CAP)
     return dict(out)
 
 
@@ -662,6 +682,39 @@ def top_up(slots: list[dict], by_id: dict[str, dict], taken: list[tuple], second
     return shooting_order(slots + added, by_id) if added else slots
 
 
+def scenes(moments: list[dict]) -> list[list[dict]]:
+    """Moments in the order they were filmed, split wherever nothing worth showing was filmed for SCENE_GAP_S."""
+    timed = sorted((datetime.fromisoformat(m["time"]).timestamp(), m["id"], m) for m in moments if m.get("time"))
+    out: list[list[dict]] = []
+    last = None
+    for at, _, m in timed:
+        if last is None or at - last > SCENE_GAP_S:
+            out.append([])
+        out[-1].append(m)
+        last = at
+    return out
+
+
+def missed_scenes(slots: list[dict], by_id: dict[str, dict], taken: list[tuple], days: set[str], per_take: dict[str, float],
+                  moments: list[dict]) -> list[dict]:
+    """For a film as long as it needs: the best moment of every scene with strong footage that isn't in the film at all.
+    What is added joins `taken`."""
+    caps = take_caps(list(by_id.values()))
+    good = [m for m in moments if strong(m) and m["duration"] >= mo.GOOD_CLIP_S - TIME_EPS and (m.get("time") or "")[:10] in days]
+    added = []
+    for scene in scenes(good):
+        if any(shown_in(m, taken) for m in scene):
+            continue
+        for m in sorted(scene, key=lambda m: (-(m["desc"]["brief_fit"] + lively(m)), -m["stats"].get("sharpness", 0), m["id"])):
+            if per_take.get(m["take"], 0.0) + m["duration"] <= caps[m["take"]]:
+                per_take[m["take"]] = per_take.get(m["take"], 0.0) + m["duration"]
+                added.append(clip_of(m, "scenery" if m["desc"]["focus"] == "place" else "interaction",
+                                     "added by code: nothing else from this scene was in the film"))
+                taken.append((m["take"], m["start"], m["end"]))
+                break
+    return shooting_order(slots + added, by_id) if added else slots
+
+
 def shown_in(m: dict, spans: list[tuple]) -> bool:
     return any(overlaps((m["take"], m["start"], m["end"]), s) for s in spans)
 
@@ -732,7 +785,9 @@ def plan_with_model(model: LocalModel, brief: str, spec: Spec, catalog: list[dic
         ask_text = (
             f"Step 2, chapter {ci} of {len(chapters)}: \"{ch['name']}\""
             + (f" ({ch['hint']})" if ch.get("hint") else "") + f". Plan its slots in film order. "
-            f"It must run {secs:.0f} seconds in total (about {max(1, round(secs / 7))} moments), "
+            + (f"Use as many moments as it deserves, up to {secs:.0f} seconds (about {max(1, round(secs / 7))} moments): everything "
+               f"that matters, nothing twice, " if spec.auto_length else
+               f"It must run {secs:.0f} seconds in total (about {max(1, round(secs / 7))} moments), ") +
             f"with about {place_secs:.0f} s of place-focused shots. "
             + ("Do not use these moments, they are already in earlier chapters: "
                + ", ".join(i for i, m in moments.items() if shown_in(m, used)) + ". " if used else "")
@@ -780,7 +835,7 @@ def plan_with_model(model: LocalModel, brief: str, spec: Spec, catalog: list[dic
             slots[:], _ = merge_close(shooting_order(slots, by_id), by_id, used)
             taken[:] = used + [span_of(sl, by_id) for sl in slots]
             runtime = sum(sl["out"] - sl["in"] for sl in slots)
-            if runtime >= 0.95 * secs or (rnd > 1 and kept == 0):
+            if runtime >= (0.6 if spec.auto_length else 0.95) * secs or (rnd > 1 and kept == 0):
                 break
             need = secs - runtime
             place_now = sum(sl["out"] - sl["in"] for sl in slots if by_id[sl["shot"]]["desc"]["focus"] == "place")
@@ -803,8 +858,12 @@ def plan_with_model(model: LocalModel, brief: str, spec: Spec, catalog: list[dic
         per_take = defaultdict(float, take_s)
         for sl in slots:
             per_take[by_id[sl["shot"]]["take"]] += sl["out"] - sl["in"]
-        filled = top_up(slots, by_id, taken, secs, place_secs, days, per_take,
+        # with no length to reach, code only steps in when the model left a chapter nearly empty
+        filled = top_up(slots, by_id, taken, secs * (0.4 if spec.auto_length else 1), place_secs * (0.4 if spec.auto_length else 1), days, per_take,
                         everything) if (slots or days) else slots
+        if spec.auto_length:  # a day's scenes are judged once its last chapter is chosen
+            ending = set(days_of[ci - 1] or ()) - {d for later in days_of[ci:] for d in later or ()}
+            filled = missed_scenes(filled, by_id, taken, ending, per_take, everything)
         code_clips = len(filled) - model_clips
         filled, _ = merge_close(filled, by_id, used)
         runtime = sum(sl["out"] - sl["in"] for sl in filled)

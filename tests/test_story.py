@@ -112,3 +112,20 @@ def test_run_story_writes_spec_and_questions(cfg):
     assert [q["id"] for q in saved["questions"]][0] == "balance"
     assert saved["notes"][0] == "model fixed on feedback: 1 problems"
     assert Spec.load(cfg.run_dir / "story.toml").chapters == spec.chapters
+
+
+def test_as_long_as_it_needs(cfg):
+    cfg.run_dir.mkdir(parents=True)
+    (cfg.run_dir / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in CAT))
+    with FakeLlama(lambda payload, i: json.dumps(PROPOSAL)) as fake:
+        spec, out = run_story(cfg, "A week by the sea.", model=LocalModel(Endpoint(name="f", url=fake.url)), minutes=(0, 0))
+    assert spec.auto_length and 0 < spec.min_minutes < spec.max_minutes <= 36
+    assert next(q for q in out["questions"] if q["id"] == "minutes")["default"] == [0, 0]
+    assert Spec.load(cfg.run_dir / "story.toml").auto_length and "as long as it needs" in spec.render()
+    p = out["proposal"]
+    p["worth"] = {d: 120.0 for c in p["chapters"] for d in c["days"]}
+    days = [len(c["days"]) for c in p["chapters"]]
+    one, every = (apply_answers(p, out["questions"], {"chapters": which}, 0.5) for which in ([0], list(range(len(days)))))
+    assert one.max_minutes == round(days[0] * 2 * 1.2, 1) and every.max_minutes == round(sum(days) * 2 * 1.2, 1)  # more chapters, more film
+    fixed = apply_answers(p, out["questions"], {"minutes": [2, 3]}, 0.5)
+    assert not fixed.auto_length and (fixed.min_minutes, fixed.max_minutes) == (2, 3)
