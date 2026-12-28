@@ -8,7 +8,7 @@ import { Home, NewProjectSheet, FirstEvent } from '../screens/Home'
 import { Music } from '../screens/Music'
 import { People } from '../screens/People'
 import { ProjectWindow } from '../screens/Project'
-import { engine, useEvents, usePeople, useData, useProjects, useSettings, useTracks } from './api'
+import { engine, useApi, useEvents, usePeople, useProjects, useSettings, useTracks } from './api'
 import type { FootageEvent, Project } from '../../shared/types'
 import { Welcome } from '../screens/Welcome'
 import { useNewPeople } from './library'
@@ -22,9 +22,10 @@ export function Main() {
   const state = engine.use(), at = place.use()
   const projects = useProjects(), asked = welcome.use(), seen = welcomed.use()
   // Undefined until the engine has said what's in the library.
-  const events = useData<FootageEvent[]>('events'), films = useData<Project[]>('projects'), empty = !!events && !!films && !events.length && !films.length
+  const events = useApi<FootageEvent[]>('events'), films = useApi<Project[]>('projects'), empty = !!events.data && !!films.data && !events.data.length && !films.data.length
   useEffect(() => window.desktop.on('menu', (command) => { if (document.querySelector('dialog[open]')) return; if (command === 'welcome') welcome.set(true); if (command === 'updates') void checkForUpdates() }), [])
   if (state.phase !== 'connected') return <Waiting />
+  if (!seen && (events.isPending || films.isPending)) return <Waiting />  // the library mustn't show for a moment before the introduction
   if (asked || (!seen && empty)) return <><Welcome /><UpdateSheet /></>
   const project = projects.find((p) => p.id === at.project)
   return <>{project ? <ProjectWindow key={project.id} project={project} /> : <Library />}<UpdateSheet /></>
