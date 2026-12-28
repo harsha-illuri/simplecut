@@ -12,6 +12,7 @@ import { followUpdates } from './updates'
 import { closed, followTheme, openMain, tell } from './windows'
 
 registerScheme()
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')  // the film keeps playing when another window covers it
 
 const testing = process.env.SIMPLECUT_TEST === '1'
 const onlyPage = !!process.env.SIMPLECUT_PAGE  // the gallery and the player's page need no engine

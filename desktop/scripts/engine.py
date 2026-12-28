@@ -29,7 +29,7 @@ RUNTIME = "msvc-runtime==14.51.36231 --hash=sha256:89f70d1a37bb64164cdb09d02dd82
 LEFT_OUT = ["include", "libs", "tcl", "Scripts", "BUILD", "pythonw.exe", "DLLs/tcl*.dll", "DLLs/tk*.dll", "DLLs/_tkinter.pyd", "DLLs/_test*.pyd",
             "Lib/EXTERNALLY-MANAGED", *(f"Lib/{d}" for d in ("test", "idlelib", "ensurepip", "tkinter", "turtledemo")),
             *(f"Lib/site-packages/{d}" for d in ("torch/include", "torch/share", "torch/bin", "torch/lib/*.lib", "pip", "pip-*.dist-info", "tests"))]
-LONGEST = 125  # letters after "engine\": Windows stops at 260, and the app's folder sits inside the person's own
+LONGEST = 170  # letters after "engine\": Windows stops at 260, and a long user name with the folders above takes 88
 
 
 def ffmpeg() -> None:
@@ -93,7 +93,7 @@ def engine() -> None:
     subprocess.run([str(python), "-m", "compileall", "-qq", "-j", "0", "--invalidation-mode", "unchecked-hash", str(home / "Lib"), str(OUT / "engine"), str(OUT / "spike")],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # some libraries carry files that aren't meant to compile
     run(python, "-B", "-c", "import engine.api, torch, cv2, transnetv2_pytorch, beat_this, faster_whisper, transformers", cwd=OUT,
-        env={k: os.environ[k] for k in ("SYSTEMROOT", "TEMP") if k in os.environ} | {"PATH": f"{OUT / 'bin'};{os.environ['SYSTEMROOT']}\\System32"})
+        env={k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "USERPROFILE") if k in os.environ} | {"PATH": f"{OUT / 'bin'};{os.environ['SYSTEMROOT']}\\System32"})
     files = [p for p in OUT.rglob("*") if p.is_file()]
     longest = max((str(p.relative_to(OUT)) for p in files), key=len)
     if len(longest) > LONGEST:

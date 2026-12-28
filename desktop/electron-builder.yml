@@ -26,3 +26,8 @@ mac:
     NSLocalNetworkUsageDescription: SimpleCut talks to the AI computers in your home that you add in Settings.
 dmg:
   writeUpdateInfo: false
+win:
+  target: [{ target: nsis, arch: x64 }]  # one program that installs for this person only, and asks nothing; not signed
+  icon: AppIcon.ico  # AppIcon.icon as a rounded square, 16 to 256 points
+nsis:
+  differentialPackage: false
