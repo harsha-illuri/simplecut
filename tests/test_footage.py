@@ -41,7 +41,7 @@ def take(tid, path, **kw):
 
 
 def jsonl(f, rows):
-    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
 def links(lib, e):
@@ -58,7 +58,7 @@ def test_files_keep_their_folder_and_never_clash(lib, cards):
     assert links(lib, e) == ["DCIM/GX010001.MP4", "DCIM 2/GX010001.MP4", "DCIM/GX010002.MP4"]
     assert lib.scan(e["id"])["files"] == 3
     with pytest.raises(LibraryError):
-        (cards / "notes.txt").write_text("x")
+        (cards / "notes.txt").write_text("x", encoding="utf-8")
         lib.add_sources(e["id"], [str(cards / "notes.txt")])
 
 
@@ -141,7 +141,7 @@ def test_removing_one_video_from_a_linked_folder(lib, cards):
     lib.add_sources(e["id"], [str(cards / "A")])
     d = lib.event_dir(e["id"])
     rel = ["A/DCIM/GX010001.MP4", "A/DCIM/GX010002.MP4"]
-    (d / "takes.json").write_text(json.dumps([take("T001", rel[0]), take("T002", rel[1])]))
+    (d / "takes.json").write_text(json.dumps([take("T001", rel[0]), take("T002", rel[1])]), encoding="utf-8")
     jsonl(d / "shots.jsonl", [{"id": f"T00{i}.01", "take": f"T00{i}", "start": 0, "end": 12} for i in (1, 2)])
     jsonl(d / "catalog.jsonl", [{"id": f"T00{i}.01", "take": f"T00{i}", "desc": {"usable": True}} for i in (1, 2)])
     jsonl(d / "media.jsonl", [{"path": r} for r in rel])
@@ -151,16 +151,16 @@ def test_removing_one_video_from_a_linked_folder(lib, cards):
     files = lib.event_files(e["id"])
     assert [r["id"] for r in files["recordings"]] == ["T002"] and files["new_files"] == []
     assert files["recordings"][0]["files"][0]["path"] == str(cards / "A" / "DCIM" / "GX010002.MP4")
-    assert (d / "media.jsonl").read_text().count("\n") == 1 and (d / "catalog.jsonl").read_text().count("\n") == 1
+    assert (d / "media.jsonl").read_text(encoding="utf-8").count("\n") == 1 and (d / "catalog.jsonl").read_text(encoding="utf-8").count("\n") == 1
 
 
 def test_a_video_in_a_film_stays(lib, cards):
     e = lib.create_event("Trip")
     f = cards / "A" / "DCIM" / "GX010001.MP4"
     lib.add_sources(e["id"], [str(f)])
-    (lib.event_dir(e["id"]) / "takes.json").write_text(json.dumps([take("T001", "DCIM/GX010001.MP4")]))
+    (lib.event_dir(e["id"]) / "takes.json").write_text(json.dumps([take("T001", "DCIM/GX010001.MP4")]), encoding="utf-8")
     p = lib.create_project("Film", [e["id"]])
-    (lib.project_dir(p["id"]) / "plan.json").write_text(json.dumps({"chapters": [{"name": "1", "slots": [{"take": "T001"}]}]}))
+    (lib.project_dir(p["id"]) / "plan.json").write_text(json.dumps({"chapters": [{"name": "1", "slots": [{"take": "T001"}]}]}), encoding="utf-8")
     with pytest.raises(LibraryError, match="“Film” uses GX010001.MP4"):
         lib.footage.remove(e["id"], [str(f)])
 
@@ -196,7 +196,7 @@ def test_status_while_analysing_and_why_parts_are_unusable(lib, cards):
               ("running" if state == "running" else state, json.dumps(st), job["id"]))
 
     at("ingest")  # the first preview is made; takes.json isn't there yet
-    (d / "takes.partial.json").write_text(json.dumps(two))
+    (d / "takes.partial.json").write_text(json.dumps(two), encoding="utf-8")
     (d / "proxies").mkdir()
     (d / "proxies" / "kT001.mp4").write_bytes(b"p")
     assert steps(lib, e) == {"T001": "dwwww", "T002": "wwwww"}
@@ -209,7 +209,7 @@ def test_status_while_analysing_and_why_parts_are_unusable(lib, cards):
                               {"id": "T001.02", "take": "T001", "start": 6, "end": 12, "junk": "black"},
                               {"id": "T002.01", "take": "T002", "start": 0, "end": 12, "junk": None}])
     at("describe")
-    (d / "described.txt").write_text("T001.01\n")
+    (d / "described.txt").write_text("T001.01\n", encoding="utf-8")
     r1, r2 = lib.event_files(e["id"])["recordings"]
     assert r1["steps"]["described"] == "done" and r2["steps"]["described"] == "working"
     assert r1["unusable"] == 1 and r2["unusable"] == 0  # not described yet is not unusable

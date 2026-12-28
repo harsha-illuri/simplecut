@@ -31,7 +31,7 @@ def test_compare_page_puts_models_side_by_side(fixture_catalog):
             cfg.endpoints = [Endpoint(name=tag, url=fake.url, model=f"model-{tag}")]
             run_describe(cfg, Context(brief=f"compare {tag}"), sample=3, out_name=f"catalog-{tag}.jsonl")
     path, n, models = build(cfg.run_dir, [cfg.run_dir / "catalog-alpha.jsonl", cfg.run_dir / "catalog-beta.jsonl"])
-    page = path.read_text()
+    page = path.read_text(encoding="utf-8")
     assert n == 3 and models == ["model-alpha", "model-beta"]
     assert page.count("<img src=\"data:image/jpeg;base64,") == 9
     assert "alpha says &lt;hello&gt;" in page and "beta says" in page  # escaped

@@ -79,7 +79,7 @@ def test_spec_loads_and_renders(tmp_path):
     f = tmp_path / "s.toml"
     f.write_text('min_minutes = 7\nmax_minutes = 10\nplaces_share_min = 0.33\n'
                  'must_include = ["first touch of sand", "candles"]\n'
-                 '[[chapters]]\nname = "Arrival"\nhint = "airport"\n[[chapters]]\nname = "Birthday"\n')
+                 '[[chapters]]\nname = "Arrival"\nhint = "airport"\n[[chapters]]\nname = "Birthday"\n', encoding="utf-8")
     s = Spec.load(f)
     text = s.render()
     assert "33%" in text and "1. first touch of sand" in text and "- Arrival: airport" in text

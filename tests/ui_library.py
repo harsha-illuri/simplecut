@@ -18,6 +18,7 @@ from engine.library import Library  # noqa: E402
 from spike import logs  # noqa: E402
 from spike.config import Config  # noqa: E402
 from spike.ingest import probe_file  # noqa: E402
+from spike.system import WINDOWS  # noqa: E402
 
 MEDIA = REPO / "tests" / "fixtures" / "media" / "trip"
 CLIPS = [  # take, fixture clip, length, day, focus, what it shows
@@ -44,8 +45,18 @@ def add_faces(d: Path, segments: list[str]) -> None:
                 faces.append({"id": fid, "segment": seg, "take": seg.split(".")[0], "t": float(j), "box": [0, 0, 80, 80],
                               "score": 0.95, "emb": encode(vec + rng.normal(scale=0.3, size=128))})
                 cv2.imwrite(str(d / "faces" / f"{fid}.jpg"), np.full((112, 112, 3), colour, np.uint8))
-    (d / "faces.jsonl").write_text("".join(json.dumps(f) + "\n" for f in faces))
-    (d / "clusters.json").write_text(json.dumps(cluster(faces)))
+    (d / "faces.jsonl").write_text("".join(json.dumps(f) + "\n" for f in faces), encoding="utf-8")
+    (d / "clusters.json").write_text(json.dumps(cluster(faces)), encoding="utf-8")
+
+
+def same_file(at: Path, clip: Path) -> None:
+    """The clip under another name, without a copy where that's possible."""
+    if not WINDOWS:
+        return at.symlink_to(clip)
+    try:
+        at.hardlink_to(clip)
+    except OSError:  # on another drive
+        shutil.copyfile(clip, at)
 
 
 @functools.cache
@@ -70,7 +81,7 @@ def build(root: Path, copy_previews: bool = False) -> dict:
         if copy_previews:  # real files, so Settings › Library has previews to clear
             shutil.copyfile(MEDIA / clip, proxy)
         else:
-            proxy.symlink_to(MEDIA / clip)
+            same_file(proxy, MEDIA / clip)
         takes.append({"id": take, "camera": "Fixture", "created": f"{day}T10:00:00", "duration": length,
                       "parts": [{"path": f"trip/{clip}", "offset": 0.0, "duration": length}], "gps": None,
                       "orientation": "landscape", "hdr": None, "key": take, "proxy": f"proxies/{take}.mp4"})
@@ -82,22 +93,22 @@ def build(root: Path, copy_previews: bool = False) -> dict:
                         "time": f"{day}T10:0{n}:00+00:00", "stats": {"sharpness": 100.0},
                         "desc": {"summary": text, "brief_fit": 4, "focus": focus, "usable": True, "moment_type": "candid",
                                  "best_span": {"start": 1.0, "end": 4.0}}})
-    (d / "takes.json").write_text(json.dumps(takes))
-    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
     (d / "shots.jsonl").write_text("".join(json.dumps({"id": r["id"], "take": r["take"], "start": r["start"], "end": r["end"],
-                                                       "kind": "shot", "shot_index": i}) + "\n" for i, r in enumerate(cat)))
-    (d / "audio.jsonl").write_text("".join(json.dumps({"id": r["id"], "events": []}) + "\n" for r in cat))
+                                                       "kind": "shot", "shot_index": i}) + "\n" for i, r in enumerate(cat)), encoding="utf-8")
+    (d / "audio.jsonl").write_text("".join(json.dumps({"id": r["id"], "events": []}) + "\n" for r in cat), encoding="utf-8")
     (d / "media.jsonl").write_text("".join(
-        json.dumps({**probed(c[1]), "created": f"{c[3]}T10:00:00+00:00", "duration": c[2], "camera": "Fixture"}) + "\n" for c in CLIPS))
+        json.dumps({**probed(c[1]), "created": f"{c[3]}T10:00:00+00:00", "duration": c[2], "camera": "Fixture"}) + "\n" for c in CLIPS), encoding="utf-8")
     lib.x("insert into jobs (kind, target, state, created) values ('analyze', ?, 'done', 0)", (e["id"],))
     add_faces(d, [r["id"] for r in cat])
 
     p = lib.create_project("Fixture film", [e["id"]], "A short fixture film.", 2, 1)
     pd = lib.project_dir(p["id"])
     lib.assemble(p["id"])
-    sample = json.loads((REPO / "tests" / "fixtures" / "story.sample.json").read_text())
+    sample = json.loads((REPO / "tests" / "fixtures" / "story.sample.json").read_text(encoding="utf-8"))
     (pd / "story-proposal.json").write_text(json.dumps({k: sample[k] for k in
-                                                        ("proposal", "questions", "answers", "notes", "places_ceiling")}))
+                                                        ("proposal", "questions", "answers", "notes", "places_ceiling")}), encoding="utf-8")
     lib.answer_story(p["id"], {"chapters": [1, 2], "minutes": [1, 2]})  # chapters Beach and March 3
 
     def slot(take, a, b, reason):
@@ -111,7 +122,7 @@ def build(root: Path, copy_previews: bool = False) -> dict:
                 {"name": "Beach", "slots": [first, slot("T002", 2.0, 4.0, "the reef")]},
                 {"name": "March 3", "slots": [slot("T003", 1.0, 3.0, "the laugh")]}],
             "meta": {"model": "fixture", "runtime_s": 7.0, "places_share": 0.29, "people_share": 0.71, "problems": []}}
-    (pd / "plan.json").write_text(json.dumps(plan))
+    (pd / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     add_music(lib, root / "music-files")
     return {"event": e["id"], "project": p["id"]}
 
@@ -134,12 +145,12 @@ def half_way(root: Path, event: str) -> None:
     """The event as it looks part of the way through describing (paused, so the engine leaves it alone): T001 is
     described, T002 isn't yet, and T003 is too dark to use."""
     d = root / "events" / event
-    shots = [json.loads(line) for line in (d / "shots.jsonl").read_text().splitlines()]
+    shots = [json.loads(line) for line in (d / "shots.jsonl").read_text(encoding="utf-8").splitlines()]
     for s in shots:
         s["junk"] = "black" if s["take"] == "T003" else None
-    (d / "shots.jsonl").write_text("".join(json.dumps(s) + "\n" for s in shots))
+    (d / "shots.jsonl").write_text("".join(json.dumps(s) + "\n" for s in shots), encoding="utf-8")
     (d / "catalog.jsonl").unlink()
-    (d / "described.txt").write_text("".join(s["id"] + "\n" for s in shots if s["take"] == "T001"))
+    (d / "described.txt").write_text("".join(s["id"] + "\n" for s in shots if s["take"] == "T001"), encoding="utf-8")
     stages = [{"name": n, "state": st, "done": None, "total": None, "started": None, "finished": None, "summary": {}}
               for n, st in (("ingest", "done"), ("shots", "done"), ("audio", "done"), ("faces", "done"), ("describe", "pending"))]
     Library(root, Config()).x("update jobs set state = 'paused', started = 1, stages = ? where target = ?",
@@ -169,7 +180,7 @@ def busy(root: Path, made: dict) -> None:
     for i in range(48):
         _, clip, length, *_ = CLIPS[i % 3]
         take, day = f"T{i + 1:03d}", DAYS[i * len(DAYS) // 48]
-        (d / "proxies" / f"{take}.mp4").symlink_to(MEDIA / clip)
+        same_file(d / "proxies" / f"{take}.mp4", MEDIA / clip)
         takes.append({"id": take, "camera": CAMERAS[i % 4], "created": f"{day}T{9 + i % 9:02d}:00:00", "duration": length,
                       "parts": [{"path": f"trip/{clip}", "offset": 0.0, "duration": length}], "gps": None,
                       "orientation": "portrait" if i % 5 == 4 else "landscape", "hdr": None, "key": take,
@@ -182,9 +193,9 @@ def busy(root: Path, made: dict) -> None:
                                       for i, r in enumerate(cat)],
             "audio": [{"id": r["id"], "events": [{"tag": t, "start": 1.0, "end": 3.0} for t in ("laughter", "children_playing")] if i % 4 == 0 else []} for i, r in enumerate(cat)],
             "media": [{**probed(CLIPS[i % 3][1]), "created": t["created"] + "+00:00", "duration": t["duration"] * 40, "camera": t["camera"]} for i, t in enumerate(takes)]}
-    (d / "takes.json").write_text(json.dumps(takes))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
     for name, lines in rows.items():
-        (d / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+        (d / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8")
     add_faces(d, [r["id"] for r in cat[:6]])
     lib.x("insert into jobs (kind, target, state, created, finished) values ('analyze', ?, 'done', 0, 1)", (big["id"],))
     lib.markers.add(big["id"], "T002", 1.0, 4.0, "The moment the dog steals the sandwich off the picnic table")
@@ -211,7 +222,7 @@ def busy(root: Path, made: dict) -> None:
     lib.assemble(p["id"])
     shutil.copyfile(first / "story-proposal.json", pd / "story-proposal.json")
     lib.answer_story(p["id"], {"minutes": [1, 2]})
-    shots = {json.loads(x)["take"]: json.loads(x) for x in (pd / "catalog.jsonl").read_text().splitlines()}
+    shots = {json.loads(x)["take"]: json.loads(x) for x in (pd / "catalog.jsonl").read_text(encoding="utf-8").splitlines()}
     slots = [{"role": "moment", "shot": s["id"], "in": 1.0, "out": 3.0 + i % 4, "take": t, "take_in": 1.0, "take_out": 3.0 + i % 4,
               "focus": s["desc"]["focus"], "reason": "the best look at everyone together, and the light is good",
               "alternates": [{"shot": x["id"], "in": 1.0, "out": 3.0, "take": x["take"], "take_in": 1.0, "take_out": 3.0}
@@ -220,7 +231,7 @@ def busy(root: Path, made: dict) -> None:
     (pd / "plan.json").write_text(json.dumps({
         "title": p["title"], "must_include_coverage": [],
         "chapters": [{"name": n, "slots": slots[i * 4:i * 4 + 4]} for i, n in enumerate(CHAPTERS)],
-        "meta": {"model": "fixture", "runtime_s": 140.0, "places_share": 0.5, "people_share": 0.5, "problems": []}}))
+        "meta": {"model": "fixture", "runtime_s": 140.0, "places_share": 0.5, "people_share": 0.5, "problems": []}}), encoding="utf-8")
     for title in ("A birthday", "November, briefly", "Everything we did in the mountains that weekend", "Test"):
         lib.create_project(title, [big["id"], made["event"]] if title == "Test" else [made["event"]], "", 2, 3)
     lib.x("update music set title = 'Walking slowly home beside the river at night' where title = 'Sunny fixture'")

@@ -7,12 +7,14 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
 import textwrap
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -24,8 +26,10 @@ from engine.library import Library, LibraryError
 from engine.settings import BUILTIN
 from spike import logs, models
 from spike.config import Config, DownloadBlocked
+from spike.system import WINDOWS
 
 GB = 2**30
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Net:
@@ -180,12 +184,21 @@ HTTPServer(("127.0.0.1", int(a[a.index("--port") + 1])), H).serve_forever()
 
 def publish(net: Net, name: str, build: str, sees: bool = True, digest: str | None = None) -> None:
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        data = SERVER.format(python=sys.executable, sees=sees).encode()
-        info = tarfile.TarInfo(f"llama-{build}/llama-server")
-        info.size, info.mode = len(data), 0o755
-        tar.addfile(info, io.BytesIO(data))
-    packed, file = buf.getvalue(), f"llama-{build}-bin-macos-arm64.tar.gz"
+    data = SERVER.format(python=sys.executable, sees=sees).encode()
+    if WINDOWS:  # setuptools' little program that runs the script beside it, in a Python that ends when that program does
+        import setuptools
+        data = (f"#!{sys._base_executable}\nimport os, sys, threading, time\nsys.path[:0] = {[str(ROOT), *sys.path]!r}\n"
+                "from spike.system import alive\ndef watch():\n    while alive(os.getppid()): time.sleep(0.1)\n    os._exit(1)\n"
+                "threading.Thread(target=watch, daemon=True).start()\n").encode() + data.split(b"\n", 1)[1]
+        with zipfile.ZipFile(buf, "w") as z:
+            z.write(Path(setuptools.__file__).parent / "cli-64.exe", "llama-server.exe")
+            z.writestr("llama-server-script.py", data)
+    else:
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo(f"llama-{build}/llama-server")
+            info.size, info.mode = len(data), 0o755
+            tar.addfile(info, io.BytesIO(data))
+    packed, file = buf.getvalue(), f"llama-{build}-{ll.FILE}"
     net.files[f"{ll.DOWNLOADS}/{build}/{file}"] = packed
     net.files[f"{ll.DOWNLOADS}/{name}/nightly-tag.txt"] = f"{build}\n".encode()
     net.files[f"{ll.API}/latest"] = json.dumps({"tag_name": name}).encode()
@@ -276,22 +289,22 @@ def test_a_server_left_by_a_crash_is_stopped(lib):
     lib.llama.stop()
     dead = subprocess.Popen([sys.executable, "-c", ""])
     dead.wait()
-    left = lib.llama.dir / "b100" / "left"
-    left.write_text("#!/bin/sh\nsleep 60\n")
-    p = subprocess.Popen([lib.llama.dir / "b100" / "llama-server", "x"], stderr=subprocess.DEVNULL)  # any program there
-    p.kill()
-    p.wait()
-    p = subprocess.Popen(["/bin/sleep", "60"], executable="/bin/sleep")
+    if WINDOWS:
+        sleep = [str(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe"), "-n", "60", "127.0.0.1"]
+        inside = [str(shutil.copy(sleep[0], lib.llama.dir / "ping.exe")), *sleep[1:]]
+    else:
+        sleep, inside = ["/bin/sleep", "60"], [f"{lib.llama.dir}/sleep", "60"]
+    p = subprocess.Popen(sleep, executable=None if WINDOWS else "/bin/sleep", stdout=subprocess.DEVNULL)
     try:
         # A number that now belongs to another program is left alone.
-        (lib.llama.dir / "server.json").write_text(json.dumps({"pid": p.pid, "engine": dead.pid}))
+        (lib.llama.dir / "server.json").write_text(json.dumps({"pid": p.pid, "engine": dead.pid}), encoding="utf-8")
         lib.llama.sweep()
         assert p.poll() is None
     finally:
         p.kill()
         p.wait()
-    p = subprocess.Popen([f"{lib.llama.dir}/sleep", "60"], executable="/bin/sleep")
-    (lib.llama.dir / "server.json").write_text(json.dumps({"pid": p.pid, "engine": dead.pid}))
+    p = subprocess.Popen(inside, executable=None if WINDOWS else "/bin/sleep", stdout=subprocess.DEVNULL)
+    (lib.llama.dir / "server.json").write_text(json.dumps({"pid": p.pid, "engine": dead.pid}), encoding="utf-8")
     lib.llama.sweep()
     assert p.wait(5) != 0
 
@@ -368,7 +381,7 @@ def test_pause_keeps_what_arrived_and_cancel_deletes_it(lib, net):
 def test_a_model_too_big_for_this_computer_is_refused(lib, monkeypatch):
     monkeypatch.setattr(ll, "memory", lambda: 16 * GB)
     r = Runner(lib, keep_awake=False)
-    with pytest.raises(LibraryError, match="48 GB"):
+    with pytest.raises(LibraryError, match="24 GB" if WINDOWS else "48 GB"):
         r.download(["large"])
     assert ll.suggested().id == "little" and ll.suggested(8 * GB) is None and ll.suggested(64 * GB).id == "large"
 

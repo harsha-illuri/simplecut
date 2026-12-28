@@ -45,12 +45,11 @@ def test_score_cli_reports_recall_and_stages_without_labels(fixture_catalog, tmp
         f'[[must]]\nfile = "{first["source"]}"\nstart = {first["source_in"]}\nend = {first["source_out"]}\n'
         'label = "SECRET LABEL one"\n'
         '[[must]]\nfile = "phone/IMG_0002.MOV"\nstart = 3.2\nend = 4.8\nlabel = "SECRET LABEL black"\n'
-        '[[must]]\nfile = "missing.MOV"\nstart = 0\nend = 1\n'
-    )
+        '[[must]]\nfile = "missing.MOV"\nstart = 0\nend = 1\n', encoding="utf-8")
     clips = tmp_path / "insta360.csv"
-    clips.write_text(f"file,start,end\n{first['source']},{first['source_in']},{first['source_out']}\n")
+    clips.write_text(f"file,start,end\n{first['source']},{first['source_in']},{first['source_out']}\n", encoding="utf-8")
     cfg_file = tmp_path / "local.toml"
-    cfg_file.write_text(f'runs_dir = "{cfg.runs_dir.as_posix()}"\nrun_name = "{cfg.run_name}"\n')
+    cfg_file.write_text(f'runs_dir = "{cfg.runs_dir.as_posix()}"\nrun_name = "{cfg.run_name}"\n', encoding="utf-8")
     assert score.main(["--config", str(cfg_file), "--must", str(must), "plan-score.json",
                        "--clips", str(clips)]) == 0
     out = capsys.readouterr()
@@ -77,7 +76,7 @@ def test_bench_prints_rates_for_each_endpoint(ingested, tmp_path, capsys):
         cfg_file = tmp_path / "local.toml"
         cfg_file.write_text(f'runs_dir = "{(tmp_path / "runs").as_posix()}"\n'
                             f'[endpoints.desktop]\nurl = "{fake.url}"\nmodel = "fake"\n'
-                            f'[endpoints.mac]\nurl = "{fake.url}"\nmodel = "fake"\n')
+                            f'[endpoints.mac]\nurl = "{fake.url}"\nmodel = "fake"\n', encoding="utf-8")
         assert bench.main(["--config", str(cfg_file), "--shots", "2"]) == 0
         assert len(fake.requests) == 6  # 2 endpoints x (1 warm-up + 2 timed)
     out = capsys.readouterr().out

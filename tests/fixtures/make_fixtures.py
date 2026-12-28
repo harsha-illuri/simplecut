@@ -181,7 +181,7 @@ def build(out: Path = DEFAULT_OUT, force: bool = False) -> dict:
     """Build the fixture folder once; later calls reuse it."""
     mf = out / "manifest.json"
     if not force and mf.exists():
-        data = json.loads(mf.read_text())
+        data = json.loads(mf.read_text(encoding="utf-8"))
         if data.get("version") == VERSION:
             return data
     if out.exists():
@@ -197,7 +197,7 @@ def build(out: Path = DEFAULT_OUT, force: bool = False) -> dict:
     make_music(out / "music.wav")
     shutil.rmtree(tmp)
     data = manifest(cs)
-    mf.write_text(json.dumps(data, indent=2))
+    mf.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data
 
 

@@ -29,8 +29,8 @@ def workspace(tmp_path):
                         "desc": {"summary": f"shot {tid}.{s + 1:02d}", "usable": True,
                                  "brief_fit": 5 if (t, s) == (2, 0) else 4, "focus": "place" if s else "people",
                                  "best_span": {"start": 1.0, "end": 5.0}}})
-    (d / "takes.json").write_text(json.dumps(takes))
-    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
 
     def slot(shot, a, b, alts=()):
         return {"role": "moment", "shot": shot, "in": a, "out": b, "reason": "r",
@@ -40,7 +40,7 @@ def workspace(tmp_path):
         {"name": "Arrival", "slots": [slot("T001.01", 1, 5, [("T001.02", 0, 4)])]},
         {"name": "Beach", "slots": [slot("T002.01", 0, 6), slot("T003.01", 2, 6)]}],
         "must_include_coverage": [{"item": 1, "shot": "T002.01"}], "meta": {"model": "m"}}
-    (d / "plan.json").write_text(json.dumps(plan))
+    (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     spec = Spec(min_minutes=0.1, max_minutes=1, chapters=[{"name": "Arrival", "days": [DAYS[0]]},
                                                           {"name": "Beach", "days": [DAYS[1]]}],
                 must_include=["the big wave (shots T002.01)", "the reef (shots T003.02, T002.02)"])
@@ -176,16 +176,16 @@ def test_change_box_applies_the_models_edits(tmp_path):
     prompt = model.messages[1]["content"]
     assert "Chapter 1: Beach" in prompt and "T002.02" in prompt and "end on the reef" in prompt
     assert "2. the reef (shots T003.02, T002.02) (MISSING)" in prompt
-    rec = json.loads((d / "change.json").read_text())
+    rec = json.loads((d / "change.json").read_text(encoding="utf-8"))
     assert rec["message"].startswith("Moved") and rec["skipped"] == ["replace: that footage is already in Arrival"]
-    assert [s["shot"] for s in json.loads((d / "plan.json").read_text())["chapters"][1]["slots"]] == ["T003.01", "T002.01"]
+    assert [s["shot"] for s in json.loads((d / "plan.json").read_text(encoding="utf-8"))["chapters"][1]["slots"]] == ["T003.01", "T002.01"]
     assert edit.undo_steps(d) == 1
 
 
 def test_apply_many_indexes_mean_the_cut_as_listed(tmp_path):
     d, spec = workspace(tmp_path)
     edit.apply(d, spec, {"op": "length", "chapter": 1, "seconds": 8})  # Beach: 4 clips
-    before = [s for s, *_ in clips(json.loads((d / "plan.json").read_text()))[1]]
+    before = [s for s, *_ in clips(json.loads((d / "plan.json").read_text(encoding="utf-8")))[1]]
     p, skipped = edit.apply_many(d, spec, [{"op": "remove", "chapter": 1, "index": 1},
                                            {"op": "remove", "chapter": 1, "index": 2},
                                            {"op": "move", "chapter": 1, "index": 0, "to_index": -1}])
@@ -197,15 +197,15 @@ def with_shots(d):
     """Each take is one continuous shot cut into two 10 s windows, so windows run on into each other."""
     rows = [{"id": f"T{t:03d}.{s + 1:02d}", "take": f"T{t:03d}", "start": s * 10.0, "end": s * 10.0 + 10,
              "kind": "window", "shot_index": 0} for t in range(1, 4) for s in range(2)]
-    (d / "shots.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "shots.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
 def test_trim_limits_and_reaching_into_earlier_footage(tmp_path):
     d, spec = workspace(tmp_path)
     with_shots(d)
-    plan = json.loads((d / "plan.json").read_text())
+    plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     plan["chapters"][0]["slots"][0].update(shot="T001.02", **{"in": 2, "out": 6})
-    (d / "plan.json").write_text(json.dumps(plan))
+    (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     cut = edit.Cut.load(d, spec)
     # T001.01 runs on into T001.02: the start can go back 10 s; the end stops where the take does
     assert cut.limits(cut.slot(0, 0)) == (-10.0, 10.0)

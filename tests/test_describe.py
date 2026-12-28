@@ -167,7 +167,7 @@ def test_models_write_separate_catalogs(described_run):
     cfg = described_run
     with FakeLlama(lambda p, i: json.dumps(good_desc(shot_duration(p)))) as fake:
         run_describe(_cfg_with(cfg, fake.url), CTX, limit=2, out_name="catalog-other.jsonl")
-    assert len((cfg.run_dir / "catalog-other.jsonl").read_text().splitlines()) == 2
+    assert len((cfg.run_dir / "catalog-other.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 
 
 @pytest.mark.slow

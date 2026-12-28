@@ -83,8 +83,8 @@ def test_library_reads_tags_licenses_and_analyses(lib, tmp_path):
     (folder / "sunny").mkdir(parents=True)
     click_track(folder / "fast.m4a", 120, 40, title="Fast one", artist="Fixture band", comment="License: CC0")
     click_track(folder / "sunny" / "slow.m4a", 80, 30)
-    (folder / "sunny" / "LICENSE.txt").write_text("This track is licensed under CC BY 4.0.")
-    (folder / "notes.pdf").write_text("not music")
+    (folder / "sunny" / "LICENSE.txt").write_text("This track is licensed under CC BY 4.0.", encoding="utf-8")
+    (folder / "notes.pdf").write_text("not music", encoding="utf-8")
     added = lib.music.add([str(folder)])
     assert sorted(t["title"] for t in added) == ["Fast one", "slow"]
     by = {t["title"]: t for t in added}
@@ -115,7 +115,7 @@ def project_with_plan(lib, chapters: list[tuple[str, int]]):
     plan = {"title": "Film", "chapters": [
         {"name": n, "slots": [{"shot": "T001.01", "in": 0.0, "out": float(s)}]} for n, s in chapters],
         "must_include_coverage": [], "meta": {}}
-    (lib.project_dir(p["id"]) / "plan.json").write_text(json.dumps(plan))
+    (lib.project_dir(p["id"]) / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     return p
 
 

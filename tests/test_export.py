@@ -20,7 +20,7 @@ def clip(take, a, b) -> Clip:
 def originals(ingested, media) -> dict[str, Original]:
     cfg, takes = ingested
     files = {}
-    for line in (cfg.run_dir / "media.jsonl").read_text().splitlines():
+    for line in (cfg.run_dir / "media.jsonl").read_text(encoding="utf-8").splitlines():
         m = MediaFile(**json.loads(line))
         files[m.path] = m
     return {t.id: Original(media["trip"], {p.path: files[p.path] for p in t.parts}) for t in takes}
@@ -64,16 +64,16 @@ def test_the_film_has_the_size_format_and_bit_rate_asked_for(ingested, originals
     from engine.export import SIZES, encode_args
     cfg, takes = ingested
     slots = [{"shot": s["id"], "take": s["take"], "take_in": s["start"], "take_out": s["start"] + 1.4, "trimmed": True}
-             for s in map(json.loads, (cfg.run_dir / "shots.jsonl").read_text().splitlines())
+             for s in map(json.loads, (cfg.run_dir / "shots.jsonl").read_text(encoding="utf-8").splitlines())
              if s["end"] - s["start"] > 1.5] if (cfg.run_dir / "shots.jsonl").exists() else []
     if not slots:
         from spike.shots import run_shots
         run_shots(cfg, detector="ffmpeg")
         slots = [{"shot": s["id"], "take": s["take"], "take_in": s["start"], "take_out": s["start"] + 1.4, "trimmed": True}
-                 for s in map(json.loads, (cfg.run_dir / "shots.jsonl").read_text().splitlines()) if s["end"] - s["start"] > 1.5]
+                 for s in map(json.loads, (cfg.run_dir / "shots.jsonl").read_text(encoding="utf-8").splitlines()) if s["end"] - s["start"] > 1.5]
     slots = (slots * 20)[:20]
     plan = cfg.run_dir / f"plan-{size}.json"
-    plan.write_text(json.dumps({"chapters": [{"slots": slots}]}))
+    plan.write_text(json.dumps({"chapters": [{"slots": slots}]}), encoding="utf-8")
     seen, (w, h) = [], SIZES[size]
     logs.set_progress_hook(lambda stage, done, total: seen.append((done, total)))
     try:
@@ -99,8 +99,8 @@ def test_a_stopped_export_leaves_the_last_film_alone(ingested, media, monkeypatc
     from spike.shots import run_shots
     if not (cfg.run_dir / "shots.jsonl").exists():
         run_shots(cfg, detector="ffmpeg")
-    s = json.loads((cfg.run_dir / "shots.jsonl").read_text().splitlines()[0])
-    plan.write_text(json.dumps({"chapters": [{"slots": [{"shot": s["id"], "take": s["take"], "take_in": s["start"], "take_out": s["end"]}]}]}))
+    s = json.loads((cfg.run_dir / "shots.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    plan.write_text(json.dumps({"chapters": [{"slots": [{"shot": s["id"], "take": s["take"], "take_in": s["start"], "take_out": s["end"]}]}]}), encoding="utf-8")
     film = cfg.run_dir / "render" / "plan-stop.mp4"
     film.parent.mkdir(exist_ok=True)
     film.write_bytes(b"the last export")
@@ -127,7 +127,7 @@ def test_automatic_bit_rates_grow_with_the_size():
 def test_a_file_being_written_is_never_seen_half_done(tmp_path):
     import threading
 
-    from spike.files import write_text
+    from spike.files import read_text, write_text
     path, text, stop = tmp_path / "plan.json", json.dumps(list(range(50_000))), threading.Event()
     write_text(path, text)
 
@@ -138,7 +138,7 @@ def test_a_file_being_written_is_never_seen_half_done(tmp_path):
     t.start()
     try:
         for _ in range(200):
-            assert len(json.loads(path.read_text())) == 50_000
+            assert len(json.loads(read_text(path))) == 50_000
     finally:
         stop.set()
         t.join()

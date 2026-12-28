@@ -214,7 +214,7 @@ def talking_workspace(tmp_path):
     with_shots(d)
     rows = [{"id": f"T{t:03d}.01", "events": [], "speech": [{"start": 0.5, "end": 3.0, "text": "One."},
                                                            {"start": 4.0, "end": 7.5, "text": "Two."}]} for t in (2, 3)]
-    (d / "audio.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (d / "audio.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return d, spec
 
 
@@ -243,7 +243,7 @@ def test_a_clip_across_two_files_of_a_split_recording_keeps_its_length(tmp_path)
     (tmp_path / "takes.json").write_text(json.dumps([{
         "id": "T001", "camera": "c", "created": None, "duration": 24.0, "gps": None, "orientation": "landscape",
         "hdr": None, "key": "k", "proxy": "p.mp4",
-        "parts": [{"path": "a.mp4", "offset": 0.0, "duration": 10.0}, {"path": "b.mp4", "offset": 10.0, "duration": 14.0}]}]))
+        "parts": [{"path": "a.mp4", "offset": 0.0, "duration": 10.0}, {"path": "b.mp4", "offset": 10.0, "duration": 14.0}]}]), encoding="utf-8")
     recs = {r["id"]: r for r in shot([])}
     s = {"shot": "T001.02", "in": 1.6, "out": 7.0, "alternates": []}
     resolve({"chapters": [{"slots": [s]}]}, recs, tmp_path)
@@ -260,7 +260,7 @@ def test_a_cut_listens_again_to_events_analysed_before_voices_were_kept(tmp_path
     from types import SimpleNamespace
 
     from engine import jobs
-    (tmp_path / "audio.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "audio.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     proxy = tmp_path / "p.mp4"
     if previews:
         proxy.write_bytes(b"")

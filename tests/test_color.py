@@ -14,6 +14,7 @@ from engine.edit import apply, apply_many, undo
 from engine.library import Library, LibraryError
 from spike import ff
 from spike.config import Config
+from spike.system import WINDOWS
 from spike.ingest import MediaFile, assign_luts, ingest, lut_filter
 
 RAMP = np.linspace(0, 1, color.SIZE)
@@ -29,7 +30,7 @@ def swap_lut(path: Path) -> Path:
     """A LUT nobody can miss: red and blue change places."""
     n = 5
     rows = [f"{b / (n - 1)} {g / (n - 1)} {r / (n - 1)}" for b in range(n) for g in range(n) for r in range(n)]
-    path.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join(rows) + "\n")
+    path.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join(rows) + "\n", encoding="utf-8")
     return path
 
 
@@ -83,7 +84,7 @@ def test_auto_is_gentle():
     assert color.suggest(np.zeros((3, 54, 96, 3), np.uint8)) == {}
 
 
-@pytest.mark.parametrize("folder", ["plain", "It's here, [really]; 50% off: ok"])
+@pytest.mark.parametrize("folder", ["plain", f"It's here, [really]; 50% off{'' if WINDOWS else ':'} ok"])
 def test_ffmpeg_gives_the_colors_of_the_table(tmp_path, folder):
     (tmp_path / folder).mkdir()
     values = {"exposure": 30, "temperature": 20, "contrast": 25, "saturation": 30}
@@ -119,7 +120,7 @@ def test_the_lut_library(tmp_path):
     [got] = lib.luts.add([str(swap_lut(tmp_path / "Swap.cube"))])
     assert lib.luts.add([str(tmp_path / "Swap.cube")])[0]["id"] == got["id"]  # the same file once
     assert [x["name"] for x in lib.luts.list()] == ["Swap"]
-    (tmp_path / "bad.cube").write_text("hello")
+    (tmp_path / "bad.cube").write_text("hello", encoding="utf-8")
     for name in ("bad.cube", "notes.txt", "gone.cube"):
         with pytest.raises(LibraryError):
             lib.luts.add([str(tmp_path / name)])
@@ -177,8 +178,8 @@ def test_a_lut_reaches_the_preview_and_the_export_and_redoes_only_its_videos(med
 def _as_project(run_dir: Path, event: str, tmp_path: Path) -> Path:
     d = tmp_path / "project"
     d.mkdir()
-    takes = json.loads((run_dir / "takes.json").read_text())
-    (d / "takes.json").write_text(json.dumps([{**t, "event": event} for t in takes]))
+    takes = json.loads((run_dir / "takes.json").read_text(encoding="utf-8"))
+    (d / "takes.json").write_text(json.dumps([{**t, "event": event} for t in takes]), encoding="utf-8")
     return d
 
 
@@ -269,14 +270,14 @@ def test_a_recording_as_filmed_auto_and_put_back(cut):
 def test_a_new_cut_keeps_what_recordings_were_given(cut):
     from engine.edit import place_in_new_cut
     d, spec = cut
-    fresh = (d / "plan.json").read_text()
+    fresh = (d / "plan.json").read_text(encoding="utf-8")
     old = apply(d, spec, {"op": "copy_color", "chapter": 1, "index": 1, "to": "recording"})
     assert old["recordings"] == {}
     apply(d, spec, {"op": "color", "chapter": 1, "index": 1, "values": {"hue": 7}})
     old = apply(d, spec, {"op": "copy_color", "chapter": 1, "index": 1, "to": "recording"})
-    (d / "plan.json").write_text(fresh)
+    (d / "plan.json").write_text(fresh, encoding="utf-8")
     place_in_new_cut(d, spec, [], auto_color=True, recordings=old["recordings"])
-    p = json.loads((d / "plan.json").read_text())
+    p = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     assert [color.of(s) for s in slots(p)] == [{"exposure": 10}, {"exposure": 20}, {"hue": 7}]
 
 

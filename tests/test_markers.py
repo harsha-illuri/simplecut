@@ -46,9 +46,9 @@ def analysed_event(lib, name="Trip"):
                             "time": f"{day}T10:0{t}:{s}0",
                             "desc": {"summary": f"shot {sid}", "usable": True, "brief_fit": 4,
                                      "focus": "people" if s == 0 else "place", "best_span": {"start": 1.0, "end": 5.0}}})
-    (d / "takes.json").write_text(json.dumps(takes))
-    (d / "shots.jsonl").write_text("".join(json.dumps(r) + "\n" for r in shots))
-    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
+    (d / "shots.jsonl").write_text("".join(json.dumps(r) + "\n" for r in shots), encoding="utf-8")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
     lib.x("insert into jobs (kind, target, state, created) values ('analyze', ?, 'done', 0)", (e["id"],))
     return lib.event(e["id"])
 
@@ -60,14 +60,14 @@ def film(lib, event, title="Film"):
     d = lib.project_dir(p["id"])
     (d / "story.toml").write_text('min_minutes = 0.1\nmax_minutes = 1\n'
                                   '[[chapters]]\nname = "Arrival"\ndays = ["2026-03-01"]\n'
-                                  '[[chapters]]\nname = "Beach"\ndays = ["2026-03-02"]\n')
+                                  '[[chapters]]\nname = "Beach"\ndays = ["2026-03-02"]\n', encoding="utf-8")
 
     def slot(shot, a, b):
         return {"role": "moment", "shot": shot, "in": a, "out": b, "reason": "r", "alternates": []}
     plan = {"title": "t", "chapters": [{"name": "Arrival", "slots": [slot("T001.01", 1, 5)]},
                                        {"name": "Beach", "slots": [slot("T002.01", 1, 5), slot("T003.01", 1, 4)]}],
             "must_include_coverage": [], "meta": {"model": "m"}}
-    (d / "plan.json").write_text(json.dumps(plan))
+    (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     lib.edit_plan(p["id"], {"op": "lock", "chapter": 0, "index": 0, "locked": False})  # resolve take times
     return p
 
@@ -89,14 +89,14 @@ def test_markers_are_anchored_to_source_files(lib, tmp_path):
 
     # re-analysis renumbers the takes: the marker follows its file
     d = lib.event_dir(e["id"])
-    takes = json.loads((d / "takes.json").read_text())
+    takes = json.loads((d / "takes.json").read_text(encoding="utf-8"))
     takes[0]["id"], takes[2]["id"] = "T003", "T001"
-    (d / "takes.json").write_text(json.dumps(takes))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
     moved = lib.markers.get(m["id"])
     assert (moved["take"], moved["take_in"]) == ("T001", 14.0)
     # a file that left the event: kept, but not found
     takes[2]["parts"] = [{"path": "cam/other.mp4", "offset": 0.0, "duration": 20.0}]
-    (d / "takes.json").write_text(json.dumps(takes))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
     assert not lib.markers.get(m["id"])["found"]
     assert lib.markers.delete(m["id"])["id"] == m["id"] and len(lib.markers.list(e["id"])) == 1
 
@@ -106,7 +106,7 @@ def test_import_a_must_have_list(lib, tmp_path):
     f = tmp_path / "must.toml"
     f.write_text('[[must]]\nfile = "card/cam/T002.mp4"\nstart = "0:12"\nend = "0:15"\nlabel = "jump"\n'
                  '[[must]]\nfile = "T003b.mp4"\nstart = 1\nend = 3\n'
-                 '[[must]]\nfile = "nowhere.mp4"\nstart = 1\nend = 3\n')
+                 '[[must]]\nfile = "nowhere.mp4"\nstart = 1\nend = 3\n', encoding="utf-8")
     assert lib.markers.import_toml(e["id"], f) == {"listed": 3, "added": 2, "already": 0, "unknown_files": 1}
     assert lib.markers.import_toml(e["id"], f)["already"] == 2  # importing again adds nothing
     ms = lib.markers.list(e["id"])
@@ -227,9 +227,9 @@ def test_a_new_cut_keeps_marked_moments_and_skips(lib):
     lib.edit_plan(p["id"], {"op": "skip_marker", "marker": m2})
     d = lib.project_dir(p["id"])
     skips = lib.plan(p["id"])["marker_skips"]
-    fresh = json.loads((d / "plan.json").read_text())  # as the planner would write it: no marked clips, no skips
+    fresh = json.loads((d / "plan.json").read_text(encoding="utf-8"))  # as the planner would write it: no marked clips, no skips
     fresh.pop("marker_skips")
-    (d / "plan.json").write_text(json.dumps(fresh))
+    (d / "plan.json").write_text(json.dumps(fresh), encoding="utf-8")
     assert place_in_new_cut(d, lib.project_spec(p["id"]), skips) == {"marked": 2, "failed": 0}
     states = {m["id"]: m["state"] for m in lib.project_markers(p["id"])}
     assert states == {m1: "in_cut", m2: "skipped"}
@@ -276,7 +276,7 @@ def test_markers_command_prints_counts_only(lib, tmp_path, capsys):
     e = analysed_event(lib)
     film(lib, e)
     f = tmp_path / "must.toml"
-    f.write_text('[[must]]\nfile = "cam/T002.mp4"\nstart = 12\nend = 15\nlabel = "secret label"\n')
+    f.write_text('[[must]]\nfile = "cam/T002.mp4"\nstart = 12\nend = 15\nlabel = "secret label"\n', encoding="utf-8")
     assert main(["--library", str(lib.root), "markers", "import", "--event", "Trip", str(f)]) == 0
     assert main(["--library", str(lib.root), "markers", "recall", "--project", "Film"]) == 0
     out = capsys.readouterr().out

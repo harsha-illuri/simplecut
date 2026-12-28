@@ -61,7 +61,7 @@ def test_run_audio_writes_one_record_per_segment_and_keeps_words_off_the_console
 
     caplog.set_level("INFO")
     recs = run_audio(cfg, tagger=tagger, transcriber=transcriber)
-    lines = (cfg.run_dir / "audio.jsonl").read_text().splitlines()
+    lines = (cfg.run_dir / "audio.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(recs) == len(lines) > 0
     assert any(r["speech"] and r["speech"][0]["text"] == "secret family words" for r in recs)
     assert all(e["tag"] == "laughter" for r in recs for e in r["events"])

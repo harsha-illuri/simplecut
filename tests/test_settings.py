@@ -14,8 +14,9 @@ from engine.api import create_app
 from engine.jobs import Runner
 from engine.library import Library
 from engine.machines import has_model
-from engine.settings import Settings, SettingsError, where
+from engine.settings import CHOICES, Settings, SettingsError, where
 from spike.config import Config, Endpoint
+from spike.system import WINDOWS
 
 
 def free_port() -> int:
@@ -47,7 +48,7 @@ def test_machines_are_imported_from_local_toml_once_with_the_named_one_first(tmp
                              Endpoint("mac", "http://127.0.0.1:8080", model="q")], default_endpoint="desktop")
     s = Settings(tmp_path, base, first_machine="mac")
     assert [(m["id"], m["name"], m["where"]) for m in s.machines()] == [
-        ("mac", "This Mac", "this_mac"), ("desktop", "Desktop", "home")]
+        ("mac", "This PC" if WINDOWS else "This Mac", "this_mac"), ("desktop", "Desktop", "home")]
     s.remove_machine("mac")
     again = Settings(tmp_path, base, first_machine="mac")  # the file wins after the first import
     assert [m["id"] for m in again.machines()] == ["desktop"]
@@ -71,7 +72,7 @@ def test_changes_are_validated_and_all_or_nothing(tmp_path):
         with pytest.raises(SettingsError):
             s.update(patch)
     assert s.tonight() == (2, 30)  # the last one changed nothing
-    saved = json.loads((tmp_path / "settings.json").read_text())
+    saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert saved["tonight"] == "02:30" and saved["film"]["music_level"] == 0.5
 
 
@@ -80,7 +81,7 @@ def test_local_toml_locks_what_it_sets(tmp_path):
     s = Settings(tmp_path, base)
     assert s.locked == ["proxy_encoder"]
     with pytest.raises(SettingsError, match="local.toml"):
-        s.update({"advanced": {"proxy_encoder": "h264_videotoolbox"}})
+        s.update({"advanced": {"proxy_encoder": CHOICES["proxy_encoder"][0]}})
     s.update({"advanced": {"shot_detector": "transnetv2"}})
     cfg = s.config(base)
     assert cfg.proxy_encoder == "libx264" and cfg.shot_detector == "transnetv2"
@@ -105,7 +106,7 @@ def test_an_outside_address_needs_confirming_and_keys_are_never_written(tmp_path
     assert not home["remote"]  # remote only means something for an outside address
     s.set_key(m["id"], "sk-secret-123")
     assert s.machine(m["id"])["key"] and s.config(Config()).endpoints[0].api_key == "sk-secret-123"
-    assert "sk-secret-123" not in (tmp_path / "settings.json").read_text()
+    assert "sk-secret-123" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
     assert [x["id"] for x in s.order_machines([home["id"], m["id"]])] == [home["id"], m["id"]]
     with pytest.raises(SettingsError):
         s.order_machines([home["id"]])
@@ -175,7 +176,7 @@ def test_forget_all_faces(lib):
     d = lib.event_dir(e["id"])
     (d / "faces").mkdir()
     (d / "faces" / "f1.jpg").write_bytes(b"x")
-    (d / "clusters.json").write_text("[]")
+    (d / "clusters.json").write_text("[]", encoding="utf-8")
     lib.people.create("Mia")
     c = client(lib)
     assert c.get("/privacy").json()["faces"] == {"people": 1, "pictures": 1}
@@ -186,11 +187,11 @@ def test_forget_all_faces(lib):
 def test_privacy_lists_machines_models_and_debug_logs(lib):
     lib.settings.add_machine({"name": "Sam's PC", "url": "https://gpu.example.net", "model": "q", "remote": True})
     e = lib.create_event("Trip")
-    (lib.event_dir(e["id"]) / "debug.log").write_text("descriptions")
+    (lib.event_dir(e["id"]) / "debug.log").write_text("descriptions", encoding="utf-8")
     c = client(lib)
     p = c.get("/privacy").json()
     assert p["machines"][0]["where"] == "outside"
-    assert {m["id"] for m in p["models"]} == {"faces", "sound", "speech", "beats", "shots"}
+    assert {m["id"] for m in p["models"]} - {"nvidia"} == {"faces", "sound", "speech", "beats", "shots"}
     assert p["debug_logs"]["count"] == 1
     assert c.delete("/privacy/debug-logs").json() == {"deleted": 1}
     assert c.get("/privacy").json()["debug_logs"]["count"] == 0

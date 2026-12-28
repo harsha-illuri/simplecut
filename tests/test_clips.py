@@ -17,8 +17,9 @@ from spike import ff
 from spike.config import Config
 from spike.ingest import Take, TakePart
 from spike.render import Clip, fit_to_beats, render_clip
+from spike.system import WINDOWS
 
-OWN = Path(__file__).resolve().parent.parent / "desktop/vendor/ffmpeg/ffmpeg"  # the app's; others may lack vid.stab
+OWN = Path(__file__).resolve().parent.parent / "desktop/vendor/ffmpeg" / ("ffmpeg.exe" if WINDOWS else "ffmpeg")  # the app's; others may lack vid.stab
 X264 = ["-c:v", "libx264", "-crf", "8"]
 
 
@@ -95,9 +96,9 @@ def test_the_export_zooms_moves_and_turns(tmp_path):
 # --- speed ------------------------------------------------------------------------------
 
 def test_slow_motion_shows_a_fast_recordings_own_frames(tmp_path):
-    # 120 pictures a second, each a step brighter
+    # 120 pictures a second, each a few steps brighter than the last: ffmpeg's scaler may round one step away
     path = tmp_path / "fast.mp4"
-    ff.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=120,geq=lum='16+mod(N,200)':cb=128:cr=128", "-f", "lavfi", "-i",
+    ff.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=120,geq=lum='16+mod(3*N,200)':cb=128:cr=128", "-f", "lavfi", "-i",
               "sine=r=48000", "-t", "2", *X264, "-pix_fmt", "yuv420p", "-c:a", "aac", path)
     level = lambda got: got[:, 90, 160].mean(-1)  # noqa: E731
     slow = level(render(tmp_path, path, clip(0, 1, speed=0.25), 2))
@@ -109,7 +110,7 @@ def test_slow_motion_shows_a_fast_recordings_own_frames(tmp_path):
 def test_speed_counts_in_the_films_length(cut):
     d, spec = cut
     was = apply(d, spec, {"op": "lock", "chapter": 0, "index": 0, "locked": True})["meta"]["runtime_s"]
-    s = slots(json.loads((d / "plan.json").read_text()))[0]
+    s = slots(json.loads((d / "plan.json").read_text(encoding="utf-8")))[0]
     footage = s["out"] - s["in"]
     p = apply(d, spec, {"op": "speed", "chapter": 0, "index": 0, "speed": 0.5})
     assert p["meta"]["runtime_s"] == pytest.approx(was + footage, abs=0.05)
@@ -197,6 +198,7 @@ def stab(monkeypatch):
     if not OWN.exists():
         if not ff.has_filter("vidstabdetect"):
             pytest.skip("no ffmpeg with vid.stab here (desktop/scripts/ffmpeg.sh builds one)")
+        yield
         return
     monkeypatch.setattr(ff, "FFMPEG", str(OWN))
     ff.has_filter.cache_clear()
@@ -233,7 +235,7 @@ def test_steadying_takes_the_shake_out_and_keeps_the_clips_place(tmp_path, stab)
 
 def test_the_preview_gets_a_steadied_copy(cut, tmp_path, stab):
     d, spec = cut
-    takes = json.loads((d / "takes.json").read_text())
+    takes = json.loads((d / "takes.json").read_text(encoding="utf-8"))
     p = apply(d, spec, {"op": "lock", "chapter": 0, "index": 0, "locked": True})
     t = next(t for t in takes if t["id"] == slots(p)[0]["take"])
     proxy = d / t["proxy"]

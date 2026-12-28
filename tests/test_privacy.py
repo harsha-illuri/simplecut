@@ -106,7 +106,7 @@ def test_no_cloud_apis_in_code():
         re.I,
     )
     for path in (ROOT / "spike").rglob("*.py"):
-        assert not pattern.search(path.read_text()), f"cloud API reference in {path.name}"
+        assert not pattern.search(path.read_text(encoding="utf-8")), f"cloud API reference in {path.name}"
 
 
 def test_content_logs_never_reach_console(tmp_path, capsys):
@@ -122,7 +122,7 @@ def test_local_debug_writes_content_to_file_only(tmp_path, capsys):
     logs.setup(tmp_path, local_debug=True)
     logs.content("a toddler in a pink swimsuit")
     assert "toddler" not in capsys.readouterr().err
-    assert "toddler" in (tmp_path / "debug.log").read_text()
+    assert "toddler" in (tmp_path / "debug.log").read_text(encoding="utf-8")
     logs.setup(None)
 
 
@@ -139,7 +139,7 @@ def test_crash_prints_type_not_message(capsys):
 
 
 def test_footage_and_runs_are_gitignored():
-    ignore = (ROOT / ".gitignore").read_text().splitlines()
+    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     for entry in ("footage/", "runs/", "local.toml", "*.mp4", "*.MOV"):
         assert entry in ignore
 

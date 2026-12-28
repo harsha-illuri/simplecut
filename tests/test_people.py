@@ -1,6 +1,7 @@
 """People: faces grouped per event, named once, recognised in every event. Synthetic embeddings only."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -37,9 +38,9 @@ def event_with_faces(lib, name, people):
             seg = f"T{n:03d}.01"
             faces.append(face(f"{seg}#0", seg, f"T{n:03d}" if count > 1 else "T999", who))
             cat.append({"id": seg, "take": f"T{n:03d}", "start": 0, "end": 5, "desc": {"brief_fit": 4, "usable": True, "focus": "people"}})
-    (d / "faces.jsonl").write_text("".join(json.dumps(f) + "\n" for f in faces))
-    (d / "clusters.json").write_text(json.dumps(cluster(faces)))
-    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat))
+    (d / "faces.jsonl").write_text("".join(json.dumps(f) + "\n" for f in faces), encoding="utf-8")
+    (d / "clusters.json").write_text(json.dumps(cluster(faces)), encoding="utf-8")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
     lib.x("insert into jobs (kind, target, state, created) values ('analyze', ?, 'done', 0)", (e["id"],))
     return e
 
@@ -65,7 +66,7 @@ def test_name_once_and_be_recognised_in_another_event(lib):
 
     people = {p["name"]: p for p in lib.people.people()}
     assert people["Mia"]["events"] == sorted([tahoe["id"], party["id"]]) and people["Mia"]["segments"] == 9
-    assert people["Mia"]["face"].endswith("faces/T001.01#0.jpg")
+    assert Path(people["Mia"]["face"]).as_posix().endswith("faces/T001.01#0.jpg")
     assert lib.summary(party["id"])["people"] == ["Mia"] and lib.summary(party["id"])["new_people"] == 1
 
     lib.people.unname(party["id"], "c1")  # not her after all
@@ -78,9 +79,9 @@ def test_links_follow_the_faces_when_clusters_are_renumbered(lib):
     lib.people.name(e["id"], c_mum, name="Mum")
     # analysed again with more of Mum's faces: she is now the biggest cluster, c1
     d = lib.event_dir(e["id"])
-    faces = [json.loads(x) for x in (d / "faces.jsonl").read_text().splitlines()]
+    faces = [json.loads(x) for x in (d / "faces.jsonl").read_text(encoding="utf-8").splitlines()]
     faces += [face(f"T10{i}.01#0", f"T10{i}.01", f"T10{i}", MUM) for i in range(4)]
-    (d / "clusters.json").write_text(json.dumps(cluster(faces)))
+    (d / "clusters.json").write_text(json.dumps(cluster(faces)), encoding="utf-8")
     now = lib.people.event_clusters(e["id"])
     mum = next(c for c in now if c["person"])
     assert mum["face_count"] == 7 and mum["person"]["name"] == "Mum" and mum["how"] == "named"
@@ -105,7 +106,7 @@ def test_names_reach_the_planner(lib):
     lib.people.name(e["id"], "c1", name="Mia")
     p = lib.create_project("Film", [e["id"]])
     lib.assemble(p["id"])
-    rows = [json.loads(x) for x in (lib.project_dir(p["id"]) / "catalog.jsonl").read_text().splitlines()]
+    rows = [json.loads(x) for x in (lib.project_dir(p["id"]) / "catalog.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows[0]["names"] == ["Mia"]
     row = {**rows[0], "duration": 5.0, "time": None,
            "desc": {"people": [{"who": "toddler"}], "best_span": {"start": 0, "end": 3}, "focus": "people",
@@ -166,6 +167,6 @@ def test_starred_people_are_featured_by_default(lib):
     p = lib.create_project("Film", [e["id"]])
     prop, notes = check_proposal(json.loads(json.dumps(PROPOSAL)), CAT)
     (lib.project_dir(p["id"]) / "story-proposal.json").write_text(json.dumps(
-        {"proposal": prop, "questions": questions(prop, 0.3), "answers": {}, "notes": notes, "places_ceiling": 0.3}))
+        {"proposal": prop, "questions": questions(prop, 0.3), "answers": {}, "notes": notes, "places_ceiling": 0.3}), encoding="utf-8")
     assert lib.answer_story(p["id"], {})["spec"]["featured"] == ["Mia"]
     assert lib.answer_story(p["id"], {"featured": ["Mum"]})["spec"]["featured"] == ["Mum"]  # the story's choice wins

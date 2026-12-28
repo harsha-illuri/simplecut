@@ -95,7 +95,7 @@ def test_an_edit_and_the_ai_offer(tmp_path):
     project = {"title": "Island trip", "brief": "A week by the sea"}
     assert wording.run_suggest(Config(), d, project, spec, 0, 0, model=model) == {"offered": 3}
     assert "Island trip" in model.messages[1]["content"] and KEY in model.messages[1]["content"]
-    kept = json.loads((d / "titles.json").read_text())
+    kept = json.loads((d / "titles.json").read_text(encoding="utf-8"))
     assert kept["titles"][0] == {"text": "Salt and sand", "note": "", "theme": KEY} and kept["chapter"] == 0
     said = "The film: Island trip. With Ana. Filmed: June 3, 2025"
     ok = {"titles": [{"title": "Salt and sand", "note": "June 2025"}, {"title": "Ana by the sea", "note": "June 3"}]}

@@ -14,7 +14,7 @@ from fake_llama import FakeLlama, user_text
 from engine.api import create_app, host_of
 from engine.jobs import Runner, stage_describe, tonight
 from engine.library import Library, LibraryError
-from spike import ff, logs
+from spike import ff, links, logs
 from spike.audio import TAG_NAMES, run_audio
 from spike.config import Config, Endpoint
 
@@ -55,7 +55,7 @@ def test_events_and_sources(lib, footage, tmp_path):
     e = lib.create_event("Lake trip", "trip")
     assert e["analysis"] == "not_analysed" and e["sources"] == 0
     srcs = lib.add_sources(e["id"], [str(footage), str(footage)])  # the same folder twice: once
-    assert len(srcs) == 1 and (lib.event_dir(e["id"]) / "sources" / "card").is_symlink()
+    assert len(srcs) == 1 and links.is_link(lib.event_dir(e["id"]) / "sources" / "card")
     other = tmp_path / "other" / "card"
     (other / "x").mkdir(parents=True)
     (other / "x" / "d.mp4").write_bytes(b"y")
@@ -87,8 +87,8 @@ def test_the_event_page_lists_files_and_recordings(lib, footage):
                                                "duration": 12.0, "parts": [{"path": "card/DCIM/a.mp4", "offset": 0,
                                                                             "duration": 12.0}],
                                                "gps": None, "orientation": "landscape", "hdr": None, "key": "k",
-                                               "proxy": "proxies/T001.mp4"}]))
-    (d / "shots.jsonl").write_text(json.dumps({"id": "T001.01", "take": "T001", "start": 0, "end": 12}) + "\n")
+                                               "proxy": "proxies/T001.mp4"}]), encoding="utf-8")
+    (d / "shots.jsonl").write_text(json.dumps({"id": "T001.01", "take": "T001", "start": 0, "end": 12}) + "\n", encoding="utf-8")
     after = lib.event_files(e["id"])
     rec = after["recordings"][0]
     assert (rec["id"], rec["camera"], rec["segments"], rec["unusable"], rec["films"]) == ("T001", "Cam", 1, 0, [])
@@ -289,7 +289,7 @@ def test_real_stages_on_the_fixtures(lib, media):
     from engine import openings
     theme = next(iter(openings.themes()))
     lib.edit_plan(proj["id"], {"op": "title", "chapter": 0, "index": 0, "text": "Fixture film", "note": "March", "place": "opening", "theme": theme})
-    lib.edit_plan(proj["id"], {"op": "title", "chapter": len(json.loads((lib.project_dir(proj["id"]) / "plan.json").read_text())["chapters"]) - 1, "index": 0,
+    lib.edit_plan(proj["id"], {"op": "title", "chapter": len(json.loads((lib.project_dir(proj["id"]) / "plan.json").read_text(encoding="utf-8"))["chapters"]) - 1, "index": 0,
                                "text": "The end", "theme": theme})
     t1 = timeline(lib, proj["id"])
     opening = t1["clips"][0]["opening"]
@@ -390,11 +390,11 @@ def fake_workspace(lib, name, n=2):
         takes.append({"id": tid, "key": f"k{i}", "proxy": f"proxies/k{i}.mp4", "duration": 10.0})
         cat.append({"id": f"{tid}.01", "take": tid, "start": 0.0, "end": 8.0, "duration": 8.0,
                     "time": f"2026-07-1{i}T10:00:00+00:00", "desc": {"brief_fit": 4, "focus": "people"}})
-    (d / "takes.json").write_text(json.dumps(takes))
-    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat))
+    (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
     (d / "shots.jsonl").write_text("".join(json.dumps({"id": r["id"], "take": r["take"], "dup_of": None}) + "\n"
-                                           for r in cat))
-    (d / "audio.jsonl").write_text(json.dumps({"id": cat[0]["id"], "events": []}) + "\n")
+                                           for r in cat), encoding="utf-8")
+    (d / "audio.jsonl").write_text(json.dumps({"id": cat[0]["id"], "events": []}) + "\n", encoding="utf-8")
     lib.x("insert into jobs (kind, target, state, created) values ('analyze', ?, 'done', 0)", (e["id"],))
     return lib.event(e["id"])
 
@@ -413,17 +413,17 @@ def test_projects_and_assembling_their_events(lib):
 
     assert lib.assemble(p["id"]) == {"events": 1, "segments": 2, "minutes": 0.3}
     d = lib.project_dir(p["id"])
-    takes = json.loads((d / "takes.json").read_text())
+    takes = json.loads((d / "takes.json").read_text(encoding="utf-8"))
     assert [t["id"] for t in takes] == ["T001", "T002"]  # one event keeps its ids
     assert takes[0]["proxy"] == str((lib.event_dir(a["id"]) / "proxies/k1.mp4").resolve())
 
     p = lib.update_project(p["id"], events=[a["id"], b["id"]], title="Summer")
     assert p["title"] == "Summer" and p["events"] == [a["id"], b["id"]]
     assert lib.assemble(p["id"])["segments"] == 3
-    ids = [json.loads(x)["id"] for x in (d / "catalog.jsonl").read_text().splitlines()]
+    ids = [json.loads(x)["id"] for x in (d / "catalog.jsonl").read_text(encoding="utf-8").splitlines()]
     assert ids == ["AT001.01", "AT002.01", "BT001.01"]
-    shots = [json.loads(x) for x in (d / "shots.jsonl").read_text().splitlines()]
-    assert shots[2]["take"] == "BT001" and json.loads((d / "audio.jsonl").read_text().splitlines()[1])["id"] == "BT001.01"
+    shots = [json.loads(x) for x in (d / "shots.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert shots[2]["take"] == "BT001" and json.loads((d / "audio.jsonl").read_text(encoding="utf-8").splitlines()[1])["id"] == "BT001.01"
     (d / "takes.json").unlink()
     takes = lib.takes(p["id"])  # assembles when needed; paths are absolute
     assert [t["id"] for t in takes] == ["AT001", "AT002", "BT001"] and all(Path(t["proxy"]).is_absolute() for t in takes)
@@ -444,7 +444,7 @@ def test_story_answers_apply_without_a_model(lib):
     prop, notes = check_proposal(json.loads(json.dumps(PROPOSAL)), CAT)
     qs = questions(prop, 0.3)
     (lib.project_dir(p["id"]) / "story-proposal.json").write_text(json.dumps(
-        {"proposal": prop, "questions": qs, "answers": {}, "notes": notes, "places_ceiling": 0.3}))
+        {"proposal": prop, "questions": qs, "answers": {}, "notes": notes, "places_ceiling": 0.3}), encoding="utf-8")
     with pytest.raises(LibraryError):
         lib.answer_story(p["id"], {"colour": "red"})
     s = lib.answer_story(p["id"], {"tone": "calm", "chapters": [0]})
@@ -481,7 +481,7 @@ def test_project_jobs_need_analysed_events_and_a_story(lib, footage):
     assert [s["name"] for s in job["stages"]] == ["assemble", "story"]
     runner.run_until_idle()
     assert runner.job(job["id"])["state"] == "done" and [x[0] for x in log] == ["assemble", "story"]
-    (lib.project_dir(p["id"]) / "story.toml").write_text("")
+    (lib.project_dir(p["id"]) / "story.toml").write_text("", encoding="utf-8")
     runner.project_job("plan", p["id"])
     runner.project_job("render", p["id"], {"music": "/m.mp3", "music_level": 0.2})
     runner.run_until_idle()

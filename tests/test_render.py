@@ -75,7 +75,7 @@ def test_render_baseline_plan(media, fixture_catalog):
     snapped = np.array([c["snapped"] for c in report["timeline"]])
     assert snapped.any() and np.abs(ends - np.round(ends * 2) / 2)[snapped].max() < 0.1
     # Clips stay inside their shots.
-    segs = {json.loads(l)["id"]: json.loads(l) for l in (cfg.run_dir / "shots.jsonl").read_text().splitlines()}
+    segs = {json.loads(l)["id"]: json.loads(l) for l in (cfg.run_dir / "shots.jsonl").read_text(encoding="utf-8").splitlines()}
     for c in report["timeline"]:
         s = segs[c["shot"]]
         end = max(x["end"] for x in segs.values() if (x["take"], x["shot_index"]) == (s["take"], s["shot_index"]))
@@ -94,7 +94,7 @@ def test_merged_clip_keeps_its_full_length_across_windows(tmp_path):
                        shot_index=shot_index, portrait=False, luma=100.0, sharpness=100.0, motion=1.0, hashes=[])
 
     segs = [seg(1, 0.0, 0), seg(2, 8.0, 0), seg(3, 16.0, 1)]  # a real cut at 16 s
-    (tmp_path / "shots.jsonl").write_text("".join(json.dumps(dataclasses.asdict(s)) + "\n" for s in segs))
+    (tmp_path / "shots.jsonl").write_text("".join(json.dumps(dataclasses.asdict(s)) + "\n" for s in segs), encoding="utf-8")
     plan = {"chapters": [{"slots": [{"shot": "T001.01", "take": "T001", "take_in": 5.0, "take_out": 14.0}]}]}
     (c,) = clips_from_plan(plan, tmp_path)
     assert (c.shot_start, c.shot_end) == (0.0, 16.0)  # the whole shot, not just its first window

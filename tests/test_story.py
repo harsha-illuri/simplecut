@@ -48,7 +48,7 @@ def test_defaults_make_a_spec_that_loads(tmp_path):
     assert len(spec.chapters) == 3 and spec.must_include == ["seeing the lighthouse (shots T001.01)"]
     assert spec.places_share_min <= ceiling  # never more than the footage can supply
     f = tmp_path / "story.toml"
-    f.write_text(spec_toml(spec, "Trip"))
+    f.write_text(spec_toml(spec, "Trip"), encoding="utf-8")
     loaded = Spec.load(f)
     assert loaded.chapters == spec.chapters and loaded.must_include == spec.must_include
     assert "- Arrival (2026-03-01): first look" in loaded.render()
@@ -69,7 +69,7 @@ def test_a_story_saved_with_the_old_words_keeps_its_answer(tmp_path):
     qs = questions(p, 0.5)
     want = apply_answers(p, qs, {"balance": "mostly people"}, 0.5)
     old = json.dumps({"questions": qs, "answers": {"balance": "mostly people"}}).replace("mostly people", "mostly family")
-    (tmp_path / "s.json").write_text(old)
+    (tmp_path / "s.json").write_text(old, encoding="utf-8")
     data = load_proposal(tmp_path / "s.json")
     assert "family" not in json.dumps(data)
     assert apply_answers(p, data["questions"], data["answers"], 0.5) == want
@@ -97,7 +97,7 @@ def test_tiny_days_fold_in_and_big_merged_days_are_flagged():
 
 def test_run_story_writes_spec_and_questions(cfg):
     cfg.run_dir.mkdir(parents=True)
-    (cfg.run_dir / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in CAT))
+    (cfg.run_dir / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in CAT), encoding="utf-8")
 
     def respond(payload, i):
         assert payload["response_format"]["json_schema"]["schema"] == PROPOSAL_SCHEMA
@@ -108,7 +108,7 @@ def test_run_story_writes_spec_and_questions(cfg):
         spec, out = run_story(cfg, "A week by the sea.", model=LocalModel(Endpoint(name="f", url=fake.url)))
         assert len(fake.requests) == 2  # day 2026-03-03 has 1.5 min and no chapter: one round of feedback
         assert "2026-03-03 (1.5 min of footage) is in no chapter" in fake.requests[1]["messages"][-1]["content"]
-    saved = json.loads((cfg.run_dir / "story-proposal.json").read_text())
+    saved = json.loads((cfg.run_dir / "story-proposal.json").read_text(encoding="utf-8"))
     assert [q["id"] for q in saved["questions"]][0] == "balance"
     assert saved["notes"][0] == "model fixed on feedback: 1 problems"
     assert Spec.load(cfg.run_dir / "story.toml").chapters == spec.chapters

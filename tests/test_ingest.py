@@ -19,7 +19,7 @@ pytestmark = pytest.mark.slow
 
 
 def _media(cfg):
-    return {m["path"]: m for m in map(json.loads, (cfg.run_dir / "media.jsonl").read_text().splitlines())}
+    return {m["path"]: m for m in map(json.loads, (cfg.run_dir / "media.jsonl").read_text(encoding="utf-8").splitlines())}
 
 
 def test_probe_matches_manifest(media, ingested):
