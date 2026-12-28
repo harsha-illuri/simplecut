@@ -2,7 +2,7 @@
 
 **Describe the film. SimpleCut edits it.**
 
-SimpleCut is a Mac app that turns a folder of videos into a finished film with music. You say what you want in your own
+SimpleCut is an app for Mac and Windows that turns a folder of videos into a finished film with music. You say what you want in your own
 words. An AI that runs on your own computer watches every clip, picks the moments worth keeping, puts them in order and
 cuts them to a song. You don't need to know how to edit.
 
@@ -13,12 +13,14 @@ cuts them to a song. You don't need to know how to edit.
   shaky, too dark, or filmed in a pocket.
 - **Change anything.** Swap a clip, drag it longer, fix its color, slow it down, open with an animated title, or ask in plain words.
 - **Works with log footage.** Add your camera's LUT, and the AI and your film both see real color.
-- **Private.** The AI runs on your Mac. There's no account and nothing to upload, and your original videos are never changed.
+- **Private.** The AI runs on your own computer. There's no account and nothing to upload, and your original videos are never changed.
 - **Free and open source.** No cost per film, no watermark. Once the AI is downloaded, it works offline.
 
 ![Asking for a change in plain words](docs/images/change.webp)
 
 ## Install
+
+### Mac
 
 You need a Mac with Apple silicon (M1 or later) and macOS 15 or later.
 
@@ -43,15 +45,30 @@ The second line tells macOS you trust this copy. Only do that with a file you go
 yourself (below).
 </details>
 
+### Windows
+
+You need 64-bit Windows 10 or 11, and 2 GB of free space for the app. A graphics card with 8 GB or more lets the AI run on
+the same PC. SimpleCut is new on Windows and has only been tested on one PC, with an NVIDIA card.
+
+1. Download the `.exe` from the [latest release](https://github.com/harsha-illuri/simplecut/releases/latest) and open it.
+2. Windows says it protected your PC, because SimpleCut isn't signed with a paid certificate. Click **More info**, then
+   **Run anyway**. Only do that with a file you got from this page.
+3. SimpleCut installs for you alone, without an administrator's password, and opens. Nothing else needs installing.
+
+To check the download first, run `Get-FileHash` on it in PowerShell and compare with the `.sha256` file in the release. To remove
+SimpleCut, use **Settings › Apps**. Your library and the AI stay in `%LOCALAPPDATA%\SimpleCut` until you delete that folder.
+
 ### The AI
 
-SimpleCut suggests a model that suits your Mac's memory and downloads it for you. You can pause the download and carry on.
+SimpleCut suggests a model that suits your computer and downloads it for you. You can pause the download and carry on.
 
-| Your Mac's memory | Model | Download |
-| --- | --- | --- |
-| 48 GB or more | Qwen3.6 35B | 24 GB |
-| 16 GB to 47 GB | Qwen3.5 9B | 7.5 GB |
-| Less than 16 GB | Connect another computer (below) | 1 GB |
+| Your Mac's memory | Your PC | Model | Download |
+| --- | --- | --- | --- |
+| 48 GB or more | 24 GB graphics card, 48 GB of memory | Qwen3.6 35B | 24 GB |
+| 16 GB to 47 GB | 8 GB graphics card, 16 GB of memory | Qwen3.5 9B | 7.5 GB |
+| Less than 16 GB | Less than that | Connect another computer (below) | 1 GB |
+
+On a PC with a recent NVIDIA card, 2.1 GB more makes the rest of the analysis use the card too.
 
 On a MacBook with an M5 Pro, looking at one shot takes about 4 to 5 seconds. An hour of footage is several hundred shots,
 so start it and do something else.
@@ -60,7 +77,7 @@ You can also use another computer that runs an OpenAI-compatible server with a v
 Studio): add it in **Settings › Machines**. If it's outside your home network, SimpleCut shows what would be sent there and
 asks you first.
 
-## What leaves your Mac
+## What leaves your computer
 
 Not your videos, unless you connect a computer or a service elsewhere yourself. SimpleCut goes online to:
 
@@ -72,8 +89,8 @@ The first two have a switch in **Settings › Privacy**. There are no analytics.
 
 ## Good to know
 
-This is an early version, made and tested mostly on one Mac. It reads MP4, MOV, M4V, MTS and MKV, and saves MP4 from 720p
-to 4K. The AI makes mistakes: watch the first cut and change what's wrong. Windows isn't supported yet.
+This is an early version, made and tested mostly on one Mac and one PC. It reads MP4, MOV, M4V, MTS and MKV, and saves MP4 from 720p
+to 4K. The AI makes mistakes: watch the first cut and change what's wrong.
 [Tell me what broke](https://github.com/harsha-illuri/simplecut/issues), but please don't attach private videos.
 
 ## How it works
@@ -91,13 +108,13 @@ arithmetic. [How SimpleCut works](docs/architecture.md) explains the parts and w
 
 ## Build it yourself
 
-You need [uv](https://docs.astral.sh/uv/), Node 24 or later, [pnpm](https://pnpm.io), ffmpeg, and Xcode 26 or later.
+You need [uv](https://docs.astral.sh/uv/), Node 24 or later, [pnpm](https://pnpm.io) and ffmpeg. On a Mac, also Xcode 26 or later.
 
 ```sh
 uv sync --extra ml --extra audio
 cd desktop && pnpm install
 pnpm dev      # run it
-pnpm dist     # build the .dmg, with Python and ffmpeg inside
+pnpm dist     # build the .dmg, or on Windows the .exe, with Python and ffmpeg inside
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the rules.

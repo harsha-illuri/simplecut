@@ -8,16 +8,18 @@ pnpm install
 npx electron --version        # downloads Electron the first time
 pnpm demo                     # opens the player on synthetic clips
 pnpm dev                      # the app, on your own library
-pnpm dist                     # an installable app: dist/SimpleCut-<version>-<commit>.dmg
+pnpm dist                     # an installable app: dist/SimpleCut-<version>-<commit>.dmg, or .exe on Windows
 pnpm design                   # after changing tokens.json or an icon
 pnpm test                     # everything, in the background: nothing appears on screen (about 6 minutes)
 LONG=1 pnpm test              # also plays a full-length film (about 8 minutes more)
 ```
 
-`SIMPLECUT_APP=release/mac-arm64/SimpleCut.app/Contents/MacOS/SimpleCut pnpm exec playwright test app` tests the packed app.
+`SIMPLECUT_APP=release/mac-arm64/SimpleCut.app/Contents/MacOS/SimpleCut pnpm exec playwright test app` tests the packed app
+(`release/win-unpacked/SimpleCut.exe` on Windows).
 
 `pnpm dist` first builds what goes inside the app, in `vendor/`: ffmpeg (`scripts/ffmpeg.sh`, once) and a Python with the
-engine and its libraries (`scripts/engine.sh`). It needs Xcode's command line tools and uv.
+engine and its libraries (`scripts/engine.sh`). It needs Xcode's command line tools and uv. On Windows `scripts/engine.py` does
+both, needs only uv, and downloads ffmpeg instead of building it.
 
 Tests make their own synthetic clips in `tests/media` (needs ffmpeg). Never point them at real footage.
 

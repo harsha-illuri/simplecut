@@ -1,13 +1,16 @@
 # Software, models and pictures by others
 
 SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Inside the app, full license texts are in
-`SimpleCut.app/Contents/Resources/licenses`, `…/Resources/engine/licenses`, and beside each Python library.
+`SimpleCut.app/Contents/Resources/licenses`, `…/Resources/engine/licenses`, and beside each Python library. On Windows they're in
+`resources\licenses` and `resources\engine\licenses`, in the folder SimpleCut is installed in.
 
 ## Inside the app
 
 | What | License |
 | --- | --- |
 | [FFmpeg](https://ffmpeg.org) 8.1.4, with x264, zimg and vid.stab | GPL-3.0 (as built here), GPL-2.0-or-later, WTFPL, GPL-2.0-or-later |
+| On Windows: [FFmpeg 8.1.2](https://github.com/GyanD/codexffmpeg/releases/tag/8.1.2), the "essentials" build by [Gyan Doshi](https://www.gyan.dev/ffmpeg/builds/), with x264, x265, zimg, vid.stab and others its `README-ffmpeg.txt` lists | GPL-3.0 |
+| On Windows: Microsoft's C++ runtime, from [msvc-runtime](https://pypi.org/project/msvc-runtime/) | Microsoft's redistributable license |
 | [Electron](https://www.electronjs.org) and Chromium | MIT; Chromium's many are in `LICENSES.chromium.html` |
 | [React](https://react.dev), [TanStack Query](https://tanstack.com/query) | MIT |
 | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
@@ -27,7 +30,8 @@ SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Insid
 `uv.lock` and `desktop/pnpm-lock.yaml` name every library and its exact version.
 
 **Source code.** Every release has the exact sources of FFmpeg, x264, zimg and vid.stab attached. `desktop/scripts/ffmpeg.sh` builds
-them.
+them. The Windows FFmpeg is made from [this commit](https://github.com/FFmpeg/FFmpeg/commit/38b88335f9); its maker's
+[scripts and library versions](https://www.gyan.dev/ffmpeg/builds/) say how. `desktop/scripts/engine.py` names the exact file and its checksum.
 
 ## Downloaded when you use them
 
@@ -39,6 +43,7 @@ them.
 | AST, for sounds | huggingface.co/MIT | BSD-3-Clause |
 | Whisper small, for speech | huggingface.co/Systran | MIT |
 | Beat This model | cloud.cp.jku.at | MIT |
+| PyTorch for NVIDIA cards, on Windows | download.pytorch.org | BSD-3-Clause; NVIDIA's CUDA license |
 
 ## Pictures
 

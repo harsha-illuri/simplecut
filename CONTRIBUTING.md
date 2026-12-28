@@ -18,6 +18,11 @@ uv run pytest -q -m "not slow"         # without making videos
 cd desktop && pnpm test                # the app, about 9 minutes, without opening windows
 ```
 
+On Windows the same commands work in PowerShell and in Git Bash. ffmpeg has to be on your `PATH`: `winget install Gyan.FFmpeg`, or
+`uv run --no-project --python 3.12 desktop/scripts/engine.py ffmpeg`, which puts the one that ships with the app in
+`desktop/vendor/ffmpeg`. The tests for the app always use that one. What differs from a Mac is in `spike/system.py` and
+`spike/links.py`; ask those instead of the platform, and always say `encoding="utf-8"`.
+
 `desktop/README.md` explains the app's folders. Controls, colors and words follow `DESIGN.md`; a test checks most of it.
 
 ## Your contribution's license
