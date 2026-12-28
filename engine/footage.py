@@ -23,7 +23,7 @@ from typing import Callable
 
 from spike import links
 from spike.files import read_text, write_text
-from spike.system import MAC, file_name, replace
+from spike.system import MAC, file_name, replace_file
 from spike.describe import DESCRIBED
 from spike.ingest import TAKES_PARTIAL, VIDEO_EXTS, find_media
 
@@ -407,7 +407,7 @@ def copy_file(src: Path, dst: Path, tick: Callable[[int], None]) -> None:
             if tmp.stat().st_size != st.st_size:
                 raise OSError("the copy is incomplete")
         os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
-        replace(tmp, dst)
+        replace_file(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from spike.system import replace
+from spike.system import replace_file
 
 from engine import openings
 
@@ -163,5 +163,5 @@ def picture(title: dict, w: int, h: int, folder: Path) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp")
         tmp.write_bytes(draw(title, w, h))
-        replace(tmp, out)
+        replace_file(tmp, out)
     return out

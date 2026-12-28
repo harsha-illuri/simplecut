@@ -65,7 +65,7 @@ def file_name(title: str, otherwise: str) -> str:
 
 # --- files -------------------------------------------------------------------------------
 
-def replace(src: Path, dst: Path) -> None:
+def replace_file(src: Path, dst: Path) -> None:
     """src.replace(dst). Windows refuses while another program has either file open, which passes in a moment: the app
     is reading it, or a virus scanner is."""
     for wait in (0.01, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.5) if WINDOWS else ():

@@ -13,7 +13,7 @@ from spike.files import read_text
 from spike import ff
 from spike.ingest import encoder_args
 from spike.render import steady_filters, steady_span
-from spike.system import replace
+from spike.system import replace_file
 
 
 def possible() -> bool:
@@ -63,7 +63,7 @@ def _make(project_dir: Path, slot: dict, take: dict) -> Path | None:
         ff.ffmpeg(*source, "-an", "-vf", f"fps=30,{seen}", "-f", "null", "-")
         ff.ffmpeg(*source, "-vf", f"fps=30,{moved},format=yuv420p", *encoder_args("libx264"), "-g", "30",
                   "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp)
-        replace(tmp, out)
+        replace_file(tmp, out)
     finally:
         trf.unlink(missing_ok=True)
         tmp.unlink(missing_ok=True)

@@ -26,7 +26,7 @@ from pathlib import Path
 from spike.files import read_text, write_text, writing
 from spike import ff, links, logs
 from spike.config import Config, load_config
-from spike.system import replace
+from spike.system import replace_file
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mts", ".mkv"}
 SKIP_EXTS = {".lrf", ".insv", ".thm"}  # previews and unstitched 360 files
@@ -538,7 +538,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", tmp,
     )
-    replace(tmp, out)
+    replace_file(tmp, out)
 
 
 # --- driver ---------------------------------------------------------------

@@ -18,7 +18,7 @@ import numpy as np
 
 from spike.files import read_text
 from spike import ff
-from spike.system import replace
+from spike.system import replace_file
 
 VERSION = 1  # part of a table's file name: change it when the math changes
 SIZE = 33
@@ -131,7 +131,7 @@ def cube(values: dict, folder: Path) -> Path:
             with tmp.open("w", encoding="utf-8") as f:
                 f.write(f"LUT_3D_SIZE {SIZE}\n")
                 np.savetxt(f, _table(key).reshape(-1, 3), fmt="%.6f")
-            replace(tmp, out)
+            replace_file(tmp, out)
     return out
 
 

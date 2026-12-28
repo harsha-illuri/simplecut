@@ -31,7 +31,7 @@ from spike.config import Config, load_config
 from spike.files import read_text, write_text
 from spike.ingest import MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
-from spike.system import WINDOWS, replace
+from spike.system import WINDOWS, replace_file
 
 FPS = 30
 # The video chip reads the originals too. Not on Windows: there ffmpeg picks DXVA2, which now and then never finished,
@@ -406,7 +406,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     done = out_dir / "film.mp4"  # the last export stays whole until this one is finished
     mix(joined, music, done, total, natural, duck, music_level, duck_ratio, tag=tag)
     logs.progress("mix", steps, steps)
-    replace(done, final)
+    replace_file(done, final)
     shutil.rmtree(out_dir)
 
     real = float(ff.probe(final)["format"]["duration"])

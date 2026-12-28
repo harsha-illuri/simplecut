@@ -27,7 +27,7 @@ from pathlib import Path
 from spike.files import read_text
 from spike import logs
 from spike.config import load_config
-from spike.system import alive, children_end_with_me, replace
+from spike.system import alive, children_end_with_me, replace_file
 
 from engine.jobs import Runner
 from engine.library import Library, default_library, LibraryError
@@ -54,7 +54,7 @@ def write_engine_file(lib: Library, port: int, token: str) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump({"port": port, "token": token, "pid": os.getpid()}, f)
     os.chmod(tmp, 0o600)
-    replace(tmp, path)
+    replace_file(tmp, path)
     return path
 
 

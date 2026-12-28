@@ -28,7 +28,7 @@ from typing import Callable
 from spike.files import read_text
 from spike import logs
 from spike.config import Config
-from spike.system import MAC, WINDOWS, file_name, on_battery, replace as replace_file, stay_awake
+from spike.system import MAC, WINDOWS, file_name, on_battery, replace_file, stay_awake
 
 from engine.library import Library, LibraryError
 

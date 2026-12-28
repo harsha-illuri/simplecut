@@ -37,7 +37,7 @@ import httpx
 
 from spike import logs, models, system
 from spike.files import read_text, write_text
-from spike.system import MAC, WINDOWS, replace
+from spike.system import MAC, WINDOWS, replace_file
 
 REPO = "ggml-org/llama.cpp"
 API = f"https://api.github.com/repos/{REPO}/releases"
@@ -202,7 +202,7 @@ class Llama:
             if not (inner / SERVER).is_file():
                 raise LlamaError("the llama.cpp download doesn't have a server in it")
             shutil.rmtree(self.dir / rel.build, ignore_errors=True)
-            replace(inner, self.dir / rel.build)
+            replace_file(inner, self.dir / rel.build)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             packed.unlink(missing_ok=True)

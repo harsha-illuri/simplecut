@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from spike.files import read_text
-from spike.system import WINDOWS, movies_dir, replace as replace_file
+from spike.system import WINDOWS, movies_dir, replace_file
 from spike.config import Config, Endpoint, NonLocalEndpointError, check_endpoint, endpoint_host, is_private_host
 
 CHOICES = {

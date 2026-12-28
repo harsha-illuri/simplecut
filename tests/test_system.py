@@ -48,7 +48,7 @@ def test_a_file_someone_reads_is_replaced_when_they_finish(tmp_path):
     b.write_text("old", encoding="utf-8")
     reading = b.open(encoding="utf-8")
     threading.Timer(0.3, reading.close).start()
-    system.replace(a, b)
+    system.replace_file(a, b)
     assert b.read_text(encoding="utf-8") == "new"
 
 

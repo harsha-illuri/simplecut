@@ -166,7 +166,7 @@ class Music:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_text(json.dumps({"at": time.time(), "results": results}), encoding="utf-8")
-        system.replace(tmp, f)
+        system.replace_file(tmp, f)
         return results
 
     def _marked(self, found: list[dict], instrumental: bool = False) -> list[dict]:
@@ -306,7 +306,7 @@ class Music:
             raise KeyError(openverse_id)
         tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_bytes(data)
-        system.replace(tmp, f)
+        system.replace_file(tmp, f)
         none.unlink(missing_ok=True)
         return data, image_type(data)
 

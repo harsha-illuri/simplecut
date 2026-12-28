@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from spike.system import WINDOWS, replace
+from spike.system import WINDOWS, replace_file
 
 
 @contextmanager
@@ -18,7 +18,7 @@ def writing(path: Path):
     try:
         with tmp.open("w", encoding="utf-8") as f:
             yield f
-        replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 

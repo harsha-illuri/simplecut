@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from spike.files import read_text
 from spike import ff
-from spike.system import replace
+from spike.system import replace_file
 
 HERE = Path(__file__).parent
 ART = HERE / "art"
@@ -455,7 +455,7 @@ def preview(title: dict, count: int, folder: Path) -> Path:
         ff.feed(frames(title["theme"], title["text"], title["note"], card, 1280, 720, count), 1280, 720, FPS,
                 "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
-        replace(tmp, out)
+        replace_file(tmp, out)
         for old in sorted(folder.glob("opening-*.mp4"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
             old.unlink(missing_ok=True)
     return out

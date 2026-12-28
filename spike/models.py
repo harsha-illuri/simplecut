@@ -24,7 +24,7 @@ import httpx
 
 from spike import logs
 from spike.config import DownloadBlocked, default_models_dir, downloads_allowed
-from spike.system import nvidia, replace
+from spike.system import nvidia, replace_file
 
 Tick = Callable[[int], None]  # bytes that just arrived; may raise logs.Stopped
 CHUNK = 1 << 20
@@ -240,7 +240,7 @@ def _unpack(d: Path, f: File, tick: Tick) -> None:
             if not part.filename.startswith(("torch/include/", "torch/share/")) and not part.filename.endswith(".lib"):  # for building with it
                 z.extract(part, new)
                 tick(0)
-    replace(new, d / f.sha256[:12])
+    replace_file(new, d / f.sha256[:12])
     (d / f.name).unlink(missing_ok=True)
 
 
@@ -278,7 +278,7 @@ def download(url: str, to: Path, size: int, sha256: str, tick: Tick = lambda n: 
         if part.stat().st_size != size or _sha256(part, tick) != sha256:
             part.unlink()
             raise DownloadFailed("a file arrived damaged and was deleted. Resume downloads it again")
-        replace(part, to)
+        replace_file(part, to)
     return to
 
 
