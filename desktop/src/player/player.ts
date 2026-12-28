@@ -424,12 +424,12 @@ export class FilmPlayer {
     const input = new Input({ source: new UrlSource(url, { maxCacheSize: 16 << 20 }), formats: ALL_FORMATS })
     const video = input.getPrimaryVideoTrack()
     const sink = (poolSize: number) => video.then(async (t) => t && await t.canDecode()
-      ? new CanvasSink(t, { ...inside(t.displayWidth, t.displayHeight), fit: 'fill', poolSize }) : null)
+      ? new CanvasSink(t, { ...inside(t.displayWidth, t.displayHeight), fit: 'fill', poolSize }) : null).catch(closed)  // closed before anything asked for it
     const s: Source = {
       input,
       video: sink(FRAMES_AHEAD + 4),
       still: sink(2),
-      sound: input.getPrimaryAudioTrack().then(async (t) => t && await t.canDecode() ? new AudioBufferSink(t) : null),
+      sound: input.getPrimaryAudioTrack().then(async (t) => t && await t.canDecode() ? new AudioBufferSink(t) : null).catch(closed),
     }
     this.sources.set(url, s)
     return s
