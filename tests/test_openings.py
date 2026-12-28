@@ -36,6 +36,21 @@ def test_every_opening_is_whole():
                 assert part.mode == "RGBA" and part.size == (p["w"], p["h"]), key
 
 
+def test_no_cut_edge_comes_into_the_frame():
+    """A branch that the frame cuts off never swings so far in that its straight cut shows."""
+    for key in openings.themes():
+        o = openings.Opening(key, "x", "", 480, 270, 5)
+        for p in o.parts:
+            left, right = p["x"] < 1, p["x"] + p["w"] > o.w - 1
+            if left == right:
+                continue
+            x = p["x"] if left else p["x"] + p["w"]
+            for t in np.arange(0, 5, 0.1):
+                m = o._keep_out(p, o._move(p, t)[0])
+                ends = [m[0, 0] * x + m[0, 1] * y + m[0, 2] for y in (p["y"], p["y"] + p["h"])]
+                assert max(ends) < 0.01 if left else min(ends) > o.w - 0.01, (key, p["n"], round(float(t), 1))
+
+
 def test_a_frame_depends_only_on_its_time():
     o = openings.Opening(KEY, "The long way home", "June 2025", 640, 360, 5)
     a, b = o.frame(4.0), o.frame(0.0)
