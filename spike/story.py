@@ -37,11 +37,13 @@ from spike.audio import load_audio
 from spike.config import Config, load_config
 from spike.describe import load_catalog
 from spike.llm import LocalModel, ModelError
-from spike.plan import Spec, lively, sound_text
+from spike.shots import load_segments
+from spike.plan import Spec, link_windows, lively, sound_text, worth_showing
 
 DIGEST_MAX_PER_DAY = 40
 DIGEST_MIN_PER_DAY = 6    # always show a day's best few, even when none is "notable"
 BIG_DAY_MIN = 3.0         # a day with this many minutes of footage gets its own chapter
+MOST_MIN = 30.0  # a film left to find its own length stops here
 TINY_DAY_MIN = 1.0        # a day with less footage folds into the nearest chapter
 
 PROPOSAL_SCHEMA: dict = {
@@ -102,6 +104,8 @@ Propose the film's story spec:
 Reply with one JSON object only."""
 
 BALANCE = {"mostly people": 0.10, "an even mix": 0.30, "mostly places and sights": 0.50}
+AUTO = [0, 0]  # the answer to "how long": as long as it needs
+LONG = "How long should it be?"
 SPLIT = "How should the film split between people and places?"
 SHAPES = ["chronological, day by day in the order things happened",
           "by theme (beaches, food, celebrations) rather than by day"]
@@ -209,6 +213,8 @@ def check_proposal(p: dict, catalog: list[dict]) -> tuple[dict, list[str]]:
             continue
         must.append({"moment": m["moment"], "shots": shots})
     lo, hi = sorted((max(1.0, p["minutes"]["min"]), max(1.0, p["minutes"]["max"])))
+    if not p["minutes"]["max"]:
+        lo = hi = 0
     return {**p, "chapters": chapters, "must_haves": must, "minutes": {"min": lo, "max": hi}}, notes
 
 
@@ -259,7 +265,7 @@ def questions(p: dict, ceiling: float, prefer_balance: str | None = None) -> lis
         {"id": "tone", "kind": "one", "question": "What tone?",
          "options": TONES + ([p["tone"]] if p["tone"] and p["tone"] not in TONES else []),
          "default": p["tone"] if p["tone"] else TONES[0]},
-        {"id": "minutes", "kind": "range", "question": "How long, in minutes?",
+        {"id": "minutes", "kind": "range", "question": LONG,
          "default": [p["minutes"]["min"], p["minutes"]["max"]]},
     ]
     return qs
@@ -270,6 +276,8 @@ def load_proposal(path: Path) -> dict:
     data = json.loads(path.read_text())
     new = lambda v: "mostly people" if v == "mostly family" else v
     for q in data["questions"]:
+        if q["id"] == "minutes":
+            q["question"] = LONG
         if q["id"] == "balance":
             q |= {"question": SPLIT, "default": new(q["default"]), "options": [new(o) for o in q["options"]]}
     if "balance" in data.get("answers", {}):
@@ -285,6 +293,9 @@ def apply_answers(p: dict, qs: list[dict], answers: dict, ceiling: float) -> Spe
     share = BALANCE.get(pick["balance"], 0.3)
     lo_share = round(min(share, ceiling), 2)
     lo_min, hi_min = sorted(float(x) for x in pick["minutes"])
+    auto = not hi_min
+    if auto:
+        lo_min, hi_min = enough(p, sorted(keep_ch))
     chapters = [{"name": p["chapters"][i]["name"], "days": p["chapters"][i]["days"],
                  "hint": p["chapters"][i]["hint"]} for i in sorted(keep_ch)]
     must = []
@@ -293,7 +304,31 @@ def apply_answers(p: dict, qs: list[dict], answers: dict, ceiling: float) -> Spe
         must.append(f"{m['moment']} (shots {', '.join(m['shots'])})")
     return Spec(min_minutes=lo_min, max_minutes=hi_min, places_share_min=lo_share,
                 places_share_max=round(min(0.6, max(lo_share + 0.2, share + 0.15)), 2),
-                chapters=chapters, must_include=must, tone=pick["tone"], shape=pick["shape"])
+                chapters=chapters, must_include=must, tone=pick["tone"], shape=pick["shape"], auto_length=auto)
+
+
+def worth(run_dir: Path) -> dict[str, float]:
+    """Seconds worth showing per shooting day (spike.plan.worth_showing), from the run's catalogue."""
+    return {d: round(s, 1) for d, s in worth_showing(heard(run_dir)).items()}
+
+
+def heard(run_dir: Path) -> list[dict]:
+    """The catalogue with each segment's sound and what carries straight on into the next."""
+    catalog, sounds = load_catalog(run_dir), load_audio(run_dir)
+    for r in catalog:
+        if r["id"] in sounds:
+            r["audio"] = sounds[r["id"]]
+    if (run_dir / "shots.jsonl").exists():
+        link_windows(catalog, {s.id: s.shot_index for s in load_segments(run_dir, include_junk=True)})
+    return catalog
+
+
+def enough(p: dict, chapters: list[int]) -> tuple[float, float]:
+    """About how many minutes these chapters need for everything worth showing."""
+    days = {d for i in chapters for d in p["chapters"][i]["days"]}
+    need = sum(s for d, s in p.get("worth", {}).items() if d in days) / 60 or 8.0
+    need = min(MOST_MIN, max(0.5, need))
+    return round(need * 0.5, 1), round(need * 1.2, 1)
 
 
 def spec_toml(spec: Spec, title: str) -> str:
@@ -302,7 +337,7 @@ def spec_toml(spec: Spec, title: str) -> str:
     lines = [f"# Story spec for {title!s}, proposed by spike.story; edit freely.", "",
              f"min_minutes = {spec.min_minutes:g}", f"max_minutes = {spec.max_minutes:g}",
              f"places_share_min = {spec.places_share_min:g}", f"places_share_max = {spec.places_share_max:g}",
-             f"tone = {q(spec.tone)}", f"shape = {q(spec.shape)}",
+             *(["auto_length = true"] if spec.auto_length else []), f"tone = {q(spec.tone)}", f"shape = {q(spec.shape)}",
              "must_include = [" + "".join(f"\n    {q(m)}," for m in spec.must_include) + "\n]",
              f"featured = {q(spec.featured)}", ""]
     for c in spec.chapters:
@@ -317,11 +352,7 @@ def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: 
               minutes: tuple[float, float] | None = None, prefer_balance: str | None = None) -> tuple[Spec, dict]:
     """minutes, when given (the project's length), overrides the range the model read from the brief."""
     run_dir = cfg.run_dir
-    catalog = load_catalog(run_dir)
-    sounds = load_audio(run_dir)
-    for r in catalog:
-        if r["id"] in sounds:
-            r["audio"] = sounds[r["id"]]
+    catalog = heard(run_dir)
     text = digest(catalog)
     model = model or LocalModel(cfg.endpoint(endpoint))
     t0 = time.monotonic()
@@ -340,7 +371,9 @@ def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: 
         data["minutes"] = {"min": minutes[0], "max": minutes[1]}
     proposal, notes = check_proposal(data, catalog)
     notes = [f"model fixed on feedback: {repaired} problems"] * bool(repaired) + notes + problems(proposal, catalog)
-    ceiling = place_share_ceiling(catalog, (proposal["minutes"]["min"] + proposal["minutes"]["max"]) / 2)
+    proposal["worth"] = {d: round(s, 1) for d, s in worth_showing(catalog).items()}
+    lo, hi = (proposal["minutes"]["min"], proposal["minutes"]["max"]) if proposal["minutes"]["max"] else enough(proposal, list(range(len(proposal["chapters"]))))
+    ceiling = place_share_ceiling(catalog, (lo + hi) / 2)
     qs = questions(proposal, ceiling, prefer_balance)
     spec = apply_answers(proposal, qs, answers or {}, ceiling)
     write_text(run_dir / "story-proposal.json", json.dumps(

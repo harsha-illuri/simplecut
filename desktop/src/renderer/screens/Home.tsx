@@ -23,7 +23,7 @@ export function Home() {
   </div>
 }
 
-const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', previews: 'Making previews' }
+const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', songs: 'Thinking of music', previews: 'Making previews' }
 
 function Film({ project: p }: { project: Project }) {
   const events = useEvents(), job = useJobs().find((j) => j.target === p.id)
@@ -54,18 +54,21 @@ function useStart(events: FootageEvent[]) {
   const [length, setLength] = useState<[number, number] | null>(null)
   const ready = events.find((e) => e.analysis === 'ready')
   const chosen = (picked ?? (ready ? [ready.id] : [])).filter((id) => events.some((e) => e.id === id))
-  const [low, high] = length ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
+  const [low, high] = length ?? (film?.auto_length ? [0, 0] : null) ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
   const toggle = (id: string, on: boolean) => setPicked(events.map((e) => e.id).filter((x) => x === id ? on : chosen.includes(x)))
   return { chosen, toggle, low, high, setLength, notReady: chosen.length > 0 && events.some((e) => chosen.includes(e.id) && e.analysis !== 'ready') }
 }
 
 function Length({ low, high, onChange }: { low: number; high: number; onChange: (v: [number, number]) => void }) {
+  const film = useSettings()?.film
   return <>
+    <Checkbox label="As long as it needs" checked={!high} data-testid="lengthAuto" onChange={(on) => onChange(on ? [0, 0] : [film?.min_minutes ?? 7, film?.max_minutes ?? 10])} />
+    {!high ? <p className="note quiet">Everything that matters is in. Repeats and clips without much to them stay out.</p> : <>
     <div className="row between"><span>Shortest</span><Stepper label="Shortest" value={low} min={1} max={high} format={(v) => `${v} min`} onChange={(v) => onChange([v, high])} /></div>
-    <div className="row between"><span>Longest</span><Stepper label="Longest" value={high} min={low} max={20} format={(v) => `${v} min`} onChange={(v) => onChange([low, v])} /></div>
+    <div className="row between"><span>Longest</span><Stepper label="Longest" value={high} min={low} max={20} format={(v) => `${v} min`} onChange={(v) => onChange([low, v])} /></div></>}
   </>
 }
-const lengthWords = (low: number, high: number) => low === high ? `${low} min` : `${low}–${high} min`
+const lengthWords = (low: number, high: number) => !high ? 'As long as it needs' : low === high ? `${low} min` : `${low}–${high} min`
 
 function EventLine({ event, checked, onChange, prefix = 'pick' }: { event: FootageEvent; checked: boolean; onChange: (on: boolean) => void; prefix?: string }) {
   const s = useSummary(event.id)

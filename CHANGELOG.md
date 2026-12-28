@@ -10,9 +10,15 @@ who use the app.
   move, the words come out on a beat, and your film begins
 - **Or just the lettering.** Any theme's typeface also works over your video
 - **Suggest.** SimpleCut knows what's in your film. Ask for words, and it gives you three ideas with a theme for each
+- **Chapter cards.** A simple version of the same picture can introduce every chapter. Under "Chapter names" beside the
+  storyboard, choose Cards
 - Titles are drawn at your film's full size, up to 4K
 - All of it works in plain words too: "open with a Christmas title that says Our first winter"
 - **Camera LUTs are in Color.** Add or change a camera's LUT right where you change the color, in Cut and in Recordings
+- **Suggested music.** The AI picks search words that suit your film and shows songs marked "Suggested". You can still
+  search for anything yourself. Only words from a fixed list go to Openverse, never what your film is about
+- **As long as it needs.** A new choice for the length of a film: every scene that matters is in, and repeats stay out
+- Fixed: the music could end before the film did, and "End on the music's ending" could miss the ending
 - Fixed: the Frame preview in Recordings cut off upright videos and showed a second picture behind them
 
 You find these in Cut: choose a clip, then Title under the film.

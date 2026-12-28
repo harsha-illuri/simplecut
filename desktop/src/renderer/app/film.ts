@@ -12,6 +12,8 @@ export function lookOf(color: ClipColor | undefined): string | undefined {
   const { auto: _, of: __, ...values } = color ?? {}
   return new URLSearchParams(Object.entries(values).filter(([, v]) => v).map(([k, v]) => [k, String(v)] as [string, string]).sort(([a], [b]) => a.localeCompare(b))).toString() || undefined
 }
+/** Whether a title has a picture of its own ahead of the clip, instead of lying over it. */
+export const alone = (t: ClipTitle): boolean => t.place === 'opening' || t.place === 'card'
 export const titlePicture = (t: ClipTitle): string => `media://title/?${new URLSearchParams({ text: t.text, note: t.note ?? '', place: t.place, ...(t.theme && { theme: t.theme }) })}`
 
 /** The film as it exports: clips on the beat, the chosen songs under them. */
@@ -21,7 +23,7 @@ export function filmOf(plan: Plan, timeline: Timeline | null | undefined, takes:
     const steady = 'steady' in t && typeof t.steady === 'object' ? t.steady : null, from = steady?.from ?? 0
     const id = `${ci}.${si}`, opening = 'opening' in t ? t.opening : null
     return [...(opening ? [{ id, url: file(opening.path)!, takeIn: 0, takeOut: opening.length, opening: true }] : []), { id, url: file(steady?.path ?? takes.find((x) => x.id === s.take)?.proxy) ?? '', takeIn: t.take_in - from, takeOut: t.take_out - from,
-      look: lookOf(s.color), view: s.frame, speed: s.speed, title: s.title && s.title.place !== 'opening' ? { url: titlePicture(s.title), seconds: s.title.seconds } : undefined }]
+      look: lookOf(s.color), view: s.frame, speed: s.speed, title: s.title && !alone(s.title) ? { url: titlePicture(s.title), seconds: s.title.seconds } : undefined }]
   }))
   const pieces = (music?.pieces ?? []).flatMap((p) => { const s = songs.find((x) => x.id === p.track); return s && !s.missing ? [{ url: file(s.path)!, at: p.at, length: p.length, offset: p.offset, duration: s.duration }] : [] })
   return { clips: clips.filter((c) => c.url), music: pieces, musicLevel: music?.settings.level ?? 0.3, naturalLevel: music?.settings.natural ?? 1, duck: DUCK[music?.settings.duck ?? 'a_little'] }

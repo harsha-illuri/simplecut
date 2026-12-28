@@ -1,5 +1,5 @@
 import { type DragEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Checkbox, ClipTile, Composer, EmptyState, Icon, IconButton, LaneClip, LaneHandles, menuAt, menuButton, type MenuEntry, Notice, Panel, ProgressRing, Scrubber, SegmentedControl, Slider, SplitBar, STORYBOARD_SCALE, SwapTile, Tag, ToggleButton, Transport, TrimStrip } from '../components'
+import { Button, Checkbox, ClipTile, Composer, EmptyState, Icon, IconButton, LaneClip, LaneHandles, menuAt, menuButton, type MenuEntry, Notice, Panel, Picture, ProgressRing, Scrubber, SegmentedControl, Slider, SplitBar, STORYBOARD_SCALE, SwapTile, Tag, ToggleButton, Transport, TrimStrip } from '../components'
 import type { IconName } from '../design/icons'
 import { errorText, isActive } from '../../shared/jobs'
 import type { Candidate, ChangeRecord, Edit, Marker, Plan, PlanClip, Project, Segment, Story, Take, TimelineClip } from '../../shared/types'
@@ -10,13 +10,14 @@ import { signal } from '../app/signal'
 import { confirm, cutTimeline, go, openRecordings, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
-import { ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
+import { ClipColorTab, ClipFrameTab, ClipTitleTab, named, themePicture, ThemeSheet, useThemes } from './ClipTabs'
 import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
 export interface Pos { chapter: number; index: number }
 const key = (p: Pos) => `${p.chapter}.${p.index}`
 /** By now an opening's words have arrived. */
 export const OPENING_READS = 2.6
+export const CARD_READS = 1.5
 const same = (a: Pos, b: Pos) => a.chapter === b.chapter && a.index === b.index
 const seconds = (s: number) => `${s.toFixed(1)} s`
 const marked = (c: PlanClip) => !!c.marker?.length
@@ -261,9 +262,16 @@ function EditClip({ at }: Shared) {
 
 /** What applies to every clip at once. */
 function Whole({ plan, edit, busy }: Shared) {
-  const firsts = plan.chapters.flatMap((c) => c.slots[0] ?? []), named = firsts.length > 0 && firsts.every((s) => s.title)
-  return <Panel><div className="stack" style={{ gap: 'var(--space-2)' }}><span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
-    <span title="Each chapter's name shows over its first clip"><Checkbox label="Show chapter names" checked={named} disabled={busy} data-testid="chapterNames" onChange={(on) => void edit({ op: 'titles', on })} /></span></div></Panel>
+  const themes = useThemes(), [choosing, setChoosing] = useState(false)
+  // the film's own opening stands in for its first chapter's name
+  const firsts = plan.chapters.flatMap((c, i) => c.slots[0] && !(i === 0 && c.slots[0].title?.place === 'opening') ? [c.slots[0].title] : [])
+  const opening = plan.chapters[0]?.slots[0]?.title, cards = firsts.filter((t) => t?.place === 'card'), theme = cards[0]?.theme ?? (opening?.place === 'opening' ? opening.theme : undefined)
+  const names = !firsts.length || !firsts.every(Boolean) ? 'off' : cards.length ? 'card' : 'corner'
+  const show = (to: string) => { if (to === 'off') void edit({ op: 'titles', on: false }); else if (to === 'card' && !theme) setChoosing(true); else void edit({ op: 'titles', on: true, place: to as 'corner' | 'card', ...(to === 'card' && { theme }) }) }
+  return <Panel><span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
+    <div className="field"><span className="label">Chapter names</span><SegmentedControl label="Chapter names" value={names} options={[{ value: 'off', label: 'Off' }, { value: 'corner', label: 'On clips' }, { value: 'card', label: 'Cards' }]} data-testid="chapterNames" onChange={show} /></div>
+    {names === 'card' && <div className="row nowrap"><span className="pic theme-now"><Picture src={themePicture(theme)} /></span><span className="grow clip-text soft" data-testid="cardTheme">{named(themes, theme)}</span><Button size="sm" disabled={busy} data-testid="cardThemeChange" onClick={() => setChoosing(true)}>Change</Button></div>}
+    {choosing && <ThemeSheet value={theme} plain={false} onClose={() => setChoosing(false)} onChoose={(t) => { setChoosing(false); if (t) void edit({ op: 'titles', on: true, place: 'card', theme: t }) }} />}</Panel>
 }
 
 function LastChange({ project: p, onUndo }: { project: Project; onUndo: () => void }) {
@@ -412,7 +420,7 @@ export function Lanes({ project: p, clips, at, film, choose, seek, whole, plan, 
       {!!chapters.length && <div className="lane-row" style={{ height: 24 }}>{chapters.map((c) => <LaneClip key={c.i} kind="title" left={c.start * scale} width={wide(c.length)} title={`${c.name} · ${timecode(c.length)}`}>{c.name} · {timecode(c.length)}</LaneClip>)}</div>}
       <div className="lane-row" style={{ height: 56 }}>{clips.map((c, i) => { const o = c.line?.opening; if (!o || !c.clip.title) return null; const start = put(c, i).start - o.length
         return <LaneClip key={`opening-${key(c.pos)}`} kind="film" left={start * scale} width={wide(o.length)} image={`media://theme/${c.clip.title.theme}`} title={`Title · ${c.clip.title.text}`} aria-label={`Title, ${c.clip.title.text}, ${seconds(o.length)}`} data-testid={whole ? undefined : `lane-opening-${key(c.pos)}`}
-          onClick={() => { choose(c.pos); film.seek(o.start + Math.min(OPENING_READS, o.length / 2)); if (trim) openTab('title') }} /> })}
+          onClick={() => { choose(c.pos); film.seek(o.start + Math.min(c.clip.title!.place === 'card' ? CARD_READS : OPENING_READS, o.length / 2)); if (trim) openTab('title') }} /> })}
         {clips.map((c, i) => { const { start, length } = put(c, i)
         return <LaneClip key={key(c.pos)} kind="film" left={start * scale} width={wide(length)} image={picture(c, 160)} selected={c === at} mark={whole || length * scale < 40 ? undefined : marked(c.clip) ? 'flag' : c.clip.locked ? 'lock' : undefined}
           aria-label={[c.name, seconds(length), marked(c.clip) ? 'your marked moment' : c.clip.locked && 'locked'].filter(Boolean).join(', ')} title={open ? `${c.name} · ${seconds(length)}. Double-click to see its recording` : `${c.name} · ${seconds(length)}`} data-testid={whole ? undefined : `lane-${c.clip.shot}`}

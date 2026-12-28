@@ -57,6 +57,7 @@ granted); the Host check defeats DNS rebinding.
     GET    /privacy                     addresses, model downloads, debug logs, faces
     DELETE /privacy/debug-logs          POST /people/forget
     POST   /projects/{id}/previews      make cleared previews again
+    POST   /projects/{id}/songs         the AI picks words to search music with   GET: {searches, songs}
     GET    /music/online?q=&instrumental=   Openverse songs (only when Settings › Music › Find music online is
                                         on); the same words again within a day come from the cache
     POST   /music/online {id}           download one into the library; it's analysed like any added song
@@ -516,7 +517,7 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     def title_picture(text: str = "", note: str = "", place: str = "middle", theme: str = ""):
         try:
             title = titles.clean({"text": text, "note": note, "place": place, "theme": theme})
-            if not title or place == "opening":
+            if not title or place in titles.ALONE:
                 raise HTTPException(404)
             lines = ",".join(map(str, titles.cuts(title, 1280, 720)))
             return Response(titles.draw(title, 1280, 720), media_type="image/png", headers={"x-lines": lines})
@@ -630,6 +631,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.get("/projects/{pid}/titles", dependencies=deps)
     def last_titles(pid: str):
         return call(lib.last_titles, pid)
+
+    @app.post("/projects/{pid}/songs", status_code=201, dependencies=deps)
+    def suggest_songs(pid: str):
+        return call(runner.project_job, "songs", pid)
+
+    @app.get("/projects/{pid}/songs", dependencies=deps)
+    def suggested_songs(pid: str, instrumental: bool = False):
+        return call(lib.music.suggested_songs, pid, instrumental)
 
     @app.get("/projects/{pid}/change", dependencies=deps)
     def last_change(pid: str):

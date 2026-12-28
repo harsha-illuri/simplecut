@@ -39,6 +39,8 @@
   flex: 1 1 0; height: var(--h-sm); border: 0; border-radius: var(--radius-pill); background: none; color: var(--text);
   padding: 0 var(--space-5); white-space: nowrap; font-size: var(--font-control); display: flex; align-items: center; justify-content: center; gap: var(--space-2);
 }
+/* Four or more share a narrow panel */
+.seg-item:first-child:nth-last-child(n+4), .seg-item:first-child:nth-last-child(n+4) ~ .seg-item { padding: 0 var(--space-3); }
 .seg-item:hover { background: var(--control-strong); }
 .seg-item:is([aria-checked='true'], [aria-current]) { background: var(--solid); color: var(--on-solid); font-weight: 500; }
 .dense .seg { padding: 2px; }
@@ -160,7 +162,7 @@
 .sheet > .panel, .popover, .menu { transition: opacity .15s ease-out, translate .15s ease-out; }
 @starting-style { .overlay[open] { opacity: 0; translate: 0 8px; } .sheet > .panel { opacity: 0; translate: 0 8px; } .popover:popover-open, .menu:popover-open { opacity: 0; translate: 0 -4px; } }
 
-.tag { display: inline-flex; align-items: center; font-size: 14px; line-height: 20px; padding: var(--space-1) 14px; border-radius: var(--radius-pill); white-space: nowrap; background: var(--control); color: var(--text); }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; padding: var(--space-1) 14px; border-radius: var(--radius-pill); white-space: nowrap; background: var(--control); color: var(--text); }
 .tag-proposal { background: var(--solid); color: var(--on-solid); font-weight: 500; }
 .tag-selected { background: var(--accent-wash); color: var(--accent-text); }
 

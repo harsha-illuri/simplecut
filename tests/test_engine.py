@@ -281,6 +281,8 @@ def test_real_stages_on_the_fixtures(lib, media):
     summary = job["stages"][-1]["summary"]
     assert len(tl["clips"]) == summary["clips"] and sum(c["snapped"] for c in tl["clips"]) == summary["snapped"]
     assert tl["runtime_s"] == pytest.approx(summary["minutes"] * 60, abs=1) and tl["beats"]
+    pieces = lib.music.project_music(proj["id"])["pieces"]  # the music lasts as long as the film, not as long as the plan
+    assert pieces[0]["at"] == 0 and pieces[-1]["at"] + pieces[-1]["length"] == pytest.approx(tl["runtime_s"], abs=0.02)
     starts = [c["start"] for c in tl["clips"]]
     assert starts[0] == 0 and all(b > a for a, b in zip(starts, starts[1:]))
     c0 = tl["clips"][0]

@@ -408,3 +408,32 @@ def test_the_ui_tests_fake_openverse_answers_shelves_and_pictures(lib, monkeypat
     assert len(songs) == 8 and all(s["thumbnail"] for s in songs)
     assert openverse.image_type(ov.thumb(songs[0]["id"]))
     assert ov.related(songs[0]["id"])
+
+
+def test_the_ai_picks_a_films_music_from_fixed_words_only(online, tmp_path):
+    from engine import songs
+    from spike.config import Config, Endpoint
+    from spike.llm import LocalModel
+    from tests.fake_llama import FakeLlama
+    from test_engine import fake_workspace
+    e = fake_workspace(online, "Malta with the Nakamuras")
+    p = online.create_project("Gozo", [e["id"]], "Snorkeling with Ana Nakamura at Dwejra", 1, 2)
+    d = online.project_dir(p["id"])
+    fake = FakeAccountOpenverse([row(id=sid(n)) for n in range(1, 5)])
+    t = httpx.MockTransport(fake)
+    assert online.music.suggested_songs(p["id"], transport=t) is None
+    good = {"searches": [["carefree", "ukulele"], ["road trip", "indie", "happy"], ["peaceful", "piano"]]}
+    replies = [{"searches": [["happy", "happy"], ["calm", "piano"], ["calm", "piano"]]}, good]
+    with FakeLlama(lambda payload, i: json.dumps(replies[min(i, 1)])) as ai:
+        assert songs.run_words(Config(), d, online.music.film_text(p["id"]), "calm", model=LocalModel(Endpoint(name="f", url=ai.url))) == {"searches": 3}
+        assert "Dwejra" in ai.requests[0]["messages"][1]["content"]  # the person's own AI reads about the film
+    got = online.music.suggested_songs(p["id"], transport=t)
+    assert got["searches"] == good["searches"] and got["songs"] and len({s["id"] for s in got["songs"]}) == len(got["songs"])
+    sent = [r.url.params["q"] for r in fake.requests]
+    assert sent == ["carefree | ukulele", '"road trip" | indie | happy', "peaceful | piano"]  # and Openverse sees only these
+    online.music.suggested_songs(p["id"], transport=t)
+    assert len(fake.requests) == 3  # kept for a week
+    # a file with other words in it sends none of them
+    (d / "songs.json").write_text(json.dumps({"searches": [["Nakamura", "piano"], ["Dwejra"]], "at": 0}))
+    online.music.suggested_songs(p["id"], transport=t)
+    assert [r.url.params["q"] for r in fake.requests[3:]] == ["piano"]

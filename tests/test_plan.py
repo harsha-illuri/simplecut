@@ -5,6 +5,7 @@ import json
 import pytest
 
 from fake_llama import FakeLlama
+from spike import moments as mo
 from spike.config import Endpoint
 from spike.plan import (CHAPTER_SCHEMA, OUTLINE_SCHEMA, Spec, budgets, check_chapter, compact_catalog, covered,
                         link_windows, merge_close, plan_baseline, plan_with_model, run_plan, validate)
@@ -298,3 +299,17 @@ def test_code_never_adds_weak_filler_or_too_much_from_one_recording():
     out = top_up([], cat, [], seconds=200, days={"2026-03-01"})
     assert all(s["shot"].startswith("T001") for s in out)  # the fit-2 shot is never added
     assert sum(s["out"] - s["in"] for s in out) <= MAX_PER_TAKE_S  # one recording, capped
+
+
+def test_a_film_as_long_as_it_needs_has_every_scene_with_strong_footage():
+    from spike.plan import missed_scenes
+
+    at = lambda clock: f"2026-03-01T{clock}:00+00:00"
+    cat = {r["id"]: r for r in [
+        rec("T001.01", fit=4, time=at("10:00")), rec("T002.01", fit=4, take="T002", time=at("10:02")),  # one scene
+        rec("T003.01", fit=4, take="T003", time=at("12:00")), rec("T004.01", fit=5, take="T004", time=at("12:03")),
+        rec("T005.01", fit=2, take="T005", time=at("15:00")),  # nothing strong
+        rec("T006.01", fit=4, take="T006", time="2026-03-02T10:00:00+00:00")]}  # another chapter's day
+    first = slot("T001.01")
+    out = missed_scenes([first], cat, [("T001", 0.0, 4.0)], {"2026-03-01"}, {}, mo.build(list(cat.values())))
+    assert [s["shot"] for s in out] == ["T001.01", "T004.01"]  # the noon scene's best moment, and only that

@@ -35,7 +35,7 @@ export interface Question { id: string; kind: 'one' | 'many' | 'range'; question
 export interface Story {
   proposal: { title: string; chapters: { name: string; days: string[]; hint: string }[]; must_haves: { moment: string; shots: string[] }[] }
   questions: Question[]; answers: Record<string, Answer>; notes: string[]; places_ceiling: number
-  spec: { min_minutes: number; max_minutes: number; places_share_min: number; places_share_max: number; chapters: { name: string; days?: string[]; hint?: string }[]; must_include: string[]; featured: string[] }
+  spec: { auto_length?: boolean; min_minutes: number; max_minutes: number; places_share_min: number; places_share_max: number; chapters: { name: string; days?: string[]; hint?: string }[]; must_include: string[]; featured: string[] }
 }
 
 export interface PlanClip { shot: string; in: number; out: number; take: string; take_in: number; take_out: number; focus?: string; reason?: string; role?: string; alternates?: PlanClip[]; locked?: boolean; edited?: boolean; marker?: string[]
@@ -45,8 +45,9 @@ export type Look = 'warm' | 'cool' | 'vivid' | 'soft' | 'film' | 'bw'
 /** -100 to 100 each. `auto`: SimpleCut worked it out, and does again when the clip shows another shot. */
 export type ClipColor = Partial<Record<ColorSlider, number>> & { look?: Look | null; auto?: boolean; of?: string }
 export interface Framing { zoom?: number; x?: number; y?: number; turn?: number }
-/** `opening`: in a picture of its own before the clip, which makes the film that much longer. `theme` is that picture. */
-export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner' | 'opening'; seconds: number; theme?: string }
+/** `opening` and `card` (simple and short, for a chapter): in a picture of its own before the clip, which makes the film
+ * that much longer. `theme` is that picture. */
+export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner' | 'card' | 'opening'; seconds: number; theme?: string }
 export interface TitleTheme { key: string; name: string; group: string; style: 'painted' | 'paper' }
 export interface TitleOffers { chapter: number; index: number; titles: { text: string; note: string; theme: string }[] }
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
@@ -76,7 +77,7 @@ export type Edit =
   | { op: 'speed'; chapter: number; index: number; speed: number }
   | { op: 'steady'; chapter: number; index: number; on: boolean }
   | { op: 'title'; chapter: number; index: number; text: string; note?: string; place?: ClipTitle['place']; seconds?: number; theme?: string }
-  | { op: 'titles'; on: boolean }
+  | { op: 'titles'; on: boolean; place?: 'corner' | 'card'; theme?: string }
   | { op: 'undo' }
 
 export interface Lut { id: string; name: string; path: string; events?: number }
@@ -101,6 +102,8 @@ export interface ProjectMusic {
 }
 export interface OnlineSong { id: string; title: string; artist: string; license: string; duration: number; preview: string; page?: string; track?: string | null; thumbnail?: string | null }
 export interface OnlineShelf { key: string; kind: 'season' | 'mood' | 'film'; title: string; songs: OnlineSong[] }
+/** Songs found with words the AI picked for a film. */
+export interface SuggestedSongs { searches: string[][]; songs: OnlineSong[]; at: number }
 export interface OnlineStatus { on: boolean; connected: boolean; searches_left: number | null; limit_reached_until: number | null; verified: boolean | null }
 
 export interface ExportChoice { resolution: '720p' | '1080p' | '1440p' | '4k'; format: 'h264' | 'hevc'; /** Mbps; null: right for the size */ bitrate: number | null }
@@ -112,7 +115,7 @@ export interface AppSettings {
   notifications: { enabled: boolean; analysed: boolean; cut_ready: boolean; exported: boolean; failed: boolean }
   export_folder: string; export_folder_is_default: boolean; allow_downloads: boolean; debug_log: boolean
   faces: { enabled: boolean; matching: 'strict' | 'balanced' | 'loose'; ask_children: boolean }
-  film: { min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean; auto_color: boolean }
+  film: { /** As long as it needs, instead of the two below. */ auto_length: boolean; min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean; auto_color: boolean }
   music: { folders: string[]; licensed_only: boolean; online: boolean }
   advanced: Record<'proxy_encoder' | 'shot_detector' | 'beat_tracker', string | null>
   locked: string[]; effective: Record<string, string>; config_file: string | null

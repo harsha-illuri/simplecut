@@ -3,7 +3,8 @@
   analyse()      tempo (from the beat tracker), loudness, and a mood: upbeat, warm or calm
   read_tags()    title, artist and license from the file's tags or a license file beside it
   suggest()      one track that outlasts the film, or a track per run of chapters, matched to the tone
-  pieces()       where each track plays in the film, and from where in the track
+  extent()       where a track starts to fade away, and where its sound is really over
+  pieces()       where each track plays in the film, and from where in the track; a track that's too short plays again
   build_bed()    the pieces joined with crossfades into one track as long as the film
   bed_beats()    the beat grid of the bed, for snapping cuts
 
@@ -22,6 +23,7 @@ from spike import ff
 
 AUDIO_EXT = {".mp3", ".m4a", ".aac", ".wav", ".aif", ".aiff", ".flac", ".ogg", ".opus"}
 XFADE_S = 2.0
+LAST_S = 20.0  # a track that plays again does so for at least this long: a few seconds more would sound like a mistake
 LICENSE_RE = re.compile(r"\bCC0\b|\bCC[- ]BY(?:[- ](?:SA|NC|ND))*(?:[- ]\d\.\d)?|public domain", re.I)
 # the story's tone -> moods that suit it, best first
 TONE_MOODS = {"upbeat, warm": ["upbeat", "warm", "calm"], "sentimental": ["warm", "calm", "upbeat"],
@@ -77,7 +79,23 @@ def analyse(path: Path, tracker: str, models_dir: Path | None = None) -> dict:
     rms = float(np.sqrt(np.mean(signal ** 2))) if len(signal) else 0.0
     loud = 20 * np.log10(rms + 1e-9)  # dBFS
     return {"beats": [round(float(b), 3) for b in beat_times], "bpm": round(bpm, 1), "loudness": round(loud, 1),
-            "mood": mood(bpm, loud)}
+            "mood": mood(bpm, loud), "extent": extent(signal, 11025)}
+
+
+def extent(signal: np.ndarray, sr: int) -> tuple[float, float]:
+    """(where the track starts to fade away for good, where its sound is over), in seconds. Many tracks end in a long
+    fade and some seconds of silence; playing on into those leaves a hole in the film's music."""
+    n, hop = len(signal), max(1, sr // 4)
+    if n < sr * 2:
+        return n / sr, n / sr
+    power = np.concatenate([[0.0], np.cumsum(np.asarray(signal, np.float64) ** 2)])
+    starts = np.arange(0, n - sr + 1, hop)  # one second each, four a second
+    level = 10 * np.log10((power[starts + sr] - power[starts]) / sr + 1e-12)
+    usual = float(np.median(level[level > -60])) if (level > -60).any() else -60.0
+    after = lambda floor: (min(n, starts[np.nonzero(level > floor)[0][-1]] + sr) if (level > floor).any() else n) / sr
+    over = after(max(usual - 35, -58))
+    fades = after(usual - 9)
+    return round(fades if fades > over / 2 else over, 2), round(over, 2)  # a long quiet part isn't an ending
 
 
 def mood(bpm: float, loudness: float) -> str:
@@ -100,7 +118,7 @@ def suggest(chapters: list[tuple[str, float]], tracks: list[dict], tone: str = "
     runtime = sum(s for _, s in chapters)
     top = rank.get(ordered[0].get("mood") or "", 9)
     best = [t for t in ordered if rank.get(t.get("mood") or "", 9) == top]
-    long_enough = [t for t in best if t["duration"] >= runtime - 5]
+    long_enough = [t for t in best if t["duration"] >= runtime * 1.02]  # cuts move onto beats: a film ends up a little longer
     label = ordered[0].get("mood") or "suitable"
     if long_enough:
         t = long_enough[-1]  # the shortest that still covers the film
@@ -131,58 +149,70 @@ def _mmss(s: float) -> str:
     return f"{int(s) // 60}:{int(s) % 60:02d}"
 
 
-def pieces(chapters: list[tuple[str, float]], settings: dict, tracks: dict[str, dict], end_on_music: bool = False
-           ) -> list[dict]:
-    """Where each track plays: [{track, chapters, at, length, offset}], consecutive chapters on one track joined.
-    With end_on_music the last piece starts far enough into its track that the track's own ending is the film's."""
-    out: list[dict] = []
-    at = 0.0
+def passes(length: float, fades: float, over: float, last: bool, end_on_music: bool = False, xfade: float = XFADE_S
+           ) -> list[tuple[float, float]]:
+    """How a track fills `length` seconds: [(from where in the track, how long)]. One that's too short plays again,
+    crossfading before it fades away. The film's last pass may use the track's own ending, and with end_on_music it does."""
+    again = max(fades - xfade, fades / 2, 1.0)
+    full, least = (over if last else again), min(LAST_S, again / 2)
+    out, left = [], length
+    while left > full + 0.02:
+        take = min(again, left - least)
+        out.append((0.0, take))
+        left -= take
+    return [*out, (max(0.0, over - left) if last and end_on_music else 0.0, left)]
+
+
+def pieces(chapters: list[tuple[str, float]], settings: dict, tracks: dict[str, dict], end_on_music: bool = False,
+           xfade: float = XFADE_S) -> list[dict]:
+    """Where each track plays: [{track, chapters, at, length, offset}], consecutive chapters on one track joined. They
+    cover the whole film: a track too short for its part is there more than once. With end_on_music the last piece starts
+    far enough into its track that the track's own ending is the film's."""
+    runs: list[dict] = []
     for name, secs in chapters:
         tid = settings["tracks"].get("*") if settings.get("mode") == "one" else settings["tracks"].get(name)
         if tid not in tracks:
             tid = None
-        if out and out[-1]["track"] == tid:
-            out[-1]["length"] += secs
-            out[-1]["chapters"].append(name)
+        if runs and runs[-1]["track"] == tid:
+            runs[-1]["length"] += secs
+            runs[-1]["chapters"].append(name)
         else:
-            out.append({"track": tid, "chapters": [name], "at": at, "length": secs, "offset": 0.0})
-        at += secs
-    out = [p for p in out if p["track"]]
-    if end_on_music and out:
-        last = out[-1]
-        last["offset"] = round(max(0.0, tracks[last["track"]]["duration"] - last["length"]), 3)
-    for p in out:
-        p["at"], p["length"] = round(p["at"], 3), round(p["length"], 3)
+            runs.append({"track": tid, "chapters": [name], "length": secs})
+    out, at = [], 0.0
+    for i, r in enumerate(runs):
+        if r["track"] and r["length"] > 0:
+            t, start = tracks[r["track"]], at
+            for offset, length in passes(r["length"], t.get("fades", t["duration"]), t.get("over", t["duration"]), i == len(runs) - 1, end_on_music, xfade):
+                out.append({"track": r["track"], "chapters": r["chapters"], "at": round(start, 3), "length": round(length, 3), "offset": round(offset, 3)})
+                start += length
+        at += r["length"]
     return out
 
 
-def build_bed(pieces_: list[dict], paths: dict[str, Path], out: Path, xfade: float = XFADE_S) -> None:
-    """Join the pieces into one stereo 48 kHz WAV: each track trimmed to its piece (looping if the piece outlasts it),
-    and each next track crossfading in from its chapter's start."""
+def build_bed(pieces_: list[dict], paths: dict[str, Path], out: Path, length: float, xfade: float = XFADE_S) -> None:
+    """The film's music as one stereo 48 kHz WAV, `length` seconds long: every piece where it plays, each running on
+    while the next one fades in over it, and silence where a chapter has no music."""
     args: list = []
     graph = []
-    k = len(pieces_)
     for i, p in enumerate(pieces_):
-        args += ["-stream_loop", "-1", "-i", paths[p["track"]]]
-        extra = xfade if i < k - 1 else 0.0
+        args += ["-i", paths[p["track"]]]
+        ends = p["at"] + p["length"]
+        on = xfade if ends < length - 0.05 else 0.0
         graph.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,"
-                     f"atrim=start={p['offset']:.3f}:end={p['offset'] + p['length'] + extra:.3f},asetpts=PTS-STARTPTS[p{i}]")
-    last = "p0"
-    for i in range(1, k):
-        graph.append(f"[{last}][p{i}]acrossfade=d={xfade:.3f}:c1=tri:c2=tri[x{i}]")
-        last = f"x{i}"
-    ff.ffmpeg(*args, "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-ar", "48000", "-c:a", "pcm_s16le", out)
+                     f"atrim=start={p['offset']:.3f}:end={p['offset'] + p['length'] + on:.3f},asetpts=PTS-STARTPTS"
+                     + (f",afade=t=in:d={xfade:.3f}" if p["at"] > 0 and xfade else "")
+                     + (f",afade=t=out:st={p['length']:.3f}:d={on:.3f}" if on else "")
+                     + f",adelay={round(p['at'] * 1000)}:all=1[p{i}]")
+    graph.append("".join(f"[p{i}]" for i in range(len(pieces_)))
+                 + f"amix=inputs={len(pieces_)}:normalize=0:duration=longest,apad,atrim=end={length:.3f}[bed]")
+    ff.ffmpeg(*args, "-filter_complex", ";".join(graph), "-map", "[bed]", "-ar", "48000", "-c:a", "pcm_s16le", out)
 
 
-def bed_beats(pieces_: list[dict], beats_by_track: dict[str, list[float]], durations: dict[str, float]) -> np.ndarray:
-    """The bed's beat grid: each piece's beats (repeated if the track loops), moved to where the piece plays."""
+def bed_beats(pieces_: list[dict], beats_by_track: dict[str, list[float]], beyond: float = 0.0) -> np.ndarray:
+    """The music's beats: each piece's, moved to where it plays. `beyond`: how far past the last piece they go on."""
     out = []
-    for p in pieces_:
+    for i, p in enumerate(pieces_):
         b = np.asarray(beats_by_track.get(p["track"], []), float)
-        dur = durations.get(p["track"], 0.0)
-        if len(b) and dur > 0:
-            reps = int(np.ceil((p["offset"] + p["length"]) / dur)) + 1
-            b = np.concatenate([b + r * dur for r in range(reps)])
-        inside = b[(b >= p["offset"]) & (b < p["offset"] + p["length"])]
+        inside = b[(b >= p["offset"]) & (b < p["offset"] + p["length"] + (beyond if i == len(pieces_) - 1 else 0))]
         out.append(inside - p["offset"] + p["at"])
     return np.concatenate(out) if out else np.zeros(0)

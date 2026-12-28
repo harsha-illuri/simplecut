@@ -68,10 +68,10 @@ def extras(lib, slots: list[dict], w: int, h: int) -> list[dict]:
     out = []
     for s in slots:
         v, title, before = color.of(s), s.get("title"), titles.before(s)
-        over = titles.clean(title) if title and title.get("place") != "opening" else None
+        over = titles.clean(title) if title and title.get("place") not in titles.ALONE else None
         out.append({"color": str(color.cube(v, lib.color_tables)) if v else None,
                     "title": (str(titles.picture(over, w, h, lib.color_tables)), over["seconds"], titles.cuts(over, w, h)) if over else None,
-                    "before": before, "opening": functools.partial(openings.frames, title["theme"], title["text"], title.get("note", "")) if before else None,
+                    "before": before, "opening": functools.partial(openings.frames, title["theme"], title["text"], title.get("note", ""), title["place"] == "card") if before else None,
                     "frame": functools.partial(framing.filters, s["frame"], W=w, H=h) if s.get("frame") else None})
     return out
 

@@ -1,7 +1,7 @@
 """Find music online: Openverse's search of openly licensed audio (openverse.org, run by WordPress).
 
 Off until the user turns on Settings › Music › Find music online. What leaves the Mac: the words typed into the
-search box, and fixed words for the browser's shelves (never a brief or a name), go to api.openverse.org; so do
+search box, and fixed words for the browser's shelves and a film's suggestions (never a brief or a name), go to api.openverse.org; so do
 song ids for a song's details, related songs and cover picture. A song's preview and download come from where
 it's hosted (Jamendo, Freesound, Wikimedia). No footage, brief, names or anything else from the library is sent.
 

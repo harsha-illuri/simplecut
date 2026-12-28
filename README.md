@@ -66,7 +66,7 @@ Not your videos, unless you connect a computer or a service elsewhere yourself. 
 
 - download the AI, and look once a day for a newer version of the part that runs it (llama.cpp)
 - look for a newer SimpleCut when it opens and once a day; it only tells you, and never installs anything by itself
-- search [Openverse](https://openverse.org) for free music, only if you turn that on; only your search words are sent
+- search [Openverse](https://openverse.org) for free music, only if you turn that on; only search words are sent
 
 The first two have a switch in **Settings › Privacy**. There are no analytics.
 

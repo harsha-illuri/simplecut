@@ -34,8 +34,10 @@ OWN = HERE.parent / "Onest-Variable.ttf"
 FPS = 30
 SECONDS = (3, 20)
 USUAL_S = 5
-VERSION = 2
-KEEP = 60  # previews; an older one is made again in a second
+CARD_SECONDS, CARD_USUAL_S = (2, 10), 3  # a chapter's card, the simple version of an opening
+CARD_BOX = (0.2, 0.3, 0.6, 0.4)
+VERSION = 3
+KEEP = 120  # previews; an older one is made again in a second
 GROUPS = ("Holidays", "Life events", "Trips", "Seasons")
 ART_W, ART_H = 3840, 2160
 
@@ -51,6 +53,46 @@ def themes() -> dict[str, dict]:
 
 def offered() -> list[dict]:
     return [{"key": k, **{f: t[f] for f in ("name", "group", "style")}} for k, t in themes().items()]
+
+
+@functools.lru_cache(maxsize=32)
+def simpler(key: str) -> dict:
+    """A theme as a chapter's card: the same background and lettering with the words in the middle, nothing in the air, and
+    at most two of its pieces, peeking in from the edges. A piece that would reach the words is moved out until it doesn't."""
+    import cv2
+    t, small = themes()[key], 16
+    W, H = ART_W // small, ART_H // small
+    words = slice(int(H * 0.3), int(H * 0.72)), slice(int(W * 0.17), int(W * 0.83))
+    found = []
+    for n, p in enumerate(t["parts"]):
+        if p["moves"] not in ("ground", "branch", "hang", "frame"):
+            continue
+        x, y, w, h = (round(p[k] / small) for k in "xywh")
+        shape = np.asarray(Image.open(ART / key / p["file"]).convert("RGBA").getchannel("A").resize((max(1, w), max(1, h))), np.float32) / 255
+        near = 0.02 * W
+        top, bottom, left, right = y < near, y + h > H - near, x < near, x + w > W - near
+        # out through an edge it touches, unless that would pull it away from the opposite one, where it is cut off
+        ways = [(dx, dy) for dx in (0, -1, 1) for dy in (0, -1, 1) if (dx or dy)
+                and (dx == 0 or (left and not right if dx < 0 else right and not left))
+                and (dy == 0 or (top and not bottom if dy < 0 else bottom and not top))]
+        tries = [(1.0, dx * out * w, dy * out * h) for dx, dy in ways for out in np.arange(0, 0.75, 0.05)]
+        if left and right or top and bottom:  # it surrounds the words: grow it away from them
+            low = H if bottom and not top else 0 if top and not bottom else H / 2
+            tries += [(z, (W / 2 - x) * (1 - z), (low - y) * (1 - z)) for z in np.arange(1, 1.75, 0.05)]
+        best = None
+        for z, sx, sy in tries:
+            put = cv2.warpAffine(shape, np.float32([[z, 0, x + sx], [0, z, y + sy]]), (W, H))
+            shows = float(put.sum())
+            if put[words].sum() < 6 and shows > 0.012 * W * H and shows > shape.sum() * 0.3 and (best is None or shows > best[0]):
+                best = shows, z, sx, sy, "left" if (put.sum(0) * np.arange(W)).sum() / shows < W / 2 else "right"
+        if best:
+            shows, z, sx, sy, side = best
+            at = {"x": p["x"] + sx * small, "y": p["y"] + sy * small, "w": p["w"] * z, "h": p["h"] * z}
+            found.append((shows, side, n, {k: v for k, v in p.items() if k != "center"} | at))
+    found.sort(key=lambda f: -f[0])
+    keep = found[:1] + [f for f in found[1:] if f[1] != found[0][1]][:1]
+    return {**t, "box": CARD_BOX, "align": "center", "rest": 0.5, "air": None, "behind": False,
+            "parts": [f[3] for f in sorted(keep, key=lambda f: f[2])]}
 
 
 # --- letters -------------------------------------------------------------------------
@@ -188,9 +230,10 @@ AIR = {  # how many, how large (in 720ths of the frame), how fast they fall (up 
 class Opening:
     """One opening with its words, ready to draw any of its frames."""
 
-    def __init__(self, key: str, text: str, note: str, w: int, h: int, seconds: float):
+    def __init__(self, key: str, text: str, note: str, w: int, h: int, seconds: float, card: bool = False):
         import cv2
-        t = self.about = themes()[key]
+        t = self.about = simpler(key) if card else themes()[key]
+        self.card = card
         self.w, self.h, self.u, self.seconds = w, h, h / 720, seconds
         folder, s = ART / key, w / ART_W
         plate = np.asarray(Image.open(folder / "plate.webp").convert("RGB"))[..., ::-1]
@@ -228,7 +271,7 @@ class Opening:
                 small -= 1
             note_h = small * 2.6
         name = typeface(t["font"], text)
-        lines, size = fit(text, name, t.get("weight"), bw, bh - note_h, lead, track, 210 * u)
+        lines, size = fit(text, name, t.get("weight"), bw, bh - note_h, lead, track, (108 if self.card else 210) * u)
         f = font(name, size, t.get("weight"))
         tall = size * (0.85 + lead * (len(lines) - 1)) + note_h
         y, align = by + (bh - tall) * t.get("rest", 0.5), t.get("align", "center")
@@ -258,7 +301,7 @@ class Opening:
         z, u = 1 + 0.02 * t / self.seconds, self.u
         m = lambda x, y: about(*self.middle, z) @ np.array([[1, 0, x], [0, 1, y], [0, 0, 1]])
         for i, r in enumerate(self.rows):
-            e = ease((t - 0.5 - i * 0.17) / 1.15)
+            e = ease((t - (0.15 if self.card else 0.5) - i * 0.17) / (0.9 if self.card else 1.15))
             if e <= 0:
                 continue
             down = (1 - e) * r["size"] * 1.08  # it rises out of its own line
@@ -387,9 +430,9 @@ class Opening:
         return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def frames(key: str, text: str, note: str, w: int, h: int, count: int) -> Iterator[bytes]:
+def frames(key: str, text: str, note: str, card: bool, w: int, h: int, count: int) -> Iterator[bytes]:
     """Every frame in order, drawn a few at a time."""
-    o = Opening(key, text, note, w, h, count / FPS)
+    o = Opening(key, text, note, w, h, count / FPS, card)
     most = max(2, min(8, (os.cpu_count() or 4) - 2))
     with ThreadPoolExecutor(most) as pool:
         ahead = [pool.submit(o.frame, i / FPS) for i in range(min(count, most * 2))]
@@ -401,12 +444,13 @@ def frames(key: str, text: str, note: str, w: int, h: int, count: int) -> Iterat
 
 def preview(title: dict, count: int, folder: Path) -> Path:
     """The opening as a small silent video for the player, made once."""
-    key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]]], sort_keys=True)
+    card = title.get("place") == "card"
+    key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]], card], sort_keys=True)
     out = folder / f"opening-{hashlib.sha1(key.encode()).hexdigest()[:16]}.mp4"
     if not out.exists():
         folder.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.mp4")
-        ff.feed(frames(title["theme"], title["text"], title["note"], 1280, 720, count), 1280, 720, FPS,
+        ff.feed(frames(title["theme"], title["text"], title["note"], card, 1280, 720, count), 1280, 720, FPS,
                 "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
         tmp.replace(out)

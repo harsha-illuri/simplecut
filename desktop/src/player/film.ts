@@ -106,7 +106,7 @@ export function musicStretches(music: MusicPiece[], filmLength: number): Stretch
   const out: Stretch[] = []
   music.forEach((p, piece) => {
     if (p.at >= filmLength || p.duration <= 0) return
-    const end = Math.min(filmLength, p.at + p.length + (piece === music.length - 1 ? 0 : CROSSFADE))
+    const end = Math.min(filmLength, p.at + p.length + CROSSFADE)  // it runs on while the next song, or silence, fades in
     let at = p.at
     let from = p.offset % p.duration
     while (at < end - 0.01) {
@@ -119,10 +119,10 @@ export function musicStretches(music: MusicPiece[], filmLength: number): Stretch
   return out
 }
 
-/** How loud a piece is at a film time, before the music level: 0 to 1 over its crossfades. */
-export function pieceFade(music: MusicPiece[], piece: number, t: number): number {
+/** How loud a piece is at a film time, before the music level: 0 to 1 over its crossfades. The one the film ends on doesn't fade. */
+export function pieceFade(music: MusicPiece[], piece: number, t: number, filmLength: number): number {
   const p = music[piece]!
-  const rise = piece === 0 ? (t >= p.at ? 1 : 0) : (t - p.at) / CROSSFADE
-  const fall = piece === music.length - 1 ? 1 : 1 - (t - (p.at + p.length)) / CROSSFADE
+  const rise = p.at === 0 ? 1 : (t - p.at) / CROSSFADE
+  const fall = p.at + p.length >= filmLength - 0.05 ? 1 : 1 - (t - (p.at + p.length)) / CROSSFADE
   return Math.max(0, Math.min(1, rise, fall))
 }

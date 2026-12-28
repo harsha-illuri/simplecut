@@ -1,7 +1,8 @@
 """Words over a clip's first seconds, drawn as a see-through picture of the whole film frame. The preview and the export
 lay the same picture over the clip and fade it in and out. A slot carries {"title": {"text", "note", "place", "seconds",
-"theme"}}. `place` is "middle", "corner", or "opening": then the words are in a picture of their own that plays before the
-clip and makes the film that much longer (engine/openings). `theme` names that picture; over a clip it gives the words
+"theme"}}. `place` is "middle", "corner", or one of ALONE: "opening" or "card". Then the words are in a picture of their own
+that plays before the clip and makes the film that much longer (engine/openings); a card is the simple, shorter one, for a
+chapter. `theme` names that picture; over a clip it gives the words
 its typeface, and they rise into place line by line.
 """
 
@@ -20,7 +21,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from engine import openings
 
 FONT = Path(__file__).with_name("Onest-Variable.ttf")
-PLACES = ("middle", "corner", "opening")
+ALONE = {"opening": (openings.USUAL_S, openings.SECONDS), "card": (openings.CARD_USUAL_S, openings.CARD_SECONDS)}
+PLACES = ("middle", "corner", *ALONE)
 FADE_S = 0.5
 SECONDS = 4
 VERSION = 2
@@ -41,20 +43,20 @@ def clean(title: dict | None) -> dict:
     theme = title.get("theme") or None
     if theme and theme not in openings.themes():  # a film from a newer SimpleCut, or a picture that's gone
         raise ValueError("there is no title picture with that name")
-    if place == "opening" and not theme:
+    if place in ALONE and not theme:
         raise ValueError("choose a picture for a title before the clip")
-    seconds = title.get("seconds") or (openings.USUAL_S if place == "opening" else SECONDS)
+    seconds = title.get("seconds") or (ALONE[place][0] if place in ALONE else SECONDS)
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 20:
         raise ValueError("a title shows for 1 to 20 seconds")
-    if place == "opening":
-        seconds = max(openings.SECONDS[0], seconds)  # its words need that long to arrive and be read
+    if place in ALONE:
+        seconds = max(ALONE[place][1][0], seconds)  # its words need that long to arrive and be read
     return {"text": text or note, "note": note if text else "", "place": place, "seconds": seconds, **({"theme": theme} if theme else {})}
 
 
 def before(slot: dict) -> float:
     """How many seconds an opening adds to the film ahead of this clip."""
     t = slot.get("title") or {}
-    return float(t.get("seconds") or openings.USUAL_S) if t.get("place") == "opening" and t.get("theme") in openings.themes() else 0.0
+    return float(t.get("seconds") or ALONE[t["place"]][0]) if t.get("place") in ALONE and t.get("theme") in openings.themes() else 0.0
 
 
 def chapter(name: str) -> str:

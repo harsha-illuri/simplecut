@@ -255,7 +255,7 @@ test('steadying a clip, where ffmpeg can', async () => {
 test('chapter names over their first clips', async () => {
   await lib.seed().launch()
   await lib.openCut()
-  await id('chapterNames').click()
+  await id('chapterNames-corner').click()
   await expect(id('undo')).toBeEnabled()
   await id('clip-T003.01').dblclick()
   await tab('title')
@@ -351,34 +351,111 @@ test("a camera's LUT is within reach of the color, in Cut and in Recordings", as
   await expect(id('lutsDone')).toBeVisible()
 })
 
-test('suggested titles from an AI that has to start up first: it says so, and the film can still be edited', async () => {
-  const offer = { titles: ['Salt and sand', 'Down by the water', 'One long day'].map((title) => ({ title, note: '', picture: 'beach' })) }
-  let answer = () => {}
-  const asked = new Promise<void>((r) => { answer = r })
+/** An AI of the test's own on this computer, which the app takes for its machine. `reply` may keep it waiting. */
+async function withAI(reply: (request: { messages: { content: unknown }[] }) => unknown, run: () => Promise<void>): Promise<void> {
   const ai = createServer((req, res) => {
     const say = (x: object) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)) }
-    req.resume()
-    if (req.method === 'GET') say({ object: 'list', data: [{ id: 'slow-model', object: 'model' }] })
-    else void asked.then(() => say({ choices: [{ message: { role: 'assistant', content: JSON.stringify(offer) } }], usage: { prompt_tokens: 9, completion_tokens: 9 } }))
+    let body = ''
+    req.on('data', (d) => { body += d })
+    req.on('end', async () => {
+      if (req.method === 'GET') say({ object: 'list', data: [{ id: 'slow-model', object: 'model' }] })
+      else say({ choices: [{ message: { role: 'assistant', content: JSON.stringify(await reply(JSON.parse(body))) } }], usage: { prompt_tokens: 9, completion_tokens: 9 } })
+    })
   })
   await new Promise<void>((r) => ai.listen(0, '127.0.0.1', r))
   try {
     lib.seed()
     writeFileSync(join(lib.root, 'no-local.toml'), `default_endpoint = "a-machine-that-is-gone"\n[endpoints.a-machine-that-is-gone]\nurl = "http://127.0.0.1:${(ai.address() as AddressInfo).port}"\nmodel = "slow-model"\n`)
-    const page = await lib.launch()
+    await lib.launch()
+    await run()
+  } finally { ai.closeAllConnections(); ai.close() }
+}
+
+test('suggested titles from an AI that has to start up first: it says so, and the film can still be edited', async () => {
+  const offer = { titles: ['Salt and sand', 'Down by the water', 'One long day'].map((title) => ({ title, note: '', picture: 'beach' })) }
+  let answer = () => {}
+  const asked = new Promise<void>((r) => { answer = r })
+  await withAI(async () => { await asked; return offer }, async () => {
+    const page = lib.page
     await lib.openCut()
     await id('clip-T001.01').dblclick()
     await tab('title')
     await id('titleSuggest').click()
     await expect(id('titleWaiting')).toContainText('reading what the film is about')
     await expect(id('titleWaiting')).toContainText('may be starting up', { timeout: 15_000 })
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-waiting.png` })
     await id('titleText').fill('My own words')
     await page.keyboard.press('Enter')
     await expect(id('titleRemove')).toBeVisible()
     answer()
     await expect(id('titleIdea-2')).toContainText('One long day', { timeout: 20_000 })
     await expect(id('titleWaiting')).toHaveCount(0)
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ideas.png` })
-  } finally { answer(); ai.closeAllConnections(); ai.close() }
+  })
+})
+
+const shot = async (name: string) => { if (process.env.SHOT) await lib.page.screenshot({ path: `${process.env.SHOT}-${name}.png` }) }
+
+test('music for the film: the AI picks the words, the songs say they are suggested, and any words can be searched', async () => {
+  await withAI(() => ({ searches: [['carefree', 'ukulele'], ['happy', 'folk'], ['peaceful', 'piano']] }), async () => {
+    await lib.openCut()
+    await id('page-audio').click()
+    await id('findMusic').click()
+    await id('turnOnMusicOnline').click()
+    await expect(id('suggestedSongs')).toContainText('Suggested')
+    await expect(id('searched-carefree-ukulele')).toBeVisible({ timeout: 20_000 })
+    await expect(id('suggestedSongs').locator('[data-testid^="song-"]').first()).toBeVisible()
+    await lib.page.waitForTimeout(500)
+    await shot('songs')
+    await id('searched-happy-folk').click()
+    await expect(id('musicOnlineQuery')).toHaveValue('happy folk')
+    await expect(id('suggestedSongs')).toHaveCount(0)
+    await id('musicOnlineBack').click()
+    await expect(id('suggestedSongs')).toBeVisible()
+    await id('musicOnlineQuery').fill('harbour')
+    await lib.page.keyboard.press('Enter')
+    await expect(lib.page.getByRole('heading', { name: '“harbour”' })).toBeVisible()
+  })
+})
+
+test('chapter title cards: they follow the opening, add their seconds, and the music lasts to the end', async () => {
+  const page = await lib.seed().launch()
+  await lib.openCut()
+  await id('chapterNames-card').click()  // no opening to follow yet, so it asks which picture
+  await id('theme-beach').click()
+  await expect(id('cardTheme')).toContainText('Beach')
+  await expect(id('chapterNames-card')).toHaveAttribute('aria-checked', 'true')
+  await shot('cards')
+  await id('clip-T001.01').dblclick()
+  await expect(id('lane-opening-0.0')).toBeVisible()
+  await expect(id('lane-opening-1.0')).toHaveAttribute('aria-label', /March 3/)
+  await id('lane-opening-1.0').click()
+  await expect(id('titlePlace-card')).toHaveAttribute('aria-checked', 'true')
+  await page.waitForTimeout(1500)
+  await shot('card')
+  const ends = (lane: string) => page.evaluate((s) => Math.max(...[...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right)), lane)
+  expect(Math.abs(await ends('.lane-music') - await ends('.lane-film'))).toBeLessThan(3)
+  // the film's own opening instead of the first card; the other cards take its picture
+  await id('clip-T001.01').or(id('lane-T001.01')).first().click()
+  await id('titlePlace-opening').click()
+  await expect(id('titlePlace-opening')).toHaveAttribute('aria-checked', 'true')
+  await id('titleChoose').click()
+  await id('theme-mountains').click()
+  await id('lane-opening-1.0').click()
+  await expect(id('titleTheme')).toContainText('Mountains')
+})
+
+test('a film as long as it needs to be', async () => {
+  await lib.seed().launch()
+  await id('startLength').click({ timeout: 60_000 })
+  await id('lengthAuto').click()
+  await expect(id('startLength')).toHaveText('As long as it needs')
+  await shot('length')
+  await lib.page.keyboard.press('Escape')
+  await id('project-Fixture film').click()
+  await id('page-story').click()
+  await id('answer-minutes').click()
+  await lib.page.getByRole('radio', { name: 'As long as it needs' }).click()
+  await expect(id('answer-minutes')).toContainText('As long as it needs')
+  await shot('story')
+  await id('answer-plan').click()
+  await expect(id('storyTotals')).toContainText('as long as it needs')
 })

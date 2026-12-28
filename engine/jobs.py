@@ -52,6 +52,7 @@ JOB_KINDS = {
     "previews": ("project", ("previews",)),
     "change": ("project", ("change",)),
     "title": ("project", ("title",)),  # words and pictures for a title, to choose from
+    "songs": ("project", ("songs",)),  # words to search for music with
     "music": ("library", ("music",)),
     "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
     "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
@@ -173,6 +174,11 @@ def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None =
                        int(options.get("chapter", 0)), int(options.get("index", 0)))
 
 
+def stage_songs(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine.songs import run_words
+    return run_words(cfg, lib.project_dir(project["id"]), lib.music.film_text(project["id"]), lib.project_spec(project["id"]).tone)
+
+
 def stage_previews(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
     """Make the previews (proxies) again for the project's events whose previews were cleared in Settings."""
     from pathlib import Path
@@ -239,13 +245,15 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
         bed = cfg.run_dir / "render" / "music-bed.wav"
         bed.parent.mkdir(parents=True, exist_ok=True)
         try:
-            beats, pm = lib.music.bed(project["id"], bed)
+            laid = lib.music.lay(project["id"])
+            lib.music.bed(laid, bed)
         except ValueError as e:
             raise StageError(str(e)) from None
+        pm = laid["music"]
         s = pm["settings"]
         duck = DUCK[s["duck"]]
-        mix = {"duck": duck is not None, "duck_ratio": duck or 8, "natural": s["natural"], "snap": s["snap"]}
-        rep = run_render(cfg, cfg.run_dir / "plan.json", bed, beat_times=beats,
+        mix = {"duck": duck is not None, "duck_ratio": duck or 8, "natural": s["natural"]}
+        rep = run_render(cfg, cfg.run_dir / "plan.json", bed, fitted=laid["clips"],
                          music_level=float(options.get("music_level", s["level"])), **mix, **out)
         tracks = len({p["track"] for p in pm["pieces"]})
         logs.info("music: %d track(s), %d piece(s), %.1fs crossfades", tracks, len(pm["pieces"]),
@@ -315,9 +323,9 @@ DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
                                       "ingest": stage_ingest, "shots": stage_shots, "audio": stage_audio,
                                       "describe": stage_describe, "assemble": stage_assemble,
                                       "story": stage_story, "plan": stage_plan, "render": stage_render,
-                                      "change": stage_change, "title": stage_title, "faces": stage_faces, "music": stage_music,
+                                      "change": stage_change, "title": stage_title, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
                                       "previews": stage_previews}
-MODEL_STAGES = ("describe", "story", "plan", "change", "title")  # stages that call the AI machine
+MODEL_STAGES = ("describe", "story", "plan", "change", "title", "songs")  # stages that call the AI machine
 
 
 def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> float:

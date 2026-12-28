@@ -32,8 +32,10 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   speed       chapter, index, speed       0.5 is half as fast; its own sound is off at any speed but 1
   steady      chapter, index, on          take the shake out (engine/steady.py)
   title       chapter, index, text, note, place, seconds, theme   words over the clip's start, or in a picture before
-              it (place "opening"; engine/openings has the themes); empty text takes them away
-  titles      on                          every chapter's name over its first clip
+              it (place "opening" for the film, "card" for a chapter; engine/openings has the themes); empty text
+              takes them away
+  titles      on[, place][, theme]        every chapter's name, over its first clip (place "corner") or on a card before it
+              ("card", in the film's opening theme unless `theme` says another)
   undo
 
 Marked clips carry "marker": [ids] and are locked; Shorter and the change box leave locked clips alone. Swap and
@@ -773,19 +775,37 @@ class Cut:
 
     def title(self, chapter: int, index: int, text: str = "", note: str = "", place: str = "middle",
               seconds: float | None = None, theme: str | None = None) -> None:
+        was = self.slot(chapter, index).get("title", {})
         try:
             self._slot_or(self.slot(chapter, index), "title",
                           wording.clean({"text": text, "note": note, "place": place, "seconds": seconds,
                                          "theme": None if theme == "none" else theme}))
         except ValueError as e:
             raise EditError(str(e)) from None
+        now = self.slot(chapter, index).get("title", {})
+        if (chapter, index) == (0, 0) and was.get("theme") and now.get("place") == "opening" and now["theme"] != was["theme"]:
+            for ch in self.plan["chapters"]:  # the chapters' cards go with the film's opening
+                for sl in ch["slots"]:
+                    if sl.get("title", {}).get("place") == "card" and sl["title"].get("theme") == was["theme"]:
+                        sl["title"]["theme"] = now["theme"]
 
-    def titles(self, on: bool = True) -> None:
+    def titles(self, on: bool = True, place: str = "corner", theme: str | None = None) -> None:
+        """Every chapter's name: over its first clip, or on a card of its own ahead of it. A title someone wrote stays."""
+        if place not in ("corner", "card"):
+            raise EditError("chapter names go in the corner or on a card")
+        first = self.plan["chapters"][0]["slots"][0].get("title", {}) if self.plan["chapters"] and self.plan["chapters"][0]["slots"] else {}
+        theme = theme or (first.get("theme") if first.get("place") in wording.ALONE else None)
         for ch in self.plan["chapters"]:
             sl = ch["slots"][0] if ch["slots"] else None
             name = {"text": wording.chapter(ch["name"])[:wording.MOST]}
             if sl and on:
-                sl.setdefault("title", wording.clean({**name, "place": "corner"}))
+                t = sl.get("title")
+                if t and not (t["text"] == name["text"] and t["place"] in ("corner", "card")):
+                    continue
+                try:
+                    sl["title"] = wording.clean({**name, "note": (t or {}).get("note", ""), "place": place, "theme": theme if place == "card" else (t or {}).get("theme")})
+                except ValueError as e:
+                    raise EditError(str(e)) from None
             elif not on:
                 for x in ch["slots"]:
                     if x.get("title", {}).get("text") == name["text"]:

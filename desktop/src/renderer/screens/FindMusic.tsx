@@ -1,15 +1,16 @@
-import { useState } from 'react'
-import { Button, Checkbox, EmptyState, Icon, IconButton, menuAt, type MenuEntry, ProgressRing, Sheet, SongTile, TextField } from '../components'
-import type { OnlineShelf, OnlineSong, OnlineStatus, Project } from '../../shared/types'
-import { act, cover, refreshSlow, useApi, useData, useSettings } from '../app/api'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Checkbox, EmptyState, Icon, IconButton, menuAt, type MenuEntry, Notice, ProgressRing, Sheet, SongTile, Tag, TextField } from '../components'
+import type { OnlineShelf, OnlineSong, OnlineStatus, Project, SuggestedSongs } from '../../shared/types'
+import { errorText, isActive } from '../../shared/jobs'
+import { act, cover, refreshSlow, useApi, useData, useProjectJob, useSettings } from '../app/api'
 import { listen, playing, stop } from '../app/listen'
 import { instrumentalOnly, openSettings } from '../app/state'
 import { here, plural, timecode } from '../app/words'
 
 type Mode = { at: 'shelves' } | { at: 'search'; words: string } | { at: 'like'; song: OnlineSong }
 
-/** Browse and search Openverse, listen, add. Off until the person turns it on here or in Settings; only fixed shelf
- * words and their own search words go to openverse.org, and songs stream from where they're hosted. */
+/** Browse and search Openverse, listen, add. Off until the person turns it on here or in Settings; only fixed
+ * words (the shelves', and those the AI picks for a film from a set list) and their own search words go to openverse.org, and songs stream from where they're hosted. */
 export function FindMusicSheet({ project, onClose }: { project?: Project; onClose: () => void }) {
   const settings = useSettings(), on = !!settings?.music.online, instrumental = instrumentalOnly.use()
   const [mode, setMode] = useState<Mode>({ at: 'shelves' }), [typed, setTyped] = useState('')
@@ -28,7 +29,8 @@ export function FindMusicSheet({ project, onClose }: { project?: Project; onClos
       <div className="row nowrap find-bar">{mode.at !== 'shelves' && <IconButton icon="back" label="Back to all music" data-testid="musicOnlineBack" onClick={back} />}
         <div className="grow"><TextField label="Search songs" hideLabel icon="search" placeholder="Search songs" value={typed} data-testid="musicOnlineQuery" onChange={setTyped} /></div>
         <span title="Only songs without singing, which sit better under voices"><Checkbox label="Instrumental" checked={instrumental} data-testid="musicOnlineInstrumental" onChange={instrumentalOnly.set} /></span></div>
-      <div className="find-music">{mode.at === 'shelves' ? <Shelves path={shelvesPath} project={project} status={status} like={(song) => move({ at: 'like', song })} />
+      <div className="find-music">{mode.at === 'shelves' ? <>{project && <Suggested project={project} instrumental={instrumental} like={(song) => move({ at: 'like', song })} search={(words) => { setTyped(words); move({ at: 'search', words }) }} />}
+          <Shelves path={shelvesPath} project={project} status={status} like={(song) => move({ at: 'like', song })} /></>
         : <Results key={title} path={mode.at === 'search' ? `music/online?q=${encodeURIComponent(mode.words)}&instrumental=${instrumental}` : `music/online/related/${encodeURIComponent(mode.song.id)}?instrumental=${instrumental}`} instrumental={instrumental} status={status} like={(song) => move({ at: 'like', song })} />}</div></>}
   </Sheet>
 }
@@ -47,6 +49,22 @@ function Trouble({ message, status, again }: { message: string; status?: OnlineS
   const used = !!status?.limit_reached_until || message.includes('used up')
   return <EmptyState icon={used ? 'clock' : 'warning'} title={used ? "Today's searches are used up" : "Couldn't reach Openverse"}
     action={used ? !status?.connected && <Button data-testid="connectOpenverseFromSheet" onClick={() => openSettings('music')}>Connect Openverse…</Button> : <Button onClick={again}>Try again</Button>}>{message}</EmptyState>
+}
+
+/** Songs for this film. The AI picks the words the first time the sheet opens; one click searches for any of them. */
+function Suggested({ project: p, instrumental, like, search }: { project: Project; instrumental: boolean; like: (song: OnlineSong) => void; search: (words: string) => void }) {
+  const q = useApi<SuggestedSongs | null>(`projects/${p.id}/songs?instrumental=${instrumental}`, { slow: true, quiet: true }), job = useProjectJob(p, 'songs'), thinking = isActive(job), asked = useRef(false)
+  const ask = () => void act('POST', `projects/${p.id}/songs`)
+  useEffect(() => { if (q.data === null && !job && !asked.current) { asked.current = true; ask() } }, [q.data, job])
+  if (!p.events_ready) return null
+  return <section className="shelf suggested-songs" data-testid="suggestedSongs"><h3 className="row"><span className="type-panel-title">For {p.title}</span><Tag tone="proposal"><Icon name="suggest" size={16} />Suggested</Tag>
+      <span className="grow" />{!!q.data && <Button size="sm" variant="ghost" flush="end" disabled={thinking} data-testid="suggestSongs" onClick={ask}>{thinking ? 'Thinking…' : 'Suggest others'}</Button>}</h3>
+    {thinking && !q.data?.songs.length ? <p className="note quiet row nowrap" role="status"><ProgressRing label="Thinking of music" value={30} size={20} />Your AI is reading what the film is about. Look around below meanwhile.</p>
+      : job?.state === 'failed' ? <Notice kind="error" actions={<Button size="sm" onClick={ask}>Try again</Button>}>No suggestions came back: {errorText(job)}. Is the AI machine on?</Notice>
+      : q.error ? <p className="note quiet">{q.error.message}</p> : null}
+    {!!q.data && <><div className="row wrap" role="group" aria-label="What SimpleCut searched for">{q.data.searches.map((s) => <Button key={s.join()} size="sm" icon="search" title="Search for just this" data-testid={`searched-${s.join('-')}`} onClick={() => search(s.join(' '))}>{s.join(', ')}</Button>)}</div>
+      {q.data.songs.length ? <div className="shelf-songs">{q.data.songs.map((x) => <Song key={x.id} song={x} like={like} />)}</div> : !thinking && <p className="quiet">Nothing fitting turned up. Search with your own words above.</p>}</>}
+  </section>
 }
 
 interface Browse { path: string; status?: OnlineStatus; like: (song: OnlineSong) => void }

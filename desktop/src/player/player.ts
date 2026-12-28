@@ -395,7 +395,7 @@ export class FilmPlayer {
     const film = this.film!
     const p = film.music[piece]!
     const g = this.context.createGain()
-    const level = (t: number) => film.musicLevel * pieceFade(film.music, piece, t)
+    const level = (t: number) => film.musicLevel * pieceFade(film.music, piece, t, this.duration)
     const on = (t: number) => Math.max(this.context.currentTime, this.startedAt + t)
     g.gain.setValueAtTime(level(from), on(from))
     for (const t of [p.at, p.at + CROSSFADE, p.at + p.length, p.at + p.length + CROSSFADE].filter((t) => t > from).sort((a, b) => a - b)) {
