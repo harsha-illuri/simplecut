@@ -316,7 +316,7 @@ function ConnectSheet({ onClose }: { onClose: () => void }) {
 // MARK: Advanced
 
 const TOOLS = [
-  { key: 'proxy_encoder', title: 'Making previews', detail: 'Compatible is slower. Use it if previews look wrong or won\'t play. New previews use it.', options: [['h264_videotoolbox', 'Fast'], ['libx264', 'Compatible']] },
+  { key: 'proxy_encoder', title: 'Making previews', detail: 'Compatible is slower. Use it if previews look wrong or won\'t play. New previews use it.', options: [[here.mac ? 'h264_videotoolbox' : 'h264_nvenc', here.mac ? 'Fast' : 'Fast, with an NVIDIA card'], ['libx264', 'Compatible']] },
   { key: 'shot_detector', title: 'Finding shots', detail: 'Quick can miss where one shot ends and the next begins.', options: [['transnetv2', 'Accurate'], ['ffmpeg', 'Quick']] },
   { key: 'beat_tracker', title: 'Finding the beat', detail: 'Quick needs no download, but cuts may land less exactly on the music.', options: [['beat_this', 'Accurate'], ['onset', 'Quick']] },
 ] as const

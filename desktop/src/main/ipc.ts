@@ -75,7 +75,7 @@ export function makeHandlers(engine: Engine) {
     /** Copy the film somewhere people will find it. */
     saveCopy: async (win: Win, project: string, title: string): Promise<void> => {
       const from = join(config().library, 'projects', basename(project), 'render', 'plan.mp4')
-      const options = { defaultPath: join(app.getPath('videos'), `${title.replace(/[/\\:]/g, '-')}.mp4`), filters: [{ name: 'Film', extensions: ['mp4'] }] }
+      const options = { defaultPath: join(app.getPath('videos'), `${title.replace(process.platform === 'win32' ? /[/\\:<>"|?*]/g : /[/\\:]/g, '-')}.mp4`), filters: [{ name: 'Film', extensions: ['mp4'] }] }
       const got = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
       if (got.canceled || !got.filePath) return
       await saveCopy(from, got.filePath)

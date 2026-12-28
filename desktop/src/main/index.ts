@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { app, dialog } from 'electron'
 import { doing } from '../shared/jobs'
 import { setUpAppearance } from './appearance'
@@ -27,7 +27,7 @@ void app.whenReady().then(() => {
   followTheme()
   setUpMenu()
   serveMedia({ get: (path) => engine.picture(path), file: async (path) => (await engine.get<{ path: string }>(path))?.path ?? null, library: () => config().library })
-  for (const dir of (process.env.SIMPLECUT_MEDIA ?? '').split(':').filter(Boolean)) allowFolder(dir)
+  for (const dir of (process.env.SIMPLECUT_MEDIA ?? '').split(delimiter).filter(Boolean)) allowFolder(dir)
   if (testing) app.dock?.hide()
   listen(makeHandlers(engine))
   if (!onlyPage) {

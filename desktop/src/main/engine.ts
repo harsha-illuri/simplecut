@@ -12,6 +12,7 @@ export type EngineState = { phase: 'connecting' } | { phase: 'connected' } | { p
 export interface Reply { status: number; data: unknown }
 
 const windows = process.platform === 'win32'
+const utf8 = windows ? { PYTHONUTF8: '1' } : {}  // its log, whatever language Windows is in
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The app's own ffmpeg first, then programs this computer keeps outside the path an app gets. */
@@ -130,14 +131,14 @@ export class Engine {
     const args = ['-m', 'engine', '--library', library, ...(endpoint ? ['--endpoint', endpoint] : []), 'serve', '--port', String(port), '--exit-with', String(process.pid)]
     // The app's own Python; in the repo its virtual environment's, so stop signals reach the engine directly; uv otherwise.
     const own = engineDir === inside()
-    const python = join(engineDir, own ? 'python/bin/python3.12' : windows ? '.venv/Scripts/python.exe' : '.venv/bin/python')
+    const python = join(engineDir, own ? windows ? 'python/python.exe' : 'python/bin/python3.12' : windows ? '.venv/Scripts/python.exe' : '.venv/bin/python')
     const uv = [join(homedir(), '.local/bin/uv'), '/opt/homebrew/bin/uv', '/usr/local/bin/uv', join(homedir(), '.cargo/bin/uv')].map((p) => windows ? `${p}.exe` : p).find(existsSync)
     if (!existsSync(python) && !uv) throw new Error('SimpleCut needs a free tool called uv, which is not on this computer.')
     mkdirSync(library, { recursive: true })
     rmSync(join(library, 'engine.json'), { force: true })  // a stale file from an engine that died
     const log = openSync(join(library, 'engine.log'), 'w')
     const [program, all] = existsSync(python) ? [python, args] : [uv!, ['run', 'python', ...args]]
-    const child = spawn(program, all, { cwd: engineDir, env: own ? { ...process.env, PATH: toolPath, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined } : { ...process.env, PATH: toolPath }, stdio: ['ignore', log, log], windowsHide: true })
+    const child = spawn(program, all, { cwd: engineDir, env: own ? { ...process.env, ...utf8, PATH: toolPath, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: undefined, PYTHONHOME: undefined } : { ...process.env, ...utf8, PATH: toolPath }, stdio: ['ignore', log, log], windowsHide: true })
     child.on('error', () => {})
     child.on('exit', () => {
       if (this.child !== child || this.state.phase !== 'connected') return

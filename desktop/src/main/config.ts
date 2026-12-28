@@ -22,7 +22,8 @@ function fromMacApp(key: string): string | undefined {
   try { return execFileSync('/usr/bin/defaults', ['read', 'dev.simplecut.app', key], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined } catch { return undefined }
 }
 
-const defaultLibrary = () => join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : app.getPath('appData'), 'SimpleCut')
+/** The same as the engine's own (spike/system.py). */
+const defaultLibrary = () => join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.env.LOCALAPPDATA ?? app.getPath('appData'), 'SimpleCut')
 
 /** The repo this app was built in, when it was. */
 function repo(): string {
@@ -30,7 +31,7 @@ function repo(): string {
   return existsSync(join(dir, 'engine', '__main__.py')) ? dir : ''
 }
 
-/** The engine inside the installed app (scripts/engine.sh), with its own Python and ffmpeg. */
+/** The engine inside the installed app (scripts/engine.sh, or scripts/engine.py on Windows), with its own Python and ffmpeg. */
 export const inside = (): string => app.isPackaged ? join(process.resourcesPath, 'engine') : ''
 
 export function config(): Config {

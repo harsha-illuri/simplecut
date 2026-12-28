@@ -120,7 +120,7 @@ export interface AppSettings {
 export interface Machine { id: string; name: string; url: string; model: string; timeout_s: number; remote: boolean; where: 'this_mac' | 'home' | 'outside'; key: boolean; state?: 'connected' | 'standby' | 'unreachable' | 'model_missing' | null }
 export interface BuiltinModel { id: string; name: string; note: string; bytes: number; here: number; downloaded: boolean; memory: number; fits: boolean; license: string }
 export interface BuiltinAI {
-  supported: boolean; memory: number; suggested: string | null; using: string | null; vision: BuiltinModel[]; helpers: { id: string; bytes: number; here: number; downloaded: boolean }[]
+  supported: boolean; /** The memory is the graphics card's own (a PC); a Mac has one for everything. */ graphics: boolean; memory: number; suggested: string | null; using: string | null; vision: BuiltinModel[]; helpers: { id: string; bytes: number; here: number; downloaded: boolean }[]
   runtime: { release: string | null; build: string | null; looked: number | null }; job: number | null; problem: string | null; failed_job: number | null
 }
 export interface MachineList { machines: Machine[]; active: string | null }

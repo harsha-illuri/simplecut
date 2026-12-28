@@ -17,7 +17,7 @@ import sunset from '../welcome/sunset.webp'
 import swim from '../welcome/swim.webp'
 import tent from '../welcome/tent.webp'
 import wave from '../welcome/wave.webp'
-import { download, Downloading, Problem, useBuiltin, useBuiltinJob } from './BuiltinAI'
+import { download, Downloading, needs, Problem, useBuiltin, useBuiltinJob } from './BuiltinAI'
 
 /** The first thing a new person sees: what SimpleCut does and what its words mean, one thing a page, then the AI and
  * their first videos. The pictures are stock photos (welcome/SOURCES.md) and the films are examples. */
@@ -115,8 +115,8 @@ function ChooseAI() {
   const left = [...ai.helpers, ...(choice ? [choice] : [])].reduce((n, x) => n + (x.downloaded ? 0 : x.bytes - x.here), 0)
   return <Panel title={using && !job ? 'The AI is ready' : `AI for this ${here.computer}`} data-testid="chooseAI">
     {!!others.length && <Notice kind="success">SimpleCut already uses {others[0]!.name}{others.length > 1 ? ` and ${others.length - 1} more` : ''}. You can add this one too, or skip it.</Notice>}
-    {!ai.supported ? <Notice>The built-in AI needs a Mac with Apple silicon. Connect another computer instead.</Notice>
-      : !ai.suggested ? <Notice>This {here.computer} doesn't have enough memory for the built-in AI. Connect another computer instead.</Notice>
+    {!ai.supported ? <Notice>The built-in AI {needs}. Connect another computer instead.</Notice>
+      : !ai.suggested ? <Notice>This {here.computer} doesn't have enough {ai.graphics ? 'graphics ' : ''}memory for the built-in AI. Connect another computer instead.</Notice>
         : job ? <Downloading job={job} />
           : using ? <Status dot="ready">{using.name} runs on this {here.computer}</Status>
             : <>

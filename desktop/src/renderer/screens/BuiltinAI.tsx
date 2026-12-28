@@ -11,13 +11,14 @@ export const useBuiltin = (): BuiltinAI | undefined => useData<BuiltinAI>('model
 export const useBuiltinJob = (): Job | undefined => useJobs().find((j) => j.kind === 'download' || j.kind === 'runtime')
 export const download = async (vision: string | null) => { if (await act('POST', 'models/download', { vision })) await refreshSlow('machines') }
 
+export const needs = here.mac ? 'needs a Mac with Apple silicon' : `can't run on this ${here.computer}`
 const gigabytes = (memory: number) => `${Math.round(memory / 2 ** 30)} GB`
 
 export function BuiltinPanel() {
   const ai = useBuiltin(), job = useBuiltinJob(), allowed = useSettings()?.allow_downloads !== false
   if (!ai) return null
   const missing = ai.helpers.filter((h) => !h.downloaded), all = ai.helpers.reduce((n, h) => n + h.bytes, 0)
-  const busy = !!job || !allowed
+  const busy = !!job || !allowed, memory = ai.graphics ? 'graphics memory' : 'memory'
   const remove = async (m: BuiltinModel) => {
     if (!await confirm({ title: `Delete ${m.name}?`, action: 'Delete', danger: true, note: `Frees ${bytes(m.bytes)}.${m.id === ai.using ? ' The built-in AI stops until you download a model again.' : ''} Your footage and films aren't touched.` })) return
     if (await act('DELETE', `models/${m.id}`)) await refreshSlow('machines')
@@ -25,11 +26,11 @@ export function BuiltinPanel() {
   return <section className="stack" style={{ gap: 'var(--space-2)' }} data-testid="builtin"><h2 className="type-control-label group-title">Built-in AI</h2>
     <Panel className="settings-panel">
       <p className="note muted">Runs on this {here.computer}, so you don't need another computer or an account. With it, your footage never leaves this {here.computer}.</p>
-      {!ai.supported && <Notice>The built-in AI needs a Mac with Apple silicon. Add another computer above instead.</Notice>}
-      {ai.supported && !ai.suggested && <Notice>This {here.computer} has {gigabytes(ai.memory)} of memory, too little for these models. Add another computer above instead.</Notice>}
+      {!ai.supported && <Notice>The built-in AI {needs}. Add another computer above instead.</Notice>}
+      {ai.supported && !ai.suggested && <Notice>This {here.computer} has {gigabytes(ai.memory)} of {memory}, too little for these models. Add another computer above instead.</Notice>}
       {!allowed && <Notice kind="warning">Downloads are turned off in Privacy.</Notice>}
       {ai.vision.map((m) => { const using = m.id === ai.using
-        return <SettingRow key={m.id} icon="describe" title={m.name} value={m.fits ? `${m.note} · ${bytes(m.bytes)}` : `Needs ${gigabytes(m.memory)} of memory`} data-testid={`model-${m.id}`}>
+        return <SettingRow key={m.id} icon="describe" title={m.name} value={m.fits ? `${m.note} · ${bytes(m.bytes)}` : `Needs ${gigabytes(m.memory)} of ${memory}`} data-testid={`model-${m.id}`}>
           {m.id === ai.suggested && !m.downloaded && <Tag tone="selected">Suggested for this {here.computer}</Tag>}
           {using && m.downloaded ? <Status dot="ready">In use</Status>
             : m.downloaded ? <Button size="sm" disabled={busy} onClick={() => download(m.id)}>Use</Button>
