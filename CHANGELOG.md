@@ -12,6 +12,8 @@ who use the app.
 - **Suggest.** SimpleCut knows what's in your film. Ask for words, and it gives you three ideas with a theme for each
 - Titles are drawn at your film's full size, up to 4K
 - All of it works in plain words too: "open with a Christmas title that says Our first winter"
+- **Camera LUTs are in Color.** Add or change a camera's LUT right where you change the color, in Cut and in Recordings
+- Fixed: the Frame preview in Recordings cut off upright videos and showed a second picture behind them
 
 You find these in Cut: choose a clip, then Title under the film.
 

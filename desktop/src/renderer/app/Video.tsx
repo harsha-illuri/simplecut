@@ -39,6 +39,11 @@ export function Video({ path, shown, start = 0, ref, scrub = true, fill, onTime,
   </div>
 }
 
+const FILM = [1280, 720] as const
+const fitOnFilm = (w: number, h: number) => Math.min(FILM[0] / w, FILM[1] / h)
+/** How much to zoom, in percent, so a video of this size leaves no bars on the film's frame. */
+export const zoomToFill = (w: number, h: number) => Math.ceil(Math.max(FILM[0] / w, FILM[1] / h) / fitOnFilm(w, h) * 100)
+
 /** Draws the video's frames over it with a color and a framing, as the film's player does. Hidden when there's nothing to change. */
 function usePainted(video: RefObject<HTMLVideoElement | null>, path: string | null, shown: Shown | undefined): RefObject<HTMLCanvasElement | null> {
   const canvas = useRef<HTMLCanvasElement>(null), painter = useRef<Painter | null>(null), still = useRef<OffscreenCanvas | null>(null), want = useRef(shown)
@@ -46,22 +51,26 @@ function usePainted(video: RefObject<HTMLVideoElement | null>, path: string | nu
   const draw = useRef(() => {
     const v = video.current, c = canvas.current, { look, view } = want.current ?? {}
     if (!c || !v) return
-    if (!look && !view) { c.hidden = true; return }
+    // The video itself goes out of sight while its painted picture is up: on the film's frame it can have another shape.
+    const show = (painted: boolean) => { c.hidden = !painted; v.style.opacity = painted ? '0' : '' }
+    if (!look && !view) { show(false); return }
     if (v.readyState < 2 || !v.videoWidth) return
-    const p = painter.current ??= new Painter(1280, 720), s = still.current ??= new OffscreenCanvas(1, 1)
-    if (s.width !== v.videoWidth || s.height !== v.videoHeight) { s.width = v.videoWidth; s.height = v.videoHeight }
-    s.getContext('2d')!.drawImage(v, 0, 0)
-    if (view) p.size(1280, 720); else p.size(s.width, s.height)
+    const p = painter.current ??= new Painter(...FILM), s = still.current ??= new OffscreenCanvas(1, 1)
+    // Framing starts from the whole picture on the film's frame, so an upright video is made to fit first, as in the player.
+    const fit = view ? fitOnFilm(v.videoWidth, v.videoHeight) : 1, w = Math.round(v.videoWidth * fit), h = Math.round(v.videoHeight * fit)
+    if (s.width !== w || s.height !== h) { s.width = w; s.height = h }
+    s.getContext('2d')!.drawImage(v, 0, 0, w, h)
+    if (view) p.size(...FILM); else p.size(w, h)
     const painted = p.paint(s, look, view)
-    if (!painted) { c.hidden = true; return }
+    if (!painted) { show(false); return }
     if (c.width !== painted.width || c.height !== painted.height) { c.width = painted.width; c.height = painted.height }
     c.getContext('2d')!.drawImage(painted, 0, 0)
-    c.hidden = false
+    show(true)
   })
   const key = JSON.stringify(shown ?? null)
   useEffect(() => {
     let old = false
-    if (shown?.look) painter.current ??= new Painter(1280, 720)
+    if (shown?.look) painter.current ??= new Painter(...FILM)
     void (painter.current?.ready(shown?.look) ?? Promise.resolve()).then(() => { if (!old) draw.current() })
     return () => { old = true }
   }, [key])  // eslint-disable-line

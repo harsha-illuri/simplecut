@@ -5,9 +5,10 @@ import { ask, filmNotice, refresh, useApi, useData, useEvents, useProjects } fro
 import { lookOf } from '../app/film'
 import { signal } from '../app/signal'
 import { openRecordings } from '../app/state'
-import { Video, type VideoControl } from '../app/Video'
+import { Video, type VideoControl, zoomToFill } from '../app/Video'
 import { chapterTitle, here, markerLabel, plural, reasonWords, timecode, wallClock } from '../app/words'
 import { ColorControls, FrameControls, type Tried } from './ClipTabs'
+import { CameraLut } from './Luts'
 
 type Filter = 'all' | 'used' | 'unused' | 'marked'
 type Tab = 'moment' | 'color' | 'frame'
@@ -154,8 +155,8 @@ function Recordings({ target }: { target: RecordingsTarget }) {
       {marker ? <MarkerPane key={marker.id} marker={marker} update={update} remove={remove} /> : here_ && <SegmentPane segment={here_} />}</>
         : !rec ? null : !plan || !inFilm(rec) ? <NoFilm target={target} take={rec.id} now={now} /> : <div key={rec.id} className="stack grow">
           {tab === 'color' ? <ColorControls saved={its.color ?? {}} picture={{ path: rec.proxy, at: lookAt(rec) }} busy={false} autoTitle="SimpleCut works out light and color for the whole recording" onTry={(does) => setTried(does && { take: rec.id, does })}
-            onSave={({ look, ...values }) => { const { auto: _, ...was } = its.color ?? {}; return give([rec], { color: { ...was, ...values, look: look === undefined ? was.look : look } }) }} onAuto={(on) => void give([rec], on ? { auto: true } : { color: its.color?.look ? { look: its.color.look } : {} })} onReset={() => void give([rec], { color: {} })} />
-            : <FrameControls saved={its.frame ?? {}} fill={size && Math.ceil(Math.max(1280 / size[0], 720 / size[1]) * 100)} busy={false} onTry={(v) => setTried({ take: rec.id, does: { view: v } })} onSave={(values) => give([rec], { frame: values })} />}
+            onSave={({ look, ...values }) => { const { auto: _, ...was } = its.color ?? {}; return give([rec], { color: { ...was, ...values, look: look === undefined ? was.look : look } }) }} onAuto={(on) => void give([rec], on ? { auto: true } : { color: its.color?.look ? { look: its.color.look } : {} })} onReset={() => void give([rec], { color: {} })} lut={<CameraLut event={target.event} camera={rec.camera} />} />
+            : <FrameControls saved={its.frame ?? {}} fill={size && zoomToFill(...size)} busy={false} onTry={(v) => setTried({ take: rec.id, does: { view: v } })} onSave={(values) => give([rec], { frame: values })} />}
           <span className="grow" /><div className="stack edit-foot"><p className="note quiet" data-testid="recordingScope">{scope(plan, inFilm(rec)!)}{tab === 'frame' && ' Speed and shake are set clip by clip, in Cut.'}</p>
           <div className="row nowrap edit-both"><Button title={`${here.key('C')} · its color and framing`} disabled={!edited(its)} data-testid="copyEdits" onClick={() => copyFrom(rec)}>Copy edits</Button><Button title={here.key('V')} disabled={!copy} data-testid="pasteEdits" onClick={() => pasteOn(rec)}>Paste edits</Button></div>
           <Button wide disabled={!edited(its)} data-testid="useEditsFor" {...menuButton('Use these edits for', useFor(rec))}>Use these edits for…</Button></div></div>}</div></Panel>

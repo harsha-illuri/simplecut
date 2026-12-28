@@ -34,7 +34,7 @@ OWN = HERE.parent / "Onest-Variable.ttf"
 FPS = 30
 SECONDS = (3, 20)
 USUAL_S = 5
-VERSION = 1
+VERSION = 2
 KEEP = 60  # previews; an older one is made again in a second
 GROUPS = ("Holidays", "Life events", "Trips", "Seasons")
 ART_W, ART_H = 3840, 2160
@@ -338,14 +338,32 @@ class Opening:
         if moves == "toss":
             return about(cx, cy, 1, (1 - e) * 2.4 * p["side"] + wave(1.2) * 0.07, 0, (1 - e) * (H - p["y"] + 80 * u) + (wave(1.1) * 8 - 5 * t) * u), 1
         if moves == "hang":
-            return about(cx, min(0, p["y"]), 1.01, wave(1.4) * 0.03 * (1 + 2 * (1 - e)), 0, -(1 - e) * (p["y"] + p["h"] + 30 * u)), 1
+            sway = 0.03 * min(1, 0.35 * W / p["w"])  # a wide string of lights hardly turns
+            return about(cx, min(0, p["y"]), 1.01, wave(1.4) * sway * (1 + 2 * (1 - e)), 0, -(1 - e) * (p["y"] + p["h"] + 30 * u)), 1
         if moves == "float":
             edge = min(p["x"], W - p["x"] - p["w"]) < W * 0.12
             return about(cx, cy, 1 + 0.03 * whole, wave(1) * 0.02, ((1 - e) * (p["w"] * 0.7 + 60 * u) if edge else 0) * p["side"], wave(1.2) * 5 * u), min(1, e * 1.6)
         return about(W / 2, H / 2, 1 + 0.03 * soft(whole)), 1  # still
 
+    def _keep_out(self, p: dict, m: np.ndarray) -> np.ndarray:
+        """A piece the frame cuts off keeps its cut edge outside the frame, however it turns."""
+        x, y, r, b, near = p["x"], p["y"], p["x"] + p["w"], p["y"] + p["h"], 3 * self.w / ART_W + 1
+        at = lambda px, py: m[:, :2] @ (px, py) + m[:, 2]
+        m = m.copy()
+        if x < near:
+            m[0, 2] -= max(0, at(x, y)[0], at(x, b)[0])
+        elif r > self.w - near:
+            m[0, 2] += max(0, self.w - min(at(r, y)[0], at(r, b)[0]))
+        if p["moves"] in ("branch", "float", "glide", "fly", "still"):
+            if y < near:
+                m[1, 2] -= max(0, at(x, y)[1], at(r, y)[1])
+            elif b > self.h - near:
+                m[1, 2] += max(0, self.h - min(at(x, b)[1], at(r, b)[1]))
+        return m
+
     def _draw_part(self, frame: np.ndarray, p: dict, t: float) -> None:
         m, alpha = self._move(p, t)
+        m = self._keep_out(p, m)
         over(frame, p["pic"], m @ np.array([[1, 0, p["x"]], [0, 1, p["y"]], [0, 0, 1]]), alpha)
 
     def frame(self, t: float) -> np.ndarray:

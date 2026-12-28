@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, type MenuEntry, Notice, Panel, Picture, ProgressRing, Select, Sheet } from '../components'
-import type { CameraRow, EventLuts, FootageEvent, Lut } from '../../shared/types'
-import { act, ask, frame, refreshSlow, say, useApi, useData } from '../app/api'
+import type { CameraRow, EventLuts, FootageEvent, Lut, Recording, Take } from '../../shared/types'
+import { act, ask, frame, refreshSlow, say, useApi, useData, useEvents } from '../app/api'
 import { plural } from '../app/words'
 import { analyze } from './Events'
 
@@ -62,20 +62,44 @@ export function NewLuts({ luts: { rows, chosen, choose } }: { luts: ReturnType<t
 
 // MARK: an event that exists
 
-export const useEventLuts = (event: FootageEvent): EventLuts | undefined => useApi<EventLuts>(event.sources ? `events/${event.id}/luts` : null, { slow: true, quiet: true }).data
+export const useEventLuts = (event: FootageEvent | undefined): EventLuts | undefined => useApi<EventLuts>(event?.sources ? `events/${event.id}/luts` : null, { slow: true, quiet: true }).data
 const choose = async (event: FootageEvent, body: { cameras?: LutChoice; files?: LutChoice }) => { if (await act('PUT', `events/${event.id}/luts`, body)) await refreshSlow(`events/${event.id}/luts`) }
 
 export function EventLutsSheet({ event, luts, onClose }: { event: FootageEvent; luts?: EventLuts; onClose: () => void }) {
   return <Sheet open title="Camera LUTs" width={760} onClose={onClose} note="A LUT turns a camera's flat log picture into normal color, before the AI looks at it." actions={<Button variant="primary" data-testid="lutsDone" onClick={onClose}>Done</Button>}>
+    <StaleLuts event={event} luts={luts} />
     {!luts ? <ProgressRing label="Looking at the videos" value={30} size={28} /> : <CameraLuts rows={luts.cameras} chosen={Object.fromEntries(luts.cameras.map((r) => [r.camera, r.lut ?? null]))} onChoose={(camera, lut) => void choose(event, { cameras: { [camera]: lut } })} />}</Sheet>
+}
+
+/** The analysis still has the color from before a LUT was changed. */
+function StaleLuts({ event: e, luts }: { event: FootageEvent; luts?: EventLuts }) {
+  if (!luts?.stale || ['analysing', 'queued', 'scheduled', 'paused'].includes(e.analysis)) return null
+  return <Notice kind="warning" data-testid="staleLuts" actions={<Button size="sm" data-testid="applyLuts" onClick={() => analyze(e, 'now')}>Analyze again</Button>}>The LUT changed for {plural(luts.stale, 'video')}. Analyze again to use it; the others stay as they are.</Notice>
+}
+
+/** Beside a clip's or a recording's color: the LUT its camera has, and the way to change it. */
+export function CameraLut({ event: id, camera }: { event: string; camera: string | null }) {
+  const event = useEvents().find((e) => e.id === id), luts = useEventLuts(event), all = useLuts(), [choosing, setChoosing] = useState(false)
+  if (!event?.sources) return null
+  const row = luts?.cameras.find((r) => r.camera === camera), name = all.find((l) => l.id === row?.lut)?.name
+  return <div className="stack" style={{ gap: 'var(--space-2)' }}><div className="row nowrap"><span className="grow lut-now"><span className="type-control-label">Camera LUT</span><span className="note quiet clip-text" data-testid="cameraLut">{name ?? (row?.log ? 'None. This camera filmed in flat log color' : 'None')}</span></span>
+    <Button size="sm" title={`For everything filmed with ${camera ?? 'this camera'} in ${event.name}`} data-testid="changeLut" onClick={() => setChoosing(true)}>{name ? 'Change…' : 'Add a LUT…'}</Button></div>
+    {choosing && <EventLutsSheet event={event} luts={luts} onClose={() => setChoosing(false)} />}</div>
+}
+
+/** The same, for a clip of a film: finds its recording's camera first. */
+export function TakeLut({ project, take }: { project: string; take: string }) {
+  const its = useData<Take[]>(`projects/${project}/takes`)?.find((t) => t.id === take), recordings = useData<Recording[]>(its?.event ? `events/${its.event}/recordings` : null)
+  const rec = recordings?.find((r) => r.id === (its?.event_take ?? take))
+  return its?.event && rec ? <CameraLut event={its.event} camera={rec.camera} /> : null
 }
 
 /** What there is to do about LUTs, if anything. */
 export function LutNotices({ event: e, luts, onOpen }: { event: FootageEvent; luts?: EventLuts; onOpen: () => void }) {
-  const working = ['analysing', 'queued', 'scheduled', 'paused'].includes(e.analysis), flat = luts?.cameras.filter((r) => r.log && !r.lut && !r.chosen) ?? [], n = flat.reduce((sum, r) => sum + r.log, 0)
+  const flat = luts?.cameras.filter((r) => r.log && !r.lut && !r.chosen) ?? [], n = flat.reduce((sum, r) => sum + r.log, 0)
   return <>
     {!!flat.length && <Notice kind="warning" data-testid="logNotice" actions={<><Button size="sm" data-testid="chooseLut" onClick={onOpen}>Choose a LUT…</Button><Button size="sm" variant="ghost" onClick={() => choose(e, { cameras: Object.fromEntries(flat.map((r) => [r.camera, null])) })}>Leave as filmed</Button></>}>{plural(n, 'video')} from {flat.map((r) => r.camera).join(' and ')} {n === 1 ? 'is' : 'are'} in flat log color and will look washed out</Notice>}
-    {!!luts?.stale && !working && <Notice kind="warning" data-testid="staleLuts" actions={<Button size="sm" data-testid="applyLuts" onClick={() => analyze(e, 'now')}>Analyze again</Button>}>The LUT changed for {plural(luts.stale, 'video')}. Analyze again to use it; the others stay as they are.</Notice>}</>
+    <StaleLuts event={e} luts={luts} /></>
 }
 
 /** For one video's menu: another LUT than its camera's. */

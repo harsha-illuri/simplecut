@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { Library } from './library'
@@ -294,4 +296,89 @@ test('a LUT for a new event, and one for a single video later', async () => {
     await lib.page.keyboard.press('Escape')
     expect(on).toBe('true')
   }).toPass({ timeout: 20_000 })
+})
+
+test('an upright recording: the whole of it shows, then it fills the frame, and nothing sticks out behind', async () => {
+  lib.seed()
+  const events = join(lib.library, 'events'), proxy = join(events, readdirSync(events)[0]!, 'proxies/T001.mp4')
+  rmSync(proxy)  // a link to a fixture
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=720x1280:r=30:d=24,drawbox=y=0:h=100:c=lime:t=fill,drawbox=y=1180:h=100:c=blue:t=fill', '-pix_fmt', 'yuv420p', proxy])
+  const page = await lib.launch()
+  await lib.openCut()
+  await id('clip-T001.01').dblclick()
+  await id('showRecording').click()
+  await id('recordingTab-frame').click()
+  /** The painted picture's colors down its middle, and at its left edge: r, g, b or - for black. */
+  const seen = () => page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid=paintedVideo]')!, v = c.parentElement!.querySelector('video')!
+    if (c.hidden || !c.width) return null
+    const at = (x: number, y: number) => { const [r, g, b] = c.getContext('2d')!.getImageData(x * c.width, y * c.height, 1, 1).data; return Math.max(r!, g!, b!) < 40 ? '-' : r! > g! && r! > b! ? 'r' : g! > b! ? 'g' : 'b' }
+    return [at(0.5, 0.03), at(0.5, 0.5), at(0.5, 0.97), at(0.3, 0.5), getComputedStyle(v).opacity].join(' ')
+  })
+  await expect.poll(seen).toBe('g r b - 0')
+  await id('fillFrame').click()
+  await expect.poll(seen).toBe('r r r r 0')
+  await expect(id('frame-zoom')).toHaveValue('317')
+  await expect(id('fillFrame')).toBeHidden()
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-frame.png` })
+  await id('frameReset').click()
+  await expect.poll(seen).toBe('g r b - 0')
+  await id('recordingTab-moment').click()
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.video-box video')!).opacity)).toBe('1')
+})
+
+test("a camera's LUT is within reach of the color, in Cut and in Recordings", async () => {
+  const cube = join(lib.root, 'Rec709.cube'), rows = [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${g} ${r}`)))
+  writeFileSync(cube, `LUT_3D_SIZE 2\n${rows.join('\n')}\n`)
+  const page = await lib.seed().launch()
+  await lib.openCut()
+  await picker(cube)
+  await id('clip-T001.01').dblclick()
+  await tab('color')
+  await expect(id('cameraLut')).toContainText('None')
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-lut.png` })
+  await id('changeLut').click()
+  await id('lut-Fixture').selectOption({ label: 'Add a LUT file…' })
+  await expect(id('staleLuts')).toBeVisible({ timeout: 20_000 })
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-sheet.png` })
+  await id('lutsDone').click()
+  await expect(id('cameraLut')).toHaveText('Rec709')
+  await id('showRecording').click()
+  await id('recordingTab-color').click()
+  const recordings = page.getByTestId('recordings')
+  await expect(recordings.getByTestId('cameraLut')).toHaveText('Rec709')
+  await recordings.getByTestId('changeLut').click()
+  await expect(id('lutsDone')).toBeVisible()
+})
+
+test('suggested titles from an AI that has to start up first: it says so, and the film can still be edited', async () => {
+  const offer = { titles: ['Salt and sand', 'Down by the water', 'One long day'].map((title) => ({ title, note: '', picture: 'beach' })) }
+  let answer = () => {}
+  const asked = new Promise<void>((r) => { answer = r })
+  const ai = createServer((req, res) => {
+    const say = (x: object) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)) }
+    req.resume()
+    if (req.method === 'GET') say({ object: 'list', data: [{ id: 'slow-model', object: 'model' }] })
+    else void asked.then(() => say({ choices: [{ message: { role: 'assistant', content: JSON.stringify(offer) } }], usage: { prompt_tokens: 9, completion_tokens: 9 } }))
+  })
+  await new Promise<void>((r) => ai.listen(0, '127.0.0.1', r))
+  try {
+    lib.seed()
+    writeFileSync(join(lib.root, 'no-local.toml'), `default_endpoint = "a-machine-that-is-gone"\n[endpoints.a-machine-that-is-gone]\nurl = "http://127.0.0.1:${(ai.address() as AddressInfo).port}"\nmodel = "slow-model"\n`)
+    const page = await lib.launch()
+    await lib.openCut()
+    await id('clip-T001.01').dblclick()
+    await tab('title')
+    await id('titleSuggest').click()
+    await expect(id('titleWaiting')).toContainText('reading what the film is about')
+    await expect(id('titleWaiting')).toContainText('may be starting up', { timeout: 15_000 })
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-waiting.png` })
+    await id('titleText').fill('My own words')
+    await page.keyboard.press('Enter')
+    await expect(id('titleRemove')).toBeVisible()
+    answer()
+    await expect(id('titleIdea-2')).toContainText('One long day', { timeout: 20_000 })
+    await expect(id('titleWaiting')).toHaveCount(0)
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ideas.png` })
+  } finally { answer(); ai.closeAllConnections(); ai.close() }
 })

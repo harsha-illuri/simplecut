@@ -6,6 +6,7 @@ import { act, frame, useData, useProjectJob } from '../app/api'
 import { lookOf } from '../app/film'
 import { chapterTitle } from '../app/words'
 import { begins, OPENING_READS, type Pos, type Shared } from './Cut'
+import { TakeLut } from './Luts'
 
 /** What can be done to one clip's picture: its color, its framing and speed, and words over it. Dragging a slider shows
  * at once in the film; letting go saves it. */
@@ -40,8 +41,8 @@ const signed = (v: number) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0'
 export interface Tried { look?: string; view?: Framing }
 
 /** The color of a clip, or of a whole recording. `onTry` shows a change at once, null goes back to what's saved. */
-export function ColorControls({ saved, picture, busy, onTry, onSave, onAuto, onReset, autoTitle, children }: {
-  saved: ClipColor; picture: { path?: string | null; at: number }; busy: boolean; autoTitle: string; children?: ReactNode
+export function ColorControls({ saved, picture, busy, onTry, onSave, onAuto, onReset, autoTitle, lut, children }: {
+  saved: ClipColor; picture: { path?: string | null; at: number }; busy: boolean; autoTitle: string; /** The camera's LUT, which comes before all of this. */ lut?: ReactNode; children?: ReactNode
   onTry: (does: Tried | null) => void; onSave: (values: Partial<ClipColor>) => Promise<void>; onAuto: (on: boolean) => void; onReset: () => void
 }) {
   const [before, setBefore] = useState(false)
@@ -55,16 +56,17 @@ export function ColorControls({ saved, picture, busy, onTry, onSave, onAuto, onR
       <Button size="sm" variant="ghost" flush="end" disabled={!changed || busy} data-testid="colorReset" onClick={() => { setBefore(false); onReset() }}>Reset</Button></div>
     <div className="swaps" role="radiogroup" aria-label="Look">{LOOKS.map(([look, name]) => <LookTile key={name} name={name} selected={(now.look ?? null) === look} disabled={busy} data-testid={`look-${look ?? 'none'}`}
       image={frame(picture.path, picture.at, 240, { look: lookOf({ ...saved, look }) })} onClick={() => void commit({ look })} />)}</div>
+    {lut}
     <div className="sliders dense">{FIRST.map(slider)}</div>
     <More label="More sliders"><div className="sliders dense">{[...LIGHT, ...TONE].map(slider)}</div></More>
     {children}
   </>
 }
 
-export function ClipColorTab({ at, film, edit, busy }: Panels) {
+export function ClipColorTab({ project, at, film, edit, busy }: Panels) {
   const { clip, pos, proxy } = at, id = idOf(pos)
   const applyTo = (label: string, to: 'recording' | 'chapter' | 'film') => ({ label, onSelect: () => void edit({ op: 'copy_color', ...pos, to }, pos) })
-  return <ColorControls saved={clip.color ?? {}} picture={{ path: proxy, at: (clip.take_in + clip.take_out) / 2 }} busy={busy} autoTitle="SimpleCut evens out this clip's light and color"
+  return <ColorControls saved={clip.color ?? {}} picture={{ path: proxy, at: (clip.take_in + clip.take_out) / 2 }} busy={busy} autoTitle="SimpleCut evens out this clip's light and color" lut={<TakeLut project={project.id} take={clip.take} />}
     onTry={(does) => film.try(id, does)} onSave={(values) => edit({ op: 'color', ...pos, values }, pos)}
     onAuto={(on) => void edit({ op: 'auto_color', ...pos, on }, pos)} onReset={() => void edit({ op: 'color', ...pos, reset: true }, pos)}>
     <span className="grow" />
@@ -124,6 +126,14 @@ function ThemeSheet({ value, plain, onChoose, onClose }: { value?: string; /** W
   </Sheet>
 }
 
+/** An AI on another machine may have to load first, and that takes longer than the answer. */
+function Waiting({ since }: { since?: number | null }) {
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  useEffect(() => { const t = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(t) }, [])
+  const s = since ? Math.max(0, Math.round(now - since)) : 0
+  return <p className="note quiet" role="status" data-testid="titleWaiting">{s < 6 ? 'Your AI is reading what the film is about.' : `Your AI may be starting up. The first time can take a minute or two. ${s} s so far.`} You can go on editing.</p>
+}
+
 export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels) {
   const { clip, pos } = at, t = clip.title, [text, setText] = useState(t?.text ?? ''), [note, setNote] = useState(t?.note ?? ''), [choosing, setChoosing] = useState<'opening' | 'over' | null>(null)
   const themes = useThemes(), offers = useData<TitleOffers | null>(`projects/${p.id}/titles`), job = useProjectJob(p, 'title'), thinking = isActive(job)
@@ -153,6 +163,7 @@ export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels)
     {job?.state === 'failed' && <Notice kind="error">No titles came back: {errorText(job)}. Is the AI machine on?</Notice>}
     <div className="row"><Button size="sm" icon="suggest" disabled={thinking || busy} title="Your AI reads what the film is about and offers three titles, each with a picture" data-testid="titleSuggest" onClick={() => void act('POST', `projects/${p.id}/titles`, pos)}>{thinking ? 'Thinking…' : ideas.length ? 'Suggest again' : 'Suggest titles'}</Button>
       {!text && <Button size="sm" disabled={busy} data-testid="titleChapter" onClick={() => void save({ text: chapter })}>Use “{chapter}”</Button>}</div>
+    {thinking && <Waiting since={job?.started} />}
     {!!ideas.length && <div className="ideas" role="group" aria-label="Suggested titles">{ideas.map((x, i) => <PressRow key={`${i}${x.text}`} disabled={busy} data-testid={`titleIdea-${i}`} title="Use this title"
       onClick={() => { setText(x.text); setNote(x.note); void save({ ...x, place: 'opening', seconds: opening ? t.seconds : OPENING_USUAL }) }}>
       <span className="pic idea-picture"><Picture src={themePicture(x.theme)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{x.note && <span className="note quiet clip-text">{x.note}</span>}</span></PressRow>)}</div>}
@@ -162,7 +173,7 @@ export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels)
       <div className="row between"><span className="label">For how long</span><Stepper label="Seconds the title shows" value={t.seconds} min={opening ? 3 : 1} max={20} format={(v) => `${v} s`} data-testid="titleSeconds" onChange={(seconds) => void save({ seconds })} /></div>
       {opening ? <p className="note quiet">Plays before this clip and adds {t.seconds} s to the film.</p> : t.seconds > at.length && <Notice>The clip is {at.length.toFixed(1)} s long, so the title ends with it.</Notice>}
       <span className="grow" /><Button wide variant="danger" icon="trash" disabled={busy} data-testid="titleRemove" onClick={() => void edit({ op: 'title', ...pos, text: '' }, pos)}>Remove the title</Button></>
-      : <div className="row"><Button size="sm" icon="title" disabled={busy} data-testid="titleOpening" onClick={() => setChoosing('opening')}>Full-screen title…</Button><p className="note quiet">Or type above: the words fade in over this clip.</p></div>}
+      : <div className="row"><Button size="sm" icon="title" disabled={busy} data-testid="titleOpening" onClick={() => setChoosing('opening')}>See all {themes.length || ''} titles…</Button><p className="note quiet">Or type above: the words fade in over this clip.</p></div>}
     {choosing && <ThemeSheet value={t?.theme} plain={choosing === 'over'} onChoose={choose} onClose={() => setChoosing(null)} />}
   </>
 }
