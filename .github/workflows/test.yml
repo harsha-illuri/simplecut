@@ -1,6 +1,6 @@
 name: Tests
 on:
-  push: { branches: [main, windows] }
+  push: { branches: [main] }
   pull_request:
 permissions: { contents: read }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
