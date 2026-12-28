@@ -1,0 +1,64 @@
+{
+ "name": "New Year",
+ "group": "Holidays",
+ "order": 2,
+ "style": "painted",
+ "box": [
+  0.15,
+  0.555,
+  0.7,
+  0.2
+ ],
+ "ink": "#fff3dc",
+ "font": "Instrument_Serif_Italic",
+ "track": -0.01,
+ "lead": 0.92,
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1448,
+   "w": 3840,
+   "h": 712,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 1378,
+   "y": 0,
+   "w": 1084,
+   "h": 1199,
+   "moves": "burst",
+   "center": [
+    1920,
+    402
+   ]
+  },
+  {
+   "file": "2.webp",
+   "x": 739,
+   "y": 88,
+   "w": 1025,
+   "h": 1149,
+   "moves": "burst",
+   "center": [
+    1321,
+    691
+   ]
+  },
+  {
+   "file": "3.webp",
+   "x": 2059,
+   "y": 297,
+   "w": 978,
+   "h": 962,
+   "moves": "burst",
+   "center": [
+    2465,
+    756
+   ]
+  }
+ ]
+}

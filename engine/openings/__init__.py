@@ -1,0 +1,397 @@
+"""Opening titles: a picture that fills the frame, in moving layers, with the person's words in it.
+
+Each folder in `art` is one opening: `plate.webp` (the empty background), numbered pieces cut out of the picture (each a
+see-through webp), `thumb.webp`, and `about.json`, which says where the pieces go, how they move, and where there is room
+for words. Everything is drawn for a 3840x2160 frame and made smaller for the preview. A frame depends only on its time,
+so frames can be drawn side by side, and the preview and the export show the same film.
+
+`about.json`: name, group, style, box (x, y, width, height of the room for words, as parts of the frame), align, ink, font,
+weight, track, lead, behind (the words stand behind what's on the ground), air, and parts: file, x, y, w, h (in 4K pixels),
+moves, and `center` for fireworks.
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import math
+import os
+import zlib
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from spike import ff
+
+HERE = Path(__file__).parent
+ART = HERE / "art"
+FONTS = HERE / "fonts"
+OWN = HERE.parent / "Onest-Variable.ttf"
+FPS = 30
+SECONDS = (3, 20)
+USUAL_S = 5
+VERSION = 1
+KEEP = 60  # previews; an older one is made again in a second
+GROUPS = ("Holidays", "Life events", "Trips", "Seasons")
+ART_W, ART_H = 3840, 2160
+
+
+@functools.cache
+def themes() -> dict[str, dict]:
+    """Every opening there is, in the order they're offered."""
+    out = {}
+    for f in sorted(ART.glob("*/about.json")):
+        out[f.parent.name] = json.loads(f.read_text())
+    return dict(sorted(out.items(), key=lambda x: (GROUPS.index(x[1]["group"]), x[1].get("order", 999), x[0])))
+
+
+def offered() -> list[dict]:
+    return [{"key": k, **{f: t[f] for f in ("name", "group", "style")}} for k, t in themes().items()]
+
+
+# --- letters -------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=64)
+def font(name: str, size: int, weight: int | None = None) -> ImageFont.FreeTypeFont:
+    f = ImageFont.truetype(str(OWN if name == "Onest" else FONTS / f"{name}.ttf"), size)
+    try:
+        axes = f.get_variation_axes()
+    except OSError:  # a typeface with one weight
+        return f
+    values = []
+    for a in axes:
+        kind = a["name"].decode().lower()
+        if "weight" in kind:
+            values.append(min(a["maximum"], max(a["minimum"], weight or 600)))
+        elif "optical" in kind:
+            values.append(a["maximum"])
+        else:
+            values.append(a["default"])
+    f.set_variation_by_axes(values)
+    return f
+
+
+@functools.lru_cache(maxsize=4096)
+def _has(name: str, letter: str) -> bool:
+    f = font(name, 40)
+    return letter.isspace() or bytes(f.getmask(letter)) != bytes(f.getmask("\U0010ffff"))
+
+
+def typeface(name: str, text: str) -> str:
+    """A display typeface that lacks one of these letters gives way to the app's own."""
+    return name if all(_has(name, c) for c in set(text)) else "Onest"
+
+
+def width(text: str, f: ImageFont.FreeTypeFont, track: float) -> float:
+    return f.getlength(text) + track * f.size * max(0, len(text) - 1)
+
+
+def breaks(words: list[str], n: int) -> Iterator[list[str]]:
+    """Every way to put these words on n lines."""
+    if n == 1:
+        yield [" ".join(words)]
+        return
+    for i in range(1, len(words) - n + 2):
+        for rest in breaks(words[i:], n - 1):
+            yield [" ".join(words[:i]), *rest]
+
+
+def fit(text: str, name: str, weight: int | None, w: float, h: float, lead: float, track: float, most: float) -> tuple[list[str], int]:
+    """The lines and the type size that fill w x h best, on one to three lines."""
+    words, best = text.split(), ([text], 1)
+    probe = font(name, 100, weight)
+    for n in range(1, min(3, len(words)) + 1):
+        lines = min(breaks(words, n), key=lambda ls: max(width(x, probe, track) for x in ls)) if len(words) <= 24 else _even(words, n)
+        wide = max(width(x, probe, track) for x in lines) / 100
+        size = min(w / max(wide, 1e-6), h / (0.95 + lead * (n - 1)), most)
+        if size > best[1] * 1.12:  # another line has to be worth it
+            best = (lines, max(1, int(size)))
+    lines, size = best
+    while size > 8 and max(width(x, font(name, size, weight), track) for x in lines) > w:  # small type runs a little wider
+        size -= 1
+    return lines, size
+
+
+def _even(words: list[str], n: int) -> list[str]:
+    each = math.ceil(len(words) / n)
+    return [" ".join(words[i:i + each]) for i in range(0, len(words), each)]
+
+
+def letters(text: str, f: ImageFont.FreeTypeFont, track: float, ink: tuple[int, int, int]) -> tuple[np.ndarray, int, int]:
+    """One line as a picture (its colors already times its alpha), with the padding around it and its height above the line."""
+    pad, (up, down) = round(f.size * 0.3), f.getmetrics()
+    m = Image.new("L", (math.ceil(width(text, f, track)) + 2 * pad, up + down + 2 * pad))
+    pen = ImageDraw.Draw(m)
+    if not track:
+        pen.text((pad, pad), text, font=f, fill=255)
+    else:
+        for i, c in enumerate(text):
+            pen.text((pad + f.getlength(text[:i + 1]) - f.getlength(c) + track * f.size * i, pad), c, font=f, fill=255)
+    a = np.asarray(m, np.float32)[..., None] / 255
+    return np.concatenate([a * np.array(ink[::-1], np.float32), a], 2), pad, up
+
+
+# --- movement ------------------------------------------------------------------------
+
+def ease(t: float) -> float:
+    return 1 - (1 - min(1.0, max(0.0, t))) ** 4
+
+
+def soft(t: float) -> float:
+    u = min(1.0, max(0.0, t))
+    return u * u * (3 - 2 * u)
+
+
+def about(cx: float, cy: float, z: float = 1, rot: float = 0, dx: float = 0, dy: float = 0, zy: float | None = None) -> np.ndarray:
+    """Grow and turn around a point, then shift."""
+    c, s, zy = math.cos(rot), math.sin(rot), z if zy is None else zy
+    return np.array([[c * z, -s * zy, cx + dx - c * z * cx + s * zy * cy], [s * z, c * zy, cy + dy - s * z * cx - c * zy * cy]])
+
+
+def over(dst: np.ndarray, pic: np.ndarray, m: np.ndarray, alpha: float = 1) -> None:
+    """Lay a picture (BGRA, colors times alpha) on the frame, moved by m."""
+    import cv2
+    if alpha <= 0:
+        return
+    H, W = dst.shape[:2]
+    h, w = pic.shape[:2]
+    corners = m[:, :2] @ np.array([[0, w, 0, w], [0, 0, h, h]]) + m[:, 2:]
+    x0, y0 = np.maximum(0, np.floor(corners.min(1)).astype(int) - 1)
+    x1, y1 = np.minimum((W, H), np.ceil(corners.max(1)).astype(int) + 2)
+    if x1 <= x0 or y1 <= y0:
+        return
+    m = m.copy()
+    m[:, 2] -= (x0, y0)
+    small = abs(np.linalg.det(m[:, :2])) < 0.3
+    got = cv2.warpAffine(pic, m, (int(x1 - x0), int(y1 - y0)), flags=cv2.INTER_AREA if small else cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    if alpha < 1:
+        got *= alpha
+    part = dst[y0:y1, x0:x1]
+    part *= 1 - got[..., 3:]
+    part += got[..., :3]
+
+
+AIR = {  # how many, how large (in 720ths of the frame), how fast they fall (up when negative), and what they look like
+    "snow": dict(n=110, size=5, speed=60, wind=10, shape="dot", alpha=0.95, colors=("#ffffff",)),
+    "sparks": dict(n=34, size=4, speed=-24, wind=3, shape="glow", alpha=0.9, colors=("#ffd27a", "#ffb347", "#ffe9b8")),
+    "confetti": dict(n=44, size=6, speed=62, wind=6, shape="flake", alpha=1, colors=("#ffc94a", "#ff6f61", "#3fb7b0", "#fff3dc", "#6b7bd6")),
+    "petals": dict(n=26, size=7, speed=42, wind=16, shape="flake", alpha=0.95, colors=("#f6b9c0", "#f0a0a8", "#fff0ee")),
+    "leaves": dict(n=14, size=10, speed=58, wind=18, shape="flake", alpha=1, colors=("#c8541f", "#dd8a2a", "#8a3514")),
+    "bubbles": dict(n=22, size=6, speed=-46, wind=2, shape="dot", alpha=0.35, colors=("#dff6ff",)),
+}
+
+
+class Opening:
+    """One opening with its words, ready to draw any of its frames."""
+
+    def __init__(self, key: str, text: str, note: str, w: int, h: int, seconds: float):
+        import cv2
+        t = self.about = themes()[key]
+        self.w, self.h, self.u, self.seconds = w, h, h / 720, seconds
+        folder, s = ART / key, w / ART_W
+        plate = np.asarray(Image.open(folder / "plate.webp").convert("RGB"))[..., ::-1]
+        self.plate = cv2.resize(plate, (w, h), interpolation=cv2.INTER_AREA) if plate.shape[1] != w else plate.copy()
+        rng = np.random.default_rng(zlib.crc32(key.encode()))
+        self.parts = []
+        for i, p in enumerate(t["parts"]):
+            pic = np.asarray(Image.open(folder / p["file"]).convert("RGBA"), np.float32)[..., [2, 1, 0, 3]].copy()
+            pic[..., 3] /= 255
+            pic[..., :3] *= pic[..., 3:]
+            size = max(1, round(p["w"] * s)), max(1, round(p["h"] * s))
+            if size != (pic.shape[1], pic.shape[0]):
+                pic = cv2.resize(pic, size, interpolation=cv2.INTER_AREA)
+            x, y = p["x"] * s, p["y"] * s
+            cx, cy = (c * s for c in p.get("center", (p["x"] + p["w"] / 2, p["y"] + p["h"] / 2)))
+            self.parts.append({"pic": pic, "x": x, "y": y, "w": size[0], "h": size[1], "cx": cx, "cy": cy, "moves": p["moves"], "n": i,
+                               "side": -1 if cx < w / 2 else 1, "phase": rng.uniform(0, 6.28), "late": rng.uniform(0.05, 0.4)})
+        bursts = sorted((p for p in self.parts if p["moves"] == "burst"), key=lambda p: p["cx"])
+        for i, p in enumerate(bursts):  # one after another, left, right, then the middle
+            p["turn"] = (0, 2, 1, 3, 4)[i] if len(bursts) == 3 else i
+        self._words(text, note)
+        self._air(rng)
+
+    # words
+
+    def _words(self, text: str, note: str) -> None:
+        t, u = self.about, self.u
+        bx, by, bw, bh = (v * d for v, d in zip(t["box"], (self.w, self.h, self.w, self.h)))
+        lead, track = t.get("lead", 0.98), t.get("track", 0)
+        ink = tuple(int(t["ink"][i:i + 2], 16) for i in (1, 3, 5))
+        self.rows, note_h = [], 0
+        if note:
+            small, face = round(26 * u), "Onest"
+            while small > 9 * u and width(note.upper(), font(face, small, 550), 0.14) > bw:
+                small -= 1
+            note_h = small * 2.6
+        name = typeface(t["font"], text)
+        lines, size = fit(text, name, t.get("weight"), bw, bh - note_h, lead, track, 210 * u)
+        f = font(name, size, t.get("weight"))
+        tall = size * (0.85 + lead * (len(lines) - 1)) + note_h
+        y, align = by + (bh - tall) * t.get("rest", 0.5), t.get("align", "center")
+        self.middle = (bx + (bw / 2 if align == "center" else 0), y + tall / 2)
+        start = lambda wide: bx + (bw - wide) / 2 if align == "center" else bx
+        for i, line in enumerate(lines):
+            pic, pad, up = letters(line, f, track, ink)
+            self.rows.append({"pic": pic, "x": start(width(line, f, track)) - pad, "y": y + i * size * lead - pad - (up - size * 0.85),
+                              "size": size, "shows": int(up + size * 0.32 + pad)})
+        self.note = None
+        if note:
+            f = font(face, small, 550)
+            pic, pad, up = letters(note.upper(), f, 0.14, ink)
+            self.note = {"pic": pic, "x": start(width(note.upper(), f, 0.14)) - pad, "y": y + tall - pad - up}
+        self.shade = None
+        if t["style"] == "paper":  # cut paper throws a shadow, so its letters do too
+            self.shade = [self._shadow(r["pic"]) for r in self.rows]
+
+    def _shadow(self, pic: np.ndarray) -> np.ndarray:
+        import cv2
+        out = np.zeros_like(pic)
+        near, far = (cv2.GaussianBlur(pic[..., 3], (0, 0), r * self.u) for r in (2, 7))
+        out[..., 3] = np.maximum(near * 0.28, far * 0.34)
+        return out
+
+    def _draw_words(self, frame: np.ndarray, t: float) -> None:
+        z, u = 1 + 0.02 * t / self.seconds, self.u
+        m = lambda x, y: about(*self.middle, z) @ np.array([[1, 0, x], [0, 1, y], [0, 0, 1]])
+        for i, r in enumerate(self.rows):
+            e = ease((t - 0.5 - i * 0.17) / 1.15)
+            if e <= 0:
+                continue
+            down = (1 - e) * r["size"] * 1.08  # it rises out of its own line
+            shows = max(1, min(r["pic"].shape[0], round(r["shows"] - down)))
+            if self.shade:
+                over(frame, self.shade[i][:shows], m(r["x"] + 3 * u, r["y"] + down + 6 * u), e ** 3)
+            over(frame, r["pic"][:shows], m(r["x"], r["y"] + down))
+        if self.note:
+            e = ease((t - 1.3) / 0.9)
+            over(frame, self.note["pic"], m(self.note["x"], self.note["y"] + (1 - e) * 10 * u), e)
+
+    # what hangs in the air
+
+    def _air(self, rng: np.random.Generator) -> None:
+        self.air = AIR.get(self.about.get("air") or "")
+        self.bits = []
+        for _ in range(self.air["n"] if self.air else 0):
+            c = self.air["colors"][rng.integers(len(self.air["colors"]))]
+            self.bits.append((rng.uniform(0.35, 1), rng.uniform(-0.03, 1.03) * self.w, rng.uniform(0, 1.15) * self.h, rng.uniform(0, 6.28),
+                              np.array([int(c[i:i + 2], 16) for i in (5, 3, 1)], np.float32)))
+
+    def _draw_air(self, frame: np.ndarray, t: float, near: bool) -> None:
+        import cv2
+        a, u, w, h = self.air, self.u, self.w, self.h
+        for depth, x, y, phase, color in self.bits:
+            if (depth > 0.72) != near:
+                continue
+            yy = (y + a["speed"] * u * depth * t) % (h * 1.15) - h * 0.08
+            xx = x + (math.sin(t * 1.1 + phase) * 14 + a["wind"] * t) * depth * u
+            r = max(0.6, a["size"] * u * depth)
+            x0, y0, x1, y1 = int(xx - 2 * r - 2), int(yy - 2 * r - 2), int(xx + 2 * r + 3), int(yy + 2 * r + 3)
+            if x0 < 0 or y0 < 0 or x1 >= w or y1 >= h:
+                continue
+            m, at = np.zeros((y1 - y0, x1 - x0), np.float32), (int((xx - x0) * 16), int((yy - y0) * 16))
+            alpha = min(1, t / 0.8) * a["alpha"]
+            if a["shape"] == "flake":  # it turns over as it falls
+                flat = max(8, int(r * 16 * abs(math.sin(t * 2.2 + phase)) * 0.8))
+                cv2.ellipse(m, at, (int(r * 16), flat), math.degrees(phase + t), 0, 360, 1.0, -1, cv2.LINE_AA, 4)
+            else:
+                cv2.circle(m, at, int(r * 16), 1.0, -1, cv2.LINE_AA, 4)
+            if a["shape"] == "glow":
+                m = cv2.GaussianBlur(m, (0, 0), max(0.6, r * 0.45))
+                alpha *= 0.55 + 0.45 * math.sin(t * 3 + phase)
+            m = (m * alpha)[..., None]
+            part = frame[y0:y1, x0:x1]
+            part *= 1 - m
+            part += color * m
+
+    # the pieces
+
+    def _move(self, p: dict, t: float) -> tuple[np.ndarray, float]:
+        u, W, H, cx, cy, ph = self.u, self.w, self.h, p["cx"], p["cy"], p["phase"]
+        whole, e, wave = t / self.seconds, ease((t - 0.1 - p["late"]) / 1.5), lambda speed: math.sin(t * speed + ph)
+        moves = p["moves"]
+        if moves == "ground":
+            return about(W / 2, H * 0.62, 1.03 + 0.05 * whole, dy=(1 - ease(t / 1.3)) * 38 * u), 1
+        if moves == "frame":  # opens towards you
+            return about(W / 2, H / 2, 1.0 + 0.10 * soft(whole) + 0.03 * ease(t / 1.6)), 1
+        if moves == "burst":
+            s = t - 0.15 - p["turn"] * 0.45
+            grown = ease(s / 1.3)
+            shine = 1 if s < 1.5 else 0.88 + 0.12 * math.sin(t * 8 + ph)
+            return about(cx, cy, 0.1 + 0.9 * grown + 0.02 * max(0, s), dy=4 * u * max(0, s - 1.2)), min(1, max(0, s / 0.2)) * shine
+        if moves == "rise":
+            return about(cx, p["y"] + p["h"], 1, wave(0.9) * 0.03, wave(0.7) * 6 * u, (1 - e) * (H - p["y"] + 60 * u) * 0.8 + (wave(1.1) * 7 - 7 * t) * u), 1
+        if moves == "fall":
+            return about(cx, cy, 1, (1 - e) * 2.2 * p["side"] + wave(1.3) * 0.09, (wave(1.1) * 9 + (1 - e) * 90 * p["side"]) * u,
+                         -(1 - e) * (p["y"] + p["h"] + 80 * u) + (wave(0.8) * 6 + 4 * t) * u), 1
+        if moves == "fly":
+            flap = 0.86 + 0.18 * math.sin(t * 10 + ph)
+            return about(cx, cy, 1, wave(2) * 0.06, ((1 - e) * 320 * p["side"] + wave(1.6) * 14) * u, ((e - 1) * 60 + math.cos(t * 1.9 + ph) * 10) * u, flap), 1
+        if moves == "glide":
+            return about(cx, cy, 1, wave(1.2) * 0.02, ((1 - e) * 260 + 5 * t) * p["side"] * u, wave(1.1) * 6 * u), 1
+        if moves == "branch":  # it sways from where it enters the frame
+            left = p["side"] < 0
+            return about(0 if left else W, 0 if cy < H / 2 else H, 1.02, wave(1.1) * 0.015 + (1 - ease(t / 1.6)) * 0.14 * p["side"]), 1
+        if moves == "toss":
+            return about(cx, cy, 1, (1 - e) * 2.4 * p["side"] + wave(1.2) * 0.07, 0, (1 - e) * (H - p["y"] + 80 * u) + (wave(1.1) * 8 - 5 * t) * u), 1
+        if moves == "hang":
+            return about(cx, min(0, p["y"]), 1.01, wave(1.4) * 0.03 * (1 + 2 * (1 - e)), 0, -(1 - e) * (p["y"] + p["h"] + 30 * u)), 1
+        if moves == "float":
+            edge = min(p["x"], W - p["x"] - p["w"]) < W * 0.12
+            return about(cx, cy, 1 + 0.03 * whole, wave(1) * 0.02, ((1 - e) * (p["w"] * 0.7 + 60 * u) if edge else 0) * p["side"], wave(1.2) * 5 * u), min(1, e * 1.6)
+        return about(W / 2, H / 2, 1 + 0.03 * soft(whole)), 1  # still
+
+    def _draw_part(self, frame: np.ndarray, p: dict, t: float) -> None:
+        m, alpha = self._move(p, t)
+        over(frame, p["pic"], m @ np.array([[1, 0, p["x"]], [0, 1, p["y"]], [0, 0, 1]]), alpha)
+
+    def frame(self, t: float) -> np.ndarray:
+        """The picture at a time, as BGR bytes."""
+        import cv2
+        closer = about(self.w / 2, self.h / 2, 1.0 + 0.03 * t / self.seconds)
+        out = cv2.warpAffine(self.plate, closer, (self.w, self.h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+        ground = [p for p in self.parts if p["moves"] in ("ground", "frame")]
+        for p in self.parts:
+            if p["moves"] not in ("ground", "frame"):
+                self._draw_part(out, p, t)
+        self._draw_air(out, t, near=False)
+        behind = self.about.get("behind")
+        if behind:
+            self._draw_words(out, t)
+        for p in ground:
+            self._draw_part(out, p, t)
+        if not behind:
+            self._draw_words(out, t)
+        self._draw_air(out, t, near=True)
+        return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def frames(key: str, text: str, note: str, w: int, h: int, count: int) -> Iterator[bytes]:
+    """Every frame in order, drawn a few at a time."""
+    o = Opening(key, text, note, w, h, count / FPS)
+    most = max(2, min(8, (os.cpu_count() or 4) - 2))
+    with ThreadPoolExecutor(most) as pool:
+        ahead = [pool.submit(o.frame, i / FPS) for i in range(min(count, most * 2))]
+        for i in range(count):
+            yield ahead.pop(0).result().tobytes()
+            if (n := i + most * 2) < count:
+                ahead.append(pool.submit(o.frame, n / FPS))
+
+
+def preview(title: dict, count: int, folder: Path) -> Path:
+    """The opening as a small silent video for the player, made once."""
+    key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]]], sort_keys=True)
+    out = folder / f"opening-{hashlib.sha1(key.encode()).hexdigest()[:16]}.mp4"
+    if not out.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".tmp.mp4")
+        ff.feed(frames(title["theme"], title["text"], title["note"], 1280, 720, count), 1280, 720, FPS,
+                "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
+        tmp.replace(out)
+        for old in sorted(folder.glob("opening-*.mp4"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
+            old.unlink(missing_ok=True)
+    return out

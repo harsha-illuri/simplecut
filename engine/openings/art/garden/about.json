@@ -1,0 +1,52 @@
+{
+ "name": "Garden",
+ "group": "Seasons",
+ "order": 74,
+ "style": "painted",
+ "box": [
+  0.27,
+  0.113,
+  0.444,
+  0.44
+ ],
+ "ink": "#fff3dc",
+ "font": "Instrument_Serif",
+ "track": -0.015,
+ "lead": 0.92,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1000,
+   "y": 14,
+   "w": 2840,
+   "h": 2146,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 69,
+   "w": 1112,
+   "h": 2091,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 2767,
+   "y": 723,
+   "w": 254,
+   "h": 467,
+   "moves": "fly"
+  },
+  {
+   "file": "3.webp",
+   "x": 815,
+   "y": 755,
+   "w": 249,
+   "h": 266,
+   "moves": "fly"
+  }
+ ]
+}

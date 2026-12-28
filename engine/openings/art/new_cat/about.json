@@ -1,0 +1,29 @@
+{
+ "name": "New cat",
+ "group": "Life events",
+ "order": 41,
+ "style": "painted",
+ "box": [
+  0.083,
+  0.113,
+  0.601,
+  0.412
+ ],
+ "ink": "#fff3dc",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 7,
+   "w": 3840,
+   "h": 2153,
+   "moves": "frame"
+  }
+ ]
+}

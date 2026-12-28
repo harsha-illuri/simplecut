@@ -1,0 +1,122 @@
+{
+ "name": "Spring",
+ "group": "Seasons",
+ "order": 70,
+ "style": "paper",
+ "box": [
+  0.348,
+  0.224,
+  0.319,
+  0.496
+ ],
+ "ink": "#24573d",
+ "font": "Young_Serif",
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 2324,
+   "y": 0,
+   "w": 1516,
+   "h": 891,
+   "moves": "branch"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 1110,
+   "w": 1167,
+   "h": 1050,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1607,
+   "h": 818,
+   "moves": "branch"
+  },
+  {
+   "file": "3.webp",
+   "x": 3063,
+   "y": 1037,
+   "w": 777,
+   "h": 1123,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 1075,
+   "y": 1456,
+   "w": 1143,
+   "h": 704,
+   "moves": "ground"
+  },
+  {
+   "file": "5.webp",
+   "x": 1997,
+   "y": 1549,
+   "w": 879,
+   "h": 611,
+   "moves": "ground"
+  },
+  {
+   "file": "6.webp",
+   "x": 693,
+   "y": 1296,
+   "w": 766,
+   "h": 593,
+   "moves": "fly"
+  },
+  {
+   "file": "7.webp",
+   "x": 356,
+   "y": 833,
+   "w": 631,
+   "h": 643,
+   "moves": "fly"
+  },
+  {
+   "file": "8.webp",
+   "x": 2544,
+   "y": 1187,
+   "w": 634,
+   "h": 681,
+   "moves": "fly"
+  },
+  {
+   "file": "9.webp",
+   "x": 2972,
+   "y": 852,
+   "w": 726,
+   "h": 569,
+   "moves": "fly"
+  },
+  {
+   "file": "10.webp",
+   "x": 2808,
+   "y": 1762,
+   "w": 560,
+   "h": 398,
+   "moves": "ground"
+  },
+  {
+   "file": "11.webp",
+   "x": 3468,
+   "y": 638,
+   "w": 372,
+   "h": 404,
+   "moves": "fly"
+  },
+  {
+   "file": "12.webp",
+   "x": 30,
+   "y": 833,
+   "w": 328,
+   "h": 246,
+   "moves": "fly"
+  }
+ ]
+}

@@ -1,0 +1,52 @@
+{
+ "name": "At home",
+ "group": "Seasons",
+ "order": 75,
+ "style": "painted",
+ "box": [
+  0.161,
+  0.169,
+  0.616,
+  0.44
+ ],
+ "ink": "#40210f",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 588,
+   "w": 3840,
+   "h": 1572,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 1107,
+   "y": 0,
+   "w": 1600,
+   "h": 319,
+   "moves": "hang"
+  },
+  {
+   "file": "2.webp",
+   "x": 2681,
+   "y": 0,
+   "w": 1159,
+   "h": 549,
+   "moves": "float"
+  },
+  {
+   "file": "3.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1126,
+   "h": 395,
+   "moves": "float"
+  }
+ ]
+}

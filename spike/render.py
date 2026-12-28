@@ -18,7 +18,7 @@ import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -37,9 +37,11 @@ AT_ONCE = 3  # clips cut at the same time: keeps the video chip busy; more gains
 TV = "out_range=tv:out_color_matrix=bt709"  # older videos use other color numbers: convert, as ingest's proxies do
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 MIN_CLIP_S = 1.0
+OPENING_SHIFT_S = 0.6  # an opening title ends on a beat this near its length
 MAX_SHIFT_S = 1.5  # never move a cut further than this from the plan
 EARLY_S, LATE_S = 0.35, 0.8  # with the sound known: end at most this much sooner or later, and only in a pause
 TITLE_FADE_S = 0.5
+LINE_EVERY_S, LINE_FADE_S, LINE_S, LINE_RISE = 0.15, 0.6, 1.1, 0.05  # a themed title's lines rise into place
 SLACK_S = 0.1  # a clip already as short as clips get may still lose this much, rather than miss a beat by a hair
 
 
@@ -60,7 +62,10 @@ class Clip:
     speed: float = 1.0  # 0.5 is half as fast; the times above are the recording's, `length` is the film's
     steady: tuple[float, float] | None = None  # steadied: from where in the take, and how many seconds
     color: str | None = None  # the .cube file of its color adjustments (engine/color.py)
-    title: tuple[str, float] | None = None  # a see-through picture of its words, and for how long
+    title: tuple[str, float, list[int]] | None = None  # a see-through picture of its words, for how long, and where it
+    #                                                     comes apart into lines that rise one by one (engine/titles.py)
+    before: float = 0.0  # seconds of film ahead of it: an opening title's picture (engine/openings)
+    opening: Callable[[int, int, int], Iterable[bytes]] | None = None  # that picture's frames, for a width, height and count
     frame: Callable[[int, int], tuple[str, float]] | None = None  # filters for its framing (engine/framing.py)
 
     @property
@@ -84,6 +89,11 @@ def fit_to_beats(clips: list[Clip], beat_times: np.ndarray) -> list[Clip]:
     """Snap each cut to a beat, walking the timeline so errors don't accumulate."""
     t = 0.0
     for c in clips:
+        if c.before:
+            end = t + c.before
+            near = beat_times[np.abs(beat_times - end) <= OPENING_SHIFT_S] if len(beat_times) else []
+            c.before = frames((float(near[np.argmin(np.abs(near - end))]) if len(near) else end) - t)
+            t += c.before
         planned = c.length
         avail = (c.shot_end - c.shot_start) / c.speed
         best = None
@@ -129,9 +139,10 @@ def set_pauses(clips: list[Clip], units: dict[str, list]) -> None:
         c.out_hi = max(c.take_out, min([c.shot_end, c.take_out + LATE_S] + nexts))
 
 
-def clips_from_plan(plan: dict, run_dir: Path) -> list[Clip]:
+def clips_from_plan(plan: dict, run_dir: Path, before: Callable[[dict], float] = lambda slot: 0.0) -> list[Clip]:
     """Clips with the bounds of their whole shot, not just the window they start in: a clip may run on into
-    the windows that continue its shot, and beat snapping may slide or stretch it within the shot."""
+    the windows that continue its shot, and beat snapping may slide or stretch it within the shot. `before` says how
+    long the opening title ahead of a clip is."""
     all_segs = load_segments(run_dir, include_junk=True)
     segs = {s.id: s for s in all_segs}
     bounds: dict[tuple[str, int], tuple[float, float]] = {}
@@ -144,7 +155,7 @@ def clips_from_plan(plan: dict, run_dir: Path) -> list[Clip]:
             seg = segs[slot["shot"]]
             start, end = bounds[(seg.take, seg.shot_index)]
             out.append(Clip(shot=slot["shot"], take=slot["take"], take_in=slot["take_in"], take_out=slot["take_out"],
-                            shot_start=start, shot_end=end, keep=bool(slot.get("trimmed")), speed=slot.get("speed", 1),
+                            shot_start=start, shot_end=end, keep=bool(slot.get("trimmed")), speed=slot.get("speed", 1), before=before(slot),
                             steady=(slot["take_in"], slot["take_out"]) if slot.get("steady") else None))
     sounds = load_audio(run_dir)
     set_pauses(out, mo.talk([{"take": s.take, "start": s.start, "audio": sounds.get(s.id)} for s in all_segs]))
@@ -259,12 +270,21 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
         look.append(canvas_filter(w, h, aspect))
         picture = f"[cv]{','.join(look)}"
         if c.title:
-            path, secs = c.title
+            path, secs, cuts = c.title
             end = min(secs, n / FPS)
             args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{end:.3f}", "-i", path]
-            picture += (f"[under];[{k}:v]format=rgba,fade=in:st=0:d={TITLE_FADE_S}:alpha=1,"
-                        f"fade=out:st={max(0, end - TITLE_FADE_S):.3f}:d={TITLE_FADE_S}:alpha=1[words];"
-                        f"[under][words]overlay=eof_action=pass")
+            leaves = f"fade=out:st={max(0, end - TITLE_FADE_S):.3f}:d={TITLE_FADE_S}:alpha=1"
+            if not cuts:
+                picture += (f"[under];[{k}:v]format=rgba,fade=in:st=0:d={TITLE_FADE_S}:alpha=1,{leaves}[words];"
+                            f"[under][words]overlay=eof_action=pass")
+            else:  # the player draws the same (linesOf in desktop/src/player/film.ts)
+                lines = list(zip(cuts, cuts[1:]))
+                picture += f"[u0];[{k}:v]format=rgba,split={len(lines)}" + "".join(f"[p{i}]" for i in range(len(lines)))
+                for i, (top, bottom) in enumerate(lines):
+                    at = i * LINE_EVERY_S
+                    y = f"{top}+{h * LINE_RISE:g}*pow(1-clip((t-{at:g})/{LINE_S:g},0,1),4)"
+                    picture += (f";[p{i}]crop=iw:{bottom - top}:0:{top},fade=in:st={at:g}:d={LINE_FADE_S:g}:alpha=1,{leaves}[w{i}];"
+                                f"[u{i}][w{i}]overlay=y='{y}':eof_action=pass" + (f"[u{i + 1}]" if i < len(lines) - 1 else ""))
         graph = (";".join(chains) + f";{picture},fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                  f"format=yuv420p,{BT709}[v];"
                  f"[ca]{f'atrim=start={lead:.4f},asetpts=PTS-STARTPTS,' if lead > 0 and own_sound else ''}"
@@ -273,6 +293,14 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
                   "-r", str(FPS), "-c:a", "pcm_s16le", out)
     finally:
         trf.unlink(missing_ok=True)
+
+
+def render_opening(c: Clip, out: Path, w: int, h: int, encode: list[str]) -> None:
+    """The opening title ahead of a clip, as one more piece of the film. It has no sound of its own."""
+    n = round(c.before * FPS)
+    ff.feed(c.opening(w, h, n), w, h, FPS, "-f", "lavfi", "-t", f"{n / FPS + 0.1:.3f}", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex",
+            f"[0:v]scale={TV},setsar=1,format=yuv420p,{BT709}[v];[1:a]atrim=end_sample={n * 48000 // FPS}[a]",
+            "-map", "[v]", "-map", "[a]", *encode, "-g", str(FPS * 2), "-r", str(FPS), "-c:a", "pcm_s16le", out)
 
 
 # Films are levelled to one loudness, so they play as loud as other videos on a phone or a TV (Apple's -16 LUFS,
@@ -319,16 +347,16 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
                extras: list[dict] | None = None) -> dict:
     """Render the plan over `music`. Pass `beat_times` when the music is a prepared bed whose beats are known,
     `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
-    `extras` for what the person did to each clip, in order: Clip's color, title and frame."""
+    `extras` for what the person did to each clip, in order: Clip's color, title, frame and opening."""
     run_dir = cfg.run_dir
     plan = json.loads(plan_path.read_text())
     takes = {t.id: t for t in load_takes(run_dir)}
-    clips = clips_from_plan(plan, run_dir)
+    clips = clips_from_plan(plan, run_dir)  # an opening's length comes with its picture, in extras
     for c, extra in zip(clips, extras or []):
         for k, v in extra.items():
             setattr(c, k, v)
     t0 = time.monotonic()
-    planned_total = sum(c.length for c in clips)
+    planned_total = sum(c.before + c.length for c in clips)
     music_len = float(ff.probe(music)["format"]["duration"])
     if not snap:
         beat_times = np.zeros(0)
@@ -336,7 +364,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
         beat_times, _ = beat_mod.track(music, cfg.beat_tracker, cfg.models_dir)
     beat_times = extend_beats(beat_times, music_len, planned_total + 30)
     fit_to_beats(clips, beat_times)
-    total = sum(c.length for c in clips)
+    total = sum(c.before + c.length for c in clips)
     logs.info("render: %d clips, %.1f min planned -> %.1f min on beats (%d beats, %d snapped, mean shift %.2fs)",
               len(clips), planned_total / 60, total / 60, len(beat_times), sum(c.snapped for c in clips),
               float(np.mean([abs(c.shift) for c in clips])) if clips else 0.0)
@@ -346,23 +374,26 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     shutil.rmtree(out_dir, ignore_errors=True)  # what an export that stopped left behind
     clip_dir.mkdir(parents=True)
     encode = encode or encoder_args(cfg.proxy_encoder)
-    steps = len(clips) + max(1, len(clips) // 20)  # the mix at the end takes a little while too
+    parts = len(clips) + sum(c.before > 0 for c in clips)
+    steps = parts + max(1, len(clips) // 20)  # the mix at the end takes a little while too
     logs.progress("clips", 0, steps)
     pool = ThreadPoolExecutor(AT_ONCE)
     try:
         jobs = [pool.submit(render_clip, takes[c.take], (originals or {}).get(c.take), run_dir, c,
                             clip_dir / f"{i:04d}.mov", width, height, encode, cfg) for i, c in enumerate(clips, 1)]
+        jobs += [pool.submit(render_opening, c, clip_dir / f"{i:04d}-opening.mov", width, height, encode)
+                 for i, c in enumerate(clips, 1) if c.before]
         for n, job in enumerate(as_completed(jobs), 1):
             job.result()
             logs.progress("clips", n, steps)  # raises when the export is stopped
-            if n % 25 == 0 or n == len(clips):
-                logs.info("  %d/%d clips cut", n, len(clips))
+            if n % 25 == 0 or n == len(jobs):
+                logs.info("  %d/%d clips cut", n, len(jobs))
     finally:
         pool.shutdown(cancel_futures=True)  # stopped or failed: the clips under way finish, no more start
     listing = out_dir / "clips.txt"
-    listing.write_text("".join(f"file '{(clip_dir / f'{i:04d}.mov').resolve().as_posix()}'\n"
-                               for i in range(1, len(clips) + 1)))
-    logs.progress("mix", len(clips), steps)
+    names = [x for i, c in enumerate(clips, 1) for x in ([f"{i:04d}-opening.mov"] if c.before else []) + [f"{i:04d}.mov"]]
+    listing.write_text("".join(f"file '{(clip_dir / x).resolve().as_posix()}'\n" for x in names))
+    logs.progress("mix", parts, steps)
     joined, tag = out_dir / "joined.mov", ("-tag:v", "hvc1") if "hvc1" in encode else ()
     ff.ffmpeg("-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", *tag, joined)
     shutil.rmtree(clip_dir)
@@ -377,7 +408,7 @@ def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, 
     report = {"clips": len(clips), "planned_s": round(planned_total, 2), "fitted_s": round(total, 2),
               "rendered_s": round(real, 2), "snapped": sum(c.snapped for c in clips),
               "beats": int(len(beat_times)), "seconds": round(time.monotonic() - t0, 1),
-              "timeline": [{f.name: getattr(c, f.name) for f in fields(c) if f.name != "frame"} for c in clips]}
+              "timeline": [{f.name: getattr(c, f.name) for f in fields(c) if f.name not in ("frame", "opening")} for c in clips]}
     write_text(run_dir / "render" / f"{plan_path.stem}.report.json", json.dumps(report, indent=1))
     logs.info("rendered %.1f min in %.0fs", real / 60, report["seconds"])
     return report

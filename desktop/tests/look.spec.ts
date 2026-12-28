@@ -182,6 +182,59 @@ test('framing, speed and a title, and the export shows what the player showed', 
   expect(apart(shown, plain)).toBeGreaterThan(20)
 })
 
+test('a full-screen title: its picture, its place on the timeline, and the export shows it', async () => {
+  const page = await lib.seed().launch()
+  await lib.openCut()
+  await id('clip-T001.01').dblclick()
+  await tab('title')
+  const total = async () => { const [m, s] = (await id('playhead').innerText()).split('of').at(-1)!.trim().split(':').map(Number); return m! * 60 + s! }
+  await expect.poll(total).toBeGreaterThan(0)
+  const was = await total(), plain = await film()
+  await id('titleOpening').click()
+  await expect(page.locator('.themes .look')).not.toHaveCount(0)
+  await page.getByRole('radio', { name: 'Trips' }).or(page.getByRole('radio', { name: 'Holidays' })).first().click()
+  await page.locator('.themes .look').first().click()
+  await expect(id('titleText')).toHaveValue('Fixture film')  // the film's own name, until another is typed
+  await expect(id('lane-opening-0.0')).toBeVisible()
+  await expect.poll(total).toBeGreaterThan(was + 3)
+  await expect.poll(async () => apart(await film(), plain)).toBeGreaterThan(20)
+  const whole = () => page.evaluate(() => { const d = new OffscreenCanvas(64, 36).getContext('2d')!; d.drawImage(document.querySelector<HTMLCanvasElement>('.cut-film canvas')!, 0, 0, 64, 36); return d.getImageData(0, 0, 64, 36).data.join() })
+  await page.waitForTimeout(1000)
+  const named = await whole()
+  await id('titleText').fill('A day at the sea')
+  await page.keyboard.press('Enter')
+  await expect(id('lane-opening-0.0')).toHaveAttribute('aria-label', /A day at the sea/)
+  await expect.poll(whole, { timeout: 20_000 }).not.toBe(named)  // drawn again with the new words
+
+  // it's the same clip's: its color leaves the title alone, and the clip itself has no words over it
+  await page.waitForTimeout(500)
+  const title = await film()
+  await tab('color')
+  await id('look-bw').click()
+  await expect(id('look-bw')).toHaveAttribute('aria-checked', 'true')
+  await page.waitForTimeout(400)
+  expect(apart(await film(), title)).toBeLessThan(1)
+  await id('undo').click()
+
+  await id('goToExport').click()
+  await page.getByRole('radio', { name: '720p' }).click()
+  await id('export').click()
+  await expect(id('exportDone')).toBeVisible({ timeout: 120_000 })
+  const out = join(lib.library, 'exports'), file = join(out, readdirSync(out).find((f) => f.endsWith('.mp4'))!)
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-ss', '2.61', '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 })
+  const exported = POINTS.map(([x, y]) => [0, 1, 2].map((k) => { let n = 0; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) n += raw[((y + dy) * 1280 + x + dx) * 3 + k]!; return n / 81 }))
+  expect(apart(title, exported)).toBeLessThan(6)
+
+  // over the clip instead, it keeps the lettering and gives the seconds back
+  await id('page-cut').click()
+  await id('clip-T001.01').or(id('lane-T001.01')).first().dblclick()
+  await tab('title')
+  await page.getByRole('radio', { name: 'Middle' }).click()
+  await expect(id('lane-opening-0.0')).toHaveCount(0)
+  await expect.poll(total).toBe(was)
+  await expect(id('titleTheme')).not.toHaveText('Plain lettering')
+})
+
 test('steadying a clip, where ffmpeg can', async () => {
   await lib.seed().launch()
   await lib.openCut()

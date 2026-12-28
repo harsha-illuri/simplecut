@@ -1,0 +1,68 @@
+{
+ "name": "Hot air balloons",
+ "group": "Trips",
+ "order": 67,
+ "style": "painted",
+ "box": [
+  0.379,
+  0.113,
+  0.273,
+  0.718
+ ],
+ "ink": "#3c2a63",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1269,
+   "w": 3840,
+   "h": 891,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2628,
+   "y": 182,
+   "w": 969,
+   "h": 1283,
+   "moves": "rise"
+  },
+  {
+   "file": "2.webp",
+   "x": 308,
+   "y": 199,
+   "w": 787,
+   "h": 1019,
+   "moves": "rise"
+  },
+  {
+   "file": "3.webp",
+   "x": 828,
+   "y": 973,
+   "w": 553,
+   "h": 714,
+   "moves": "rise"
+  },
+  {
+   "file": "4.webp",
+   "x": 2500,
+   "y": 1121,
+   "w": 439,
+   "h": 542,
+   "moves": "rise"
+  },
+  {
+   "file": "5.webp",
+   "x": 209,
+   "y": 929,
+   "w": 310,
+   "h": 399,
+   "moves": "rise"
+  }
+ ]
+}

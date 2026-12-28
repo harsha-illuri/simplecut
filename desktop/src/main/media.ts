@@ -12,6 +12,7 @@ import { frame } from './files'
  *   media://frame/<path>?at=2.5&w=320 one frame of it; also &look=<a clip's color> and &lut=<a LUT's id, or none>
  *   media://look/?exposure=20         a color table for the player, through the engine
  *   media://title/?text=Hello         a title as a see-through picture, through the engine
+ *   media://theme/<name>              the picture of an opening title, to choose from
  *   media://cover/<song id>           a song's cover, through the engine
  */
 
@@ -38,7 +39,7 @@ export interface Maker { get: (path: string) => Promise<Response>; file: (path: 
 export function serveMedia(engine: Maker): void {
   const passes = async (path: string, type: string, keep = 86400) => {
     const res = await engine.get(path).catch(() => null)
-    return res?.ok ? new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? type, 'cache-control': `max-age=${keep}`, 'access-control-allow-origin': '*' } }) : no(404)
+    return res?.ok ? new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? type, 'cache-control': `max-age=${keep}`, 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-lines', 'x-lines': res.headers.get('x-lines') ?? '' } }) : no(404)
   }
   /** The tables a frame goes through: its camera's LUT, then its clip's color. */
   const looks = async (q: URLSearchParams): Promise<string[] | null> => {
@@ -54,6 +55,7 @@ export function serveMedia(engine: Maker): void {
       return passes(`music/online/thumb/${encodeURIComponent(named)}`, 'image/jpeg')
     }
     if (url.host === 'look') return passes(`color/table${url.search}`, 'application/octet-stream')
+    if (url.host === 'theme') return passes(`titles/themes/${encodeURIComponent(named)}`, 'image/webp')
     if (url.host === 'title') return passes(`titles/picture${url.search}`, 'image/png')
     const path = resolve(isAbsolute(named) ? named : `/${named}`)
     const type = TYPES[extname(path).toLowerCase()]

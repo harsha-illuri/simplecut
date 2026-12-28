@@ -62,13 +62,16 @@ def choice(lib, options: dict) -> dict:
 
 
 def extras(lib, slots: list[dict], w: int, h: int) -> list[dict]:
-    """What the person did to each clip, as spike.render.Clip takes it: its color table and title as files, its framing."""
-    from engine import color, titles
+    """What the person did to each clip, as spike.render.Clip takes it: its color table and title as files, its framing,
+    and the opening ahead of it."""
+    from engine import color, openings, titles
     out = []
     for s in slots:
-        v, title = color.of(s), titles.clean(s.get("title"))
+        v, title, before = color.of(s), s.get("title"), titles.before(s)
+        over = titles.clean(title) if title and title.get("place") != "opening" else None
         out.append({"color": str(color.cube(v, lib.color_tables)) if v else None,
-                    "title": (str(titles.picture(title, w, h, lib.color_tables)), title["seconds"]) if title else None,
+                    "title": (str(titles.picture(over, w, h, lib.color_tables)), over["seconds"], titles.cuts(over, w, h)) if over else None,
+                    "before": before, "opening": functools.partial(openings.frames, title["theme"], title["text"], title.get("note", "")) if before else None,
                     "frame": functools.partial(framing.filters, s["frame"], W=w, H=h) if s.get("frame") else None})
     return out
 

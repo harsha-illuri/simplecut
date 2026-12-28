@@ -625,6 +625,12 @@ class Library:
         f = self.project_dir(project_id) / "change.json"
         return json.loads(f.read_text()) if f.exists() else None
 
+    def last_titles(self, project_id: str) -> dict | None:
+        """The titles the AI last thought of, and for which clip."""
+        self.project(project_id)
+        f = self.project_dir(project_id) / "titles.json"
+        return json.loads(f.read_text()) if f.exists() else None
+
     def plan_candidates(self, project_id: str, chapter: int, index: int) -> list[dict]:
         from engine.edit import candidates
         self.project(project_id)

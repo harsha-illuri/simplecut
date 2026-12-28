@@ -15,6 +15,8 @@ import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
 export interface Pos { chapter: number; index: number }
 const key = (p: Pos) => `${p.chapter}.${p.index}`
+/** By now an opening's words have arrived. */
+export const OPENING_READS = 2.6
 const same = (a: Pos, b: Pos) => a.chapter === b.chapter && a.index === b.index
 const seconds = (s: number) => `${s.toFixed(1)} s`
 const marked = (c: PlanClip) => !!c.marker?.length
@@ -35,6 +37,8 @@ export function useClips(plan: Plan | null | undefined, project: Project): Clip[
     }))
   }, [plan, timeline, segments, takes])
 }
+/** Where a clip's part of the film starts: with its opening title, when it has one. */
+export const begins = (c: Clip): number => c.line?.opening?.start ?? c.start
 const picture = (c: Clip, w = 320) => frame(c.proxy, (c.clip.take_in + c.clip.take_out) / 2, w, { look: lookOf(c.clip.color) })
 
 /** The clip that plays is the one that's selected; choosing one shows it. */
@@ -44,7 +48,7 @@ export function useSelection(film: FilmControl, clips: Clip[]) {
   const at = clips.find((c) => same(c.pos, chosen)) ?? clips.findLast((c) => c.pos.chapter === chosen.chapter) ?? clips[0]!
   const choose = (to: Pos) => { setChosen(to); film.show(key(to)) }
   const step = (by: number) => { const c = clips[clips.indexOf(at) + by]; if (c) choose(c.pos) }
-  const seek = (t: number) => { film.seek(t); const c = clips.findLast((x) => x.start <= t + 1e-3); if (c) setChosen(c.pos) }
+  const seek = (t: number) => { film.seek(t); const c = clips.findLast((x) => begins(x) <= t + 1e-3); if (c) setChosen(c.pos) }
   useEffect(() => { if (film.moving && film.clip) { const [c, i] = film.clip.split('.').map(Number); setChosen({ chapter: c!, index: i! }) } }, [film.clip, film.moving])
   useEffect(() => { if (film.loads && !film.moving) film.show(key(at.pos)) }, [film.loads, at.clip.shot])  // a changed cut shows the selected clip again
   return { at, choose, step, seek, setChosen }
@@ -283,7 +287,7 @@ function ChangeBox({ project: p }: { project: Project }) {
 
 type ClipTab = 'shot' | 'color' | 'frame' | 'title'
 const TABS: { value: ClipTab; label: string; about?: string }[] = [{ value: 'shot', label: 'Shot' }, { value: 'color', label: 'Color', about: 'Looks, light and color' },
-  { value: 'frame', label: 'Frame', about: 'Zoom, straighten, speed and steadying' }, { value: 'title', label: 'Title', about: 'Words over the clip' }]
+  { value: 'frame', label: 'Frame', about: 'Zoom, straighten, speed and steadying' }, { value: 'title', label: 'Title', about: 'Words over the clip, or a moving picture before it' }]
 const clipTab = signal<ClipTab>('shot')
 const openTab = (tab: ClipTab) => { clipTab.set(tab); go({ clip: true }) }
 /** The selected clip: what it is, and what can be done to it. */
@@ -389,15 +393,15 @@ export function Lanes({ project: p, clips, at, film, choose, seek, whole, plan, 
   // Keep the selected clip in sight, and leave the view alone when it already is.
   const zoomed = useRef(0)
   useEffect(() => {
-    const v = view.current, a = at.start * scale, b = a + at.length * scale
+    const v = view.current, a = begins(at) * scale, b = (at.start + at.length) * scale
     if (!v || whole || (zoomed.current === scale && a >= v.scrollLeft && b <= v.scrollLeft + v.clientWidth)) return
     zoomed.current = scale
     v.scrollTo({ left: (a + b) / 2 - v.clientWidth / 2 })
-  }, [at.start, scale])
+  }, [begins(at), at.start, scale])
   // While an edge is dragged it stays under the mouse, and the clips on that side make room.
   const which = clips.indexOf(at), grow = trim?.edge ? trim.delta / trim.c.speed : 0
   const put = (c: Clip, i = clips.indexOf(c)) => ({ start: c.start + (trim?.edge === 'end' ? i > which ? grow : 0 : i <= which ? -grow : 0), length: c.length + (i === which ? grow : 0) })
-  const chapters = plan?.chapters.flatMap((c, i) => { const mine = clips.filter((x) => x.pos.chapter === i); if (!mine.length) return []; const a = put(mine[0]!), b = put(mine.at(-1)!); return [{ i, name: chapterTitle(c.name), first: mine[0]!, start: a.start, length: b.start + b.length - a.start }] }) ?? []
+  const chapters = plan?.chapters.flatMap((c, i) => { const mine = clips.filter((x) => x.pos.chapter === i); if (!mine.length) return []; const a = put(mine[0]!), b = put(mine.at(-1)!); const start = a.start - (mine[0]!.line?.opening?.length ?? 0); return [{ i, name: chapterTitle(c.name), first: mine[0]!, start, length: b.start + b.length - start }] }) ?? []
   const scrub = (e: PointerEvent<HTMLElement>) => seek(Math.min(total, Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / scale)))
   const row = (name: string, icon: IconName, height: number) => <span className="lane-name muted note" style={{ height }}><Icon name={icon} size={16} />{name}</span>
   return <Panel className="lanes-panel" data-testid={whole ? 'musicLaneFull' : undefined}><div className="lane-names"><span style={{ height: 24 }} />{!!chapters.length && row('Chapters', 'story', 24)}{row('Film', 'film', 56)}{whole && row('Beats', 'snap', 16)}{!whole && !!sounds.length && row('Real', 'sound', 40)}{row('Music', 'music', 40)}</div>
@@ -406,7 +410,10 @@ export function Lanes({ project: p, clips, at, film, choose, seek, whole, plan, 
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }} onPointerMove={(e) => { if (e.buttons) scrub(e) }} onKeyDown={(e) => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); seek(film.now + by) } }}>
         {Array.from({ length: Math.floor(total / ruler) + 1 }, (_, i) => <span key={i} className="note quiet" style={{ left: i * ruler * scale }}>{timecode(i * ruler)}</span>)}</div>
       {!!chapters.length && <div className="lane-row" style={{ height: 24 }}>{chapters.map((c) => <LaneClip key={c.i} kind="title" left={c.start * scale} width={wide(c.length)} title={`${c.name} · ${timecode(c.length)}`}>{c.name} · {timecode(c.length)}</LaneClip>)}</div>}
-      <div className="lane-row" style={{ height: 56 }}>{clips.map((c, i) => { const { start, length } = put(c, i)
+      <div className="lane-row" style={{ height: 56 }}>{clips.map((c, i) => { const o = c.line?.opening; if (!o || !c.clip.title) return null; const start = put(c, i).start - o.length
+        return <LaneClip key={`opening-${key(c.pos)}`} kind="film" left={start * scale} width={wide(o.length)} image={`media://theme/${c.clip.title.theme}`} title={`Title · ${c.clip.title.text}`} aria-label={`Title, ${c.clip.title.text}, ${seconds(o.length)}`} data-testid={whole ? undefined : `lane-opening-${key(c.pos)}`}
+          onClick={() => { choose(c.pos); film.seek(o.start + Math.min(OPENING_READS, o.length / 2)); if (trim) openTab('title') }} /> })}
+        {clips.map((c, i) => { const { start, length } = put(c, i)
         return <LaneClip key={key(c.pos)} kind="film" left={start * scale} width={wide(length)} image={picture(c, 160)} selected={c === at} mark={whole || length * scale < 40 ? undefined : marked(c.clip) ? 'flag' : c.clip.locked ? 'lock' : undefined}
           aria-label={[c.name, seconds(length), marked(c.clip) ? 'your marked moment' : c.clip.locked && 'locked'].filter(Boolean).join(', ')} title={open ? `${c.name} · ${seconds(length)}. Double-click to see its recording` : `${c.name} · ${seconds(length)}`} data-testid={whole ? undefined : `lane-${c.clip.shot}`}
           onClick={() => choose(c.pos)} onDoubleClick={open && (() => open(c))} onContextMenu={menu && ((e) => { choose(c.pos); menuAt(e, c.name, menu(c)) })} /> })}

@@ -1,0 +1,269 @@
+{
+ "name": "Birthday",
+ "group": "Life events",
+ "order": 27,
+ "style": "paper",
+ "box": [
+  0.286,
+  0.308,
+  0.382,
+  0.468
+ ],
+ "ink": "#5c1226",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": "confetti",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 2302,
+   "y": 898,
+   "w": 1538,
+   "h": 1262,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 0,
+   "w": 2011,
+   "h": 901,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 2009,
+   "y": 0,
+   "w": 1831,
+   "h": 935,
+   "moves": "branch"
+  },
+  {
+   "file": "3.webp",
+   "x": 578,
+   "y": 1678,
+   "w": 652,
+   "h": 370,
+   "moves": "float"
+  },
+  {
+   "file": "4.webp",
+   "x": 223,
+   "y": 1620,
+   "w": 361,
+   "h": 262,
+   "moves": "float"
+  },
+  {
+   "file": "5.webp",
+   "x": 219,
+   "y": 1802,
+   "w": 433,
+   "h": 237,
+   "moves": "float"
+  },
+  {
+   "file": "6.webp",
+   "x": 1696,
+   "y": 0,
+   "w": 351,
+   "h": 281,
+   "moves": "hang"
+  },
+  {
+   "file": "7.webp",
+   "x": 0,
+   "y": 1719,
+   "w": 319,
+   "h": 253,
+   "moves": "float"
+  },
+  {
+   "file": "8.webp",
+   "x": 229,
+   "y": 924,
+   "w": 451,
+   "h": 354,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 0,
+   "y": 796,
+   "w": 293,
+   "h": 314,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 0,
+   "y": 1139,
+   "w": 353,
+   "h": 341,
+   "moves": "float"
+  },
+  {
+   "file": "11.webp",
+   "x": 317,
+   "y": 1139,
+   "w": 530,
+   "h": 411,
+   "moves": "float"
+  },
+  {
+   "file": "12.webp",
+   "x": 119,
+   "y": 1386,
+   "w": 350,
+   "h": 315,
+   "moves": "float"
+  },
+  {
+   "file": "13.webp",
+   "x": 753,
+   "y": 1307,
+   "w": 484,
+   "h": 493,
+   "moves": "float"
+  },
+  {
+   "file": "14.webp",
+   "x": 468,
+   "y": 1335,
+   "w": 373,
+   "h": 414,
+   "moves": "float"
+  },
+  {
+   "file": "15.webp",
+   "x": 0,
+   "y": 1456,
+   "w": 229,
+   "h": 361,
+   "moves": "float"
+  },
+  {
+   "file": "16.webp",
+   "x": 573,
+   "y": 1680,
+   "w": 303,
+   "h": 222,
+   "moves": "float"
+  },
+  {
+   "file": "17.webp",
+   "x": 0,
+   "y": 1925,
+   "w": 414,
+   "h": 235,
+   "moves": "ground"
+  },
+  {
+   "file": "18.webp",
+   "x": 1160,
+   "y": 1628,
+   "w": 374,
+   "h": 334,
+   "moves": "float"
+  },
+  {
+   "file": "19.webp",
+   "x": 2091,
+   "y": 1795,
+   "w": 440,
+   "h": 365,
+   "moves": "ground"
+  },
+  {
+   "file": "20.webp",
+   "x": 1041,
+   "y": 1903,
+   "w": 303,
+   "h": 112,
+   "moves": "float"
+  },
+  {
+   "file": "21.webp",
+   "x": 1754,
+   "y": 2086,
+   "w": 340,
+   "h": 74,
+   "moves": "ground"
+  },
+  {
+   "file": "22.webp",
+   "x": 827,
+   "y": 2043,
+   "w": 388,
+   "h": 117,
+   "moves": "ground"
+  },
+  {
+   "file": "23.webp",
+   "x": 1451,
+   "y": 2036,
+   "w": 327,
+   "h": 124,
+   "moves": "ground"
+  },
+  {
+   "file": "24.webp",
+   "x": 1201,
+   "y": 1962,
+   "w": 287,
+   "h": 198,
+   "moves": "ground"
+  },
+  {
+   "file": "25.webp",
+   "x": 244,
+   "y": 2032,
+   "w": 372,
+   "h": 128,
+   "moves": "ground"
+  },
+  {
+   "file": "26.webp",
+   "x": 1829,
+   "y": 1716,
+   "w": 436,
+   "h": 350,
+   "moves": "float"
+  },
+  {
+   "file": "27.webp",
+   "x": 570,
+   "y": 1999,
+   "w": 265,
+   "h": 161,
+   "moves": "ground"
+  },
+  {
+   "file": "28.webp",
+   "x": 1534,
+   "y": 1694,
+   "w": 367,
+   "h": 343,
+   "moves": "float"
+  },
+  {
+   "file": "29.webp",
+   "x": 1351,
+   "y": 1648,
+   "w": 389,
+   "h": 368,
+   "moves": "float"
+  },
+  {
+   "file": "30.webp",
+   "x": 0,
+   "y": 2010,
+   "w": 242,
+   "h": 150,
+   "moves": "ground"
+  }
+ ]
+}

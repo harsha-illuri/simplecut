@@ -16,6 +16,7 @@ from spike.files import write_text
 from engine import edit
 from engine.color import LOOKS, SLIDERS
 from engine.edit import Cut
+from engine.openings import themes
 from spike import logs
 from spike.config import Config
 from spike.llm import LocalModel
@@ -36,7 +37,7 @@ OP_SCHEMA = {
         "look": {"type": "string", "enum": [*LOOKS, "none"]}, "on": {"type": "boolean"},
         "speed": {"type": "number"}, "zoom": {"type": "number"}, "x": {"type": "number"}, "y": {"type": "number"},
         "turn": {"type": "number"}, "text": {"type": "string"}, "note": {"type": "string"},
-        "place": {"type": "string", "enum": ["middle", "corner"]},
+        "place": {"type": "string", "enum": ["middle", "corner", "opening"]}, "theme": {"type": "string", "enum": [*themes(), "none"]},
     },
     "required": ["op"],
 }
@@ -77,8 +78,10 @@ earlier operations in your reply remove or move clips):
 - frame {chapter, index, zoom?, x?, y?, turn?}: zoom 100 is the whole picture and 150 is clearly closer; x and y from
   -100 (left, top) to 100 choose what stays in view; turn straightens, in degrees clockwise
 - steady {chapter, index, on}: take the shake out of a clip
-- title {chapter, index, text, note?, place?}: words over the start of a clip, place middle or corner; empty text
-  removes them. Use the person's own words, or the chapter's name.
+- title {chapter, index, text, note?, place?, theme?}: words over the start of a clip, place middle or corner; empty text
+  removes them. Use the person's own words, or the chapter's name. Place opening shows them in a moving picture of their
+  own before the clip, as for "an opening title"; the film's is chapter 0, index 0. It needs a theme, the picture that
+  fits best: """ + ", ".join(themes()) + """
 - titles {on}: every chapter's name over its first clip
 Give each operation only the fields it lists. Locked clips keep
 their place and length; everything else about them may change. Use only shots listed. If nothing fits the request, reply with no operations

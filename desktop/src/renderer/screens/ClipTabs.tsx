@@ -1,15 +1,17 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, LookTile, menuButton, More, Notice, SegmentedControl, Slider, Stepper, TextField, ToggleButton } from '../components'
-import type { ClipColor, ClipTitle, ColorSlider, Framing, Look } from '../../shared/types'
-import { frame, useData } from '../app/api'
+import { Button, Checkbox, LookTile, menuButton, More, Notice, Picture, PressRow, SegmentedControl, Sheet, Slider, Stepper, TextField, ToggleButton } from '../components'
+import { errorText, isActive } from '../../shared/jobs'
+import type { ClipColor, ClipTitle, ColorSlider, Framing, Look, TitleOffers, TitleTheme } from '../../shared/types'
+import { act, frame, useData, useProjectJob } from '../app/api'
 import { lookOf } from '../app/film'
 import { chapterTitle } from '../app/words'
-import type { Pos, Shared } from './Cut'
+import { begins, OPENING_READS, type Pos, type Shared } from './Cut'
 
 /** What can be done to one clip's picture: its color, its framing and speed, and words over it. Dragging a slider shows
  * at once in the film; letting go saves it. */
 
 type Panels = Shared
+const OPENING_USUAL = 5
 const idOf = (p: Pos) => `${p.chapter}.${p.index}`
 
 /** Values being dragged, on top of what's saved. `show` tries them in the player, `save` writes them down. */
@@ -107,25 +109,60 @@ export function ClipFrameTab({ at, film, edit, busy }: Panels) {
 
 // MARK: words
 
-export function ClipTitleTab({ at, plan, edit, busy, seek, film }: Panels) {
-  const { clip, pos } = at, t = clip.title, [text, setText] = useState(t?.text ?? ''), [note, setNote] = useState(t?.note ?? '')
+/** The pictures a title can have, by theme. */
+const useThemes = () => useData<TitleTheme[]>('titles/themes') ?? []
+const themePicture = (key?: string) => key && `media://theme/${key}`
+const named = (themes: TitleTheme[], key?: string) => { const t = themes.find((x) => x.key === key); return t && `${t.name}, ${t.style === 'paper' ? 'cut paper' : 'painted'}` }
+
+function ThemeSheet({ value, plain, onChoose, onClose }: { value?: string; /** Words over a clip can do without. */ plain: boolean; onChoose: (key?: string) => void; onClose: () => void }) {
+  const themes = useThemes(), groups = [...new Set(themes.map((t) => t.group))], [group, setGroup] = useState('all')
+  return <Sheet open title={plain ? 'Lettering' : 'Choose a picture'} width={880} onClose={onClose} note={plain ? 'The title takes its lettering from a theme.' : 'It moves behind your words, and sets their lettering.'} actions={<Button data-testid="themesClose" onClick={onClose}>Close</Button>}>
+    <div className="theme-groups"><SegmentedControl label="Kind of film" value={group} options={[{ value: 'all', label: 'All' }, ...groups.map((g) => ({ value: g, label: g }))]} data-testid="themeGroup" onChange={setGroup} /></div>
+    <div className="themes" role="radiogroup" aria-label="Pictures">
+      {plain && group === 'all' && <Button className="theme-plain" data-testid="theme-none" onClick={() => onChoose(undefined)}>Plain</Button>}
+      {themes.filter((t) => group === 'all' || t.group === group).map((t) => <LookTile key={t.key} name={t.name} image={themePicture(t.key)} selected={t.key === value} title={named(themes, t.key)} data-testid={`theme-${t.key}`} onClick={() => onChoose(t.key)} />)}</div>
+  </Sheet>
+}
+
+export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels) {
+  const { clip, pos } = at, t = clip.title, [text, setText] = useState(t?.text ?? ''), [note, setNote] = useState(t?.note ?? ''), [choosing, setChoosing] = useState<'opening' | 'over' | null>(null)
+  const themes = useThemes(), offers = useData<TitleOffers | null>(`projects/${p.id}/titles`), job = useProjectJob(p, 'title'), thinking = isActive(job)
   useEffect(() => { setText(t?.text ?? ''); setNote(t?.note ?? '') }, [t?.text, t?.note])
+  const chapter = chapterTitle(plan.chapters[pos.chapter]!.name), first = pos.chapter + pos.index === 0, usual = first ? plan.title : chapter
   const save = async (to: Partial<ClipTitle> = {}) => {
-    const next = { text: text.trim(), note: note.trim(), place: t?.place ?? 'middle', seconds: t?.seconds ?? 4, ...to } as const
-    if (next.text === (t?.text ?? '') && next.note === (t?.note ?? '') && (!t || next.place === t.place && next.seconds === t.seconds)) return
+    const next: ClipTitle = { text: text.trim(), note: note.trim(), place: t?.place ?? 'middle', seconds: t?.seconds ?? 4, theme: t?.theme, ...to }
+    if (next.text === (t?.text ?? '') && next.note === (t?.note ?? '') && (!t || next.place === t.place && next.seconds === t.seconds && next.theme === t.theme)) return
     await edit({ op: 'title', ...pos, ...next }, pos)
-    if (!film.moving && film.now < at.start + 1) seek(at.start + 1)  // the words have faded in by then
+    const start = begins(at) + (next.place === 'opening' ? OPENING_READS : next.theme ? 1.5 : 1)  // the words have arrived by then
+    if (!film.moving && next.text) film.seek(start)
+  }
+  const place = (to: ClipTitle['place']) => {
+    if (to === 'opening' && !t?.theme) setChoosing('opening')
+    else void save({ place: to, seconds: to === 'opening' ? Math.max(OPENING_USUAL, t?.seconds ?? 0) : t?.place === 'opening' ? 4 : t?.seconds ?? 4 })
+  }
+  const choose = (theme?: string) => {
+    const opening = choosing === 'opening'
+    setChoosing(null)
+    void save({ theme, text: text.trim() || usual, ...(opening && { place: 'opening', seconds: t?.place === 'opening' ? t.seconds : OPENING_USUAL }) })
   }
   const enter = { onBlur: () => void save(), onKeyDown: (e: { key: string; currentTarget: HTMLElement }) => { if (e.key === 'Enter') e.currentTarget.blur() }, maxLength: 80 }
-  const chapter = chapterTitle(plan.chapters[pos.chapter]!.name)
+  const opening = t?.place === 'opening', ideas = offers && offers.chapter === pos.chapter && offers.index === pos.index && !thinking ? offers.titles : []
   return <>
-    <TextField label="Title" value={text} onChange={setText} placeholder={pos.chapter + pos.index === 0 ? plan.title : chapter} data-testid="titleText" {...enter} />
+    <TextField label="Title" value={text} onChange={setText} placeholder={usual} data-testid="titleText" {...enter} />
     <TextField label="Smaller line" value={note} onChange={setNote} placeholder="A date, a place…" data-testid="titleNote" {...enter} />
-    {!text && <Button size="sm" disabled={busy} style={{ alignSelf: 'flex-start' }} data-testid="titleChapter" onClick={() => void save({ text: chapter })}>Use “{chapter}”</Button>}
-    {t ? <><div className="field"><span className="label">Where</span><SegmentedControl label="Where the title goes" value={t.place} options={[{ value: 'middle', label: 'Middle' }, { value: 'corner', label: 'Corner' }]} data-testid="titlePlace" onChange={(place) => void save({ place })} /></div>
-      <div className="row between"><span className="label">For how long</span><Stepper label="Seconds the title shows" value={t.seconds} min={1} max={20} format={(v) => `${v} s`} data-testid="titleSeconds" onChange={(seconds) => void save({ seconds })} /></div>
-      {t.seconds > at.length && <Notice>The clip is {at.length.toFixed(1)} s long, so the title ends with it.</Notice>}
+    {job?.state === 'failed' && <Notice kind="error">No titles came back: {errorText(job)}. Is the AI machine on?</Notice>}
+    <div className="row"><Button size="sm" icon="suggest" disabled={thinking || busy} title="Your AI reads what the film is about and offers three titles, each with a picture" data-testid="titleSuggest" onClick={() => void act('POST', `projects/${p.id}/titles`, pos)}>{thinking ? 'Thinking…' : ideas.length ? 'Suggest again' : 'Suggest titles'}</Button>
+      {!text && <Button size="sm" disabled={busy} data-testid="titleChapter" onClick={() => void save({ text: chapter })}>Use “{chapter}”</Button>}</div>
+    {!!ideas.length && <div className="ideas" role="group" aria-label="Suggested titles">{ideas.map((x, i) => <PressRow key={`${i}${x.text}`} disabled={busy} data-testid={`titleIdea-${i}`} title="Use this title"
+      onClick={() => { setText(x.text); setNote(x.note); void save({ ...x, place: 'opening', seconds: opening ? t.seconds : OPENING_USUAL }) }}>
+      <span className="pic idea-picture"><Picture src={themePicture(x.theme)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{x.note && <span className="note quiet clip-text">{x.note}</span>}</span></PressRow>)}</div>}
+    {t ? <><div className="field"><span className="label">Where</span><SegmentedControl label="Where the title goes" value={t.place} options={[{ value: 'middle', label: 'Middle' }, { value: 'corner', label: 'Corner' }, { value: 'opening', label: 'Full screen' }]} data-testid="titlePlace" onChange={place} /></div>
+      <div className="row nowrap"><span className="pic theme-now">{t.theme && <Picture src={themePicture(t.theme)} />}</span><span className="grow clip-text soft" data-testid="titleTheme">{named(themes, t.theme) ?? 'Plain lettering'}</span>
+        <Button size="sm" disabled={busy} data-testid="titleChoose" onClick={() => setChoosing(opening ? 'opening' : 'over')}>Change</Button></div>
+      <div className="row between"><span className="label">For how long</span><Stepper label="Seconds the title shows" value={t.seconds} min={opening ? 3 : 1} max={20} format={(v) => `${v} s`} data-testid="titleSeconds" onChange={(seconds) => void save({ seconds })} /></div>
+      {opening ? <p className="note quiet">Plays before this clip and adds {t.seconds} s to the film.</p> : t.seconds > at.length && <Notice>The clip is {at.length.toFixed(1)} s long, so the title ends with it.</Notice>}
       <span className="grow" /><Button wide variant="danger" icon="trash" disabled={busy} data-testid="titleRemove" onClick={() => void edit({ op: 'title', ...pos, text: '' }, pos)}>Remove the title</Button></>
-      : <p className="note quiet">Fades in over the start of this clip.</p>}
+      : <div className="row"><Button size="sm" icon="title" disabled={busy} data-testid="titleOpening" onClick={() => setChoosing('opening')}>Full-screen title…</Button><p className="note quiet">Or type above: the words fade in over this clip.</p></div>}
+    {choosing && <ThemeSheet value={t?.theme} plain={choosing === 'over'} onChoose={choose} onClose={() => setChoosing(null)} />}
   </>
 }

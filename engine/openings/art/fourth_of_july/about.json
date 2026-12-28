@@ -1,0 +1,64 @@
+{
+ "name": "Fourth of July",
+ "group": "Holidays",
+ "order": 9,
+ "style": "painted",
+ "box": [
+  0.17,
+  0.57,
+  0.66,
+  0.24
+ ],
+ "ink": "#fff3dc",
+ "font": "Anton",
+ "lead": 1.08,
+ "track": 0.005,
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1292,
+   "w": 3840,
+   "h": 868,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 1457,
+   "y": 0,
+   "w": 955,
+   "h": 1063,
+   "moves": "burst",
+   "center": [
+    1920,
+    432
+   ]
+  },
+  {
+   "file": "2.webp",
+   "x": 2062,
+   "y": 302,
+   "w": 882,
+   "h": 1006,
+   "moves": "burst",
+   "center": [
+    2442,
+    747
+   ]
+  },
+  {
+   "file": "3.webp",
+   "x": 829,
+   "y": 315,
+   "w": 942,
+   "h": 958,
+   "moves": "burst",
+   "center": [
+    1363,
+    739
+   ]
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, InputDisposedError, UrlSource } from 'mediabunny'
-import { type Clip, clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, type PlacedClip, type Stretch, titleShows } from './film'
+import { type Clip, clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, TITLE_FADE, type PlacedClip, type Stretch, titleShows, linesOf } from './film'
 import { Painter } from './picture'
 import duckWorklet from './duck.worklet.js?url'
 
@@ -45,8 +45,8 @@ export class FilmPlayer {
   private readonly painter = new Painter(WIDTH, HEIGHT)
   private last: Frame | null = null
   private trial: { clip: string; does: Trial } | null = null
-  private readonly titles = new Map<string, Promise<ImageBitmap | null>>()
-  private readonly words = new Map<string, ImageBitmap>()
+  private readonly titles = new Map<string, Promise<Words | null>>()
+  private readonly words = new Map<string, Words>()
   private readonly natural = this.context.createGain()
   private readonly music = this.context.createGain()
   private readonly naturalLevel = this.context.createGain()
@@ -173,7 +173,7 @@ export class FilmPlayer {
       while (this.peeked) {
         const now: { url: string; t: number; clip?: string } = this.peeked
         const got = await this.source(now.url).still.then((s) => s?.getCanvas(now.t)).catch(closed)
-        const clip = this.clips.find((c) => c.id === now.clip)
+        const clip = this.clips.find((c) => c.id === now.clip && !c.opening)
         if (got && this.peeked) this.picture(got.canvas, clip)
         if (this.peeked === now) break
       }
@@ -184,7 +184,7 @@ export class FilmPlayer {
 
   /** How much to zoom so a clip covers the whole frame, once one of its pictures has shown. */
   covers(clip: string): number | null {
-    const c = this.last?.clip.id === clip ? this.last.canvas : null
+    const c = this.last?.clip.id === clip && !this.last.clip.opening ? this.last.canvas : null
     return c && Math.ceil(Math.max(WIDTH / c.width, HEIGHT / c.height) * 100)
   }
 
@@ -263,13 +263,16 @@ export class FilmPlayer {
     this.picture(f.canvas, f.clip)
     const { title, start, end } = f.clip, words = title && this.words.get(title.url)
     if (!words) return
-    this.draw.globalAlpha = titleShows(title, end - start, f.at - start)
-    this.draw.drawImage(words, 0, 0, WIDTH, HEIGHT)
+    const t = f.at - start, shows = titleShows(title, end - start, t), leaving = titleShows(title, end - start, Math.max(TITLE_FADE, t))
+    for (const l of words.cuts.length ? linesOf(words.cuts, HEIGHT, t) : [{ top: 0, height: HEIGHT, y: 0, alpha: shows }]) {
+      this.draw.globalAlpha = Math.min(l.alpha, leaving)
+      this.draw.drawImage(words.picture, 0, l.top, WIDTH, l.height, 0, l.y, WIDTH, l.height)
+    }
     this.draw.globalAlpha = 1
   }
 
   private picture(canvas: Picture, clip?: PlacedClip): void {
-    const does = clip && (this.trial?.clip === clip.id ? { ...clip, ...this.trial.does } : clip)
+    const does = clip?.opening ? undefined : clip && this.trial?.clip === clip.id ? { ...clip, ...this.trial.does } : clip
     const painted = this.painter.paint(canvas, does?.look, does?.view)
     if (painted) { this.draw.drawImage(painted, 0, 0); return }
     if (canvas.width < WIDTH || canvas.height < HEIGHT) { this.draw.fillStyle = '#000'; this.draw.fillRect(0, 0, WIDTH, HEIGHT) }
@@ -280,8 +283,8 @@ export class FilmPlayer {
   private async prepare(clip: PlacedClip): Promise<void> {
     const url = clip.title?.url
     if (url && !this.titles.has(url)) {
-      this.titles.set(url, fetch(url).then((r) => r.ok ? r.blob() : null).then((b) => b && createImageBitmap(b)).catch(() => null))
-      if (this.titles.size > 40) { const [old] = this.titles.keys(); this.titles.delete(old!); this.words.get(old!)?.close(); this.words.delete(old!) }
+      this.titles.set(url, wordsFrom(url).catch(() => null))
+      if (this.titles.size > 40) { const [old] = this.titles.keys(); this.titles.delete(old!); this.words.get(old!)?.picture.close(); this.words.delete(old!) }
     }
     const [words] = await Promise.all([url && this.titles.get(url), this.painter.ready(clip.look)])
     if (url && words) this.words.set(url, words)
@@ -431,6 +434,13 @@ export class FilmPlayer {
     this.sources.set(url, s)
     return s
   }
+}
+
+/** A title's picture, and where it comes apart into lines. */
+interface Words { picture: ImageBitmap; cuts: number[] }
+async function wordsFrom(url: string): Promise<Words | null> {
+  const r = await fetch(url)
+  return r.ok ? { picture: await createImageBitmap(await r.blob()), cuts: (r.headers.get('x-lines') || '').split(',').filter(Boolean).map(Number) } : null
 }
 
 interface Opened { frames: Frames; first: IteratorResult<{ canvas: Picture; k: number }, void> }

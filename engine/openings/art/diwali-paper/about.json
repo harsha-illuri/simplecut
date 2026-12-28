@@ -1,0 +1,92 @@
+{
+ "name": "Diwali",
+ "group": "Holidays",
+ "order": 19,
+ "style": "paper",
+ "box": [
+  0.207,
+  0.336,
+  0.601,
+  0.357
+ ],
+ "ink": "#ffe2a3",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1346,
+   "h": 1476,
+   "moves": "hang"
+  },
+  {
+   "file": "1.webp",
+   "x": 2585,
+   "y": 0,
+   "w": 1255,
+   "h": 1466,
+   "moves": "hang"
+  },
+  {
+   "file": "2.webp",
+   "x": 1085,
+   "y": 1456,
+   "w": 656,
+   "h": 704,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 1640,
+   "y": 1316,
+   "w": 657,
+   "h": 844,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 530,
+   "y": 1467,
+   "w": 650,
+   "h": 693,
+   "moves": "ground"
+  },
+  {
+   "file": "5.webp",
+   "x": 0,
+   "y": 1448,
+   "w": 618,
+   "h": 712,
+   "moves": "ground"
+  },
+  {
+   "file": "6.webp",
+   "x": 2195,
+   "y": 1303,
+   "w": 648,
+   "h": 857,
+   "moves": "ground"
+  },
+  {
+   "file": "7.webp",
+   "x": 3231,
+   "y": 1387,
+   "w": 609,
+   "h": 773,
+   "moves": "ground"
+  },
+  {
+   "file": "8.webp",
+   "x": 2711,
+   "y": 1316,
+   "w": 601,
+   "h": 844,
+   "moves": "ground"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "name": "Safari",
+ "group": "Trips",
+ "order": 63,
+ "style": "painted",
+ "box": [
+  0.083,
+  0.113,
+  0.429,
+  0.496
+ ],
+ "ink": "#5b2410",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 275,
+   "w": 3840,
+   "h": 1885,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 3633,
+   "y": 0,
+   "w": 207,
+   "h": 600,
+   "moves": "float"
+  },
+  {
+   "file": "2.webp",
+   "x": 3666,
+   "y": 798,
+   "w": 174,
+   "h": 640,
+   "moves": "float"
+  },
+  {
+   "file": "3.webp",
+   "x": 3698,
+   "y": 1438,
+   "w": 142,
+   "h": 394,
+   "moves": "float"
+  }
+ ]
+}

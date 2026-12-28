@@ -1,0 +1,133 @@
+{
+ "name": "First day of school",
+ "group": "Life events",
+ "order": 36,
+ "style": "paper",
+ "box": [
+  0.223,
+  0.113,
+  0.46,
+  0.357
+ ],
+ "ink": "#fff3dc",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1468,
+   "y": 1163,
+   "w": 929,
+   "h": 997,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2335,
+   "y": 1250,
+   "w": 982,
+   "h": 910,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 1136,
+   "w": 792,
+   "h": 1024,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 3212,
+   "y": 1434,
+   "w": 628,
+   "h": 726,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 0,
+   "y": 594,
+   "w": 1000,
+   "h": 773,
+   "moves": "branch"
+  },
+  {
+   "file": "5.webp",
+   "x": 971,
+   "y": 1541,
+   "w": 533,
+   "h": 619,
+   "moves": "ground"
+  },
+  {
+   "file": "6.webp",
+   "x": 789,
+   "y": 866,
+   "w": 868,
+   "h": 724,
+   "moves": "fly"
+  },
+  {
+   "file": "7.webp",
+   "x": 2417,
+   "y": 263,
+   "w": 898,
+   "h": 783,
+   "moves": "fly"
+  },
+  {
+   "file": "8.webp",
+   "x": 3054,
+   "y": 767,
+   "w": 786,
+   "h": 626,
+   "moves": "branch"
+  },
+  {
+   "file": "9.webp",
+   "x": 634,
+   "y": 1646,
+   "w": 465,
+   "h": 514,
+   "moves": "ground"
+  },
+  {
+   "file": "10.webp",
+   "x": 3149,
+   "y": 0,
+   "w": 691,
+   "h": 500,
+   "moves": "branch"
+  },
+  {
+   "file": "11.webp",
+   "x": 3273,
+   "y": 462,
+   "w": 567,
+   "h": 427,
+   "moves": "fly"
+  },
+  {
+   "file": "12.webp",
+   "x": 763,
+   "y": 1383,
+   "w": 254,
+   "h": 372,
+   "moves": "fly"
+  },
+  {
+   "file": "13.webp",
+   "x": 3248,
+   "y": 1300,
+   "w": 335,
+   "h": 331,
+   "moves": "fly"
+  }
+ ]
+}

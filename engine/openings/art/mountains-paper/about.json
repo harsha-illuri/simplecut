@@ -1,0 +1,52 @@
+{
+ "name": "Mountains",
+ "group": "Trips",
+ "order": 52,
+ "style": "paper",
+ "box": [
+  0.114,
+  0.113,
+  0.647,
+  0.384
+ ],
+ "ink": "#1c3550",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 903,
+   "w": 3840,
+   "h": 1257,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 753,
+   "y": 1067,
+   "w": 736,
+   "h": 478,
+   "moves": "still"
+  },
+  {
+   "file": "2.webp",
+   "x": 2955,
+   "y": 927,
+   "w": 498,
+   "h": 345,
+   "moves": "still"
+  },
+  {
+   "file": "3.webp",
+   "x": 516,
+   "y": 885,
+   "w": 606,
+   "h": 454,
+   "moves": "still"
+  }
+ ]
+}

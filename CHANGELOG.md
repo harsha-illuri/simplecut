@@ -3,6 +3,18 @@
 The section for a version becomes its release notes, and SimpleCut shows them when it finds that version. Write for people
 who use the app.
 
+## 0.3.0
+
+- **Full-screen titles.** Start a film or a chapter with a picture made for the occasion: snow around a cottage, balloons
+  going up, fireworks over a city. There are more than 70, for holidays, birthdays, weddings, trips and seasons. The pieces
+  move, the words come out on a beat, and your film begins
+- **Or just the lettering.** Any theme's typeface also works over your video
+- **Suggest.** SimpleCut knows what's in your film. Ask for words, and it gives you three ideas with a theme for each
+- Titles are drawn at your film's full size, up to 4K
+- All of it works in plain words too: "open with a Christmas title that says Our first winter"
+
+You find these in Cut: choose a clip, then Title under the film.
+
 ## 0.2.0
 
 - **Color.** SimpleCut evens out light and color between clips in new films, and you can change any of it: looks like Warm

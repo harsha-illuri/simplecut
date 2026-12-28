@@ -1,0 +1,26 @@
+{
+ "name": "On stage",
+ "group": "Life events",
+ "order": 43,
+ "style": "painted",
+ "box": [
+  0.176,
+  0.169,
+  0.569,
+  0.607
+ ],
+ "ink": "#fff3dc",
+ "font": "Gloock",
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 3840,
+   "h": 2160,
+   "moves": "frame"
+  }
+ ]
+}

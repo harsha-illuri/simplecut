@@ -45,11 +45,14 @@ export type Look = 'warm' | 'cool' | 'vivid' | 'soft' | 'film' | 'bw'
 /** -100 to 100 each. `auto`: SimpleCut worked it out, and does again when the clip shows another shot. */
 export type ClipColor = Partial<Record<ColorSlider, number>> & { look?: Look | null; auto?: boolean; of?: string }
 export interface Framing { zoom?: number; x?: number; y?: number; turn?: number }
-export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner'; seconds: number }
+/** `opening`: in a picture of its own before the clip, which makes the film that much longer. `theme` is that picture. */
+export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner' | 'opening'; seconds: number; theme?: string }
+export interface TitleTheme { key: string; name: string; group: string; style: 'painted' | 'paper' }
+export interface TitleOffers { chapter: number; index: number; titles: { text: string; note: string; theme: string }[] }
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
 export interface RecordingEdits { color?: ClipColor; frame?: Framing }
 export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
-export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null }
+export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null; opening?: { start: number; length: number; path: string } | null }
 export interface Timeline { clips: TimelineClip[]; beats: number[]; runtime_s: number }
 export interface Take { id: string; proxy: string; duration: number; event?: string; event_take?: string }
 export interface Candidate { shot: string; in: number; out: number; summary: string; brief_fit: number; take?: string; take_in?: number }
@@ -72,7 +75,7 @@ export type Edit =
   | { op: 'frame'; chapter: number; index: number; values: Framing }
   | { op: 'speed'; chapter: number; index: number; speed: number }
   | { op: 'steady'; chapter: number; index: number; on: boolean }
-  | { op: 'title'; chapter: number; index: number; text: string; note?: string; place?: ClipTitle['place']; seconds?: number }
+  | { op: 'title'; chapter: number; index: number; text: string; note?: string; place?: ClipTitle['place']; seconds?: number; theme?: string }
   | { op: 'titles'; on: boolean }
   | { op: 'undo' }
 

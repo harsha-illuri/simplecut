@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 from spike.files import write_text
+from engine import titles
 from spike import music as m
 from spike.plan import film_seconds
 
@@ -378,7 +379,7 @@ class Music:
         if plan:
             out: list[tuple[str, float]] = []
             for c in plan["chapters"]:
-                secs = sum(map(film_seconds, c["slots"]))
+                secs = sum(film_seconds(s) + titles.before(s) for s in c["slots"])
                 if out and out[-1][0] == c["name"]:  # a chapter split by days is still one chapter here
                     out[-1] = (c["name"], out[-1][1] + secs)
                 else:

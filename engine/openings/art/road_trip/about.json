@@ -1,0 +1,28 @@
+{
+ "name": "Road trip",
+ "group": "Trips",
+ "order": 55,
+ "style": "painted",
+ "box": [
+  0.129,
+  0.113,
+  0.647,
+  0.412
+ ],
+ "ink": "#a83a1b",
+ "font": "Anton",
+ "lead": 1.08,
+ "track": 0.005,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 669,
+   "w": 3840,
+   "h": 1491,
+   "moves": "ground"
+  }
+ ]
+}

@@ -78,11 +78,11 @@ import json
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from engine import __version__, color, steady, titles
+from engine import __version__, color, openings, steady, titles
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.music import MusicError
@@ -158,6 +158,11 @@ class ProjectChange(BaseModel):
     brief: str | None = None
     min_minutes: float | None = None
     max_minutes: float | None = None
+
+
+class ClipPlace(BaseModel):
+    chapter: int = 0
+    index: int = 0
 
 
 class Answers(BaseModel):
@@ -508,13 +513,25 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
         return {"path": str(color.cube(_color(request), lib.color_tables))}
 
     @app.get("/titles/picture", dependencies=deps)
-    def title_picture(text: str = "", note: str = "", place: str = "middle"):
+    def title_picture(text: str = "", note: str = "", place: str = "middle", theme: str = ""):
         try:
-            if not titles.clean({"text": text, "note": note, "place": place}):
+            title = titles.clean({"text": text, "note": note, "place": place, "theme": theme})
+            if not title or place == "opening":
                 raise HTTPException(404)
-            return Response(titles.draw({"text": text, "note": note, "place": place}, 1280, 720), media_type="image/png")
+            lines = ",".join(map(str, titles.cuts(title, 1280, 720)))
+            return Response(titles.draw(title, 1280, 720), media_type="image/png", headers={"x-lines": lines})
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.get("/titles/themes", dependencies=deps)
+    def title_themes():
+        return openings.offered()
+
+    @app.get("/titles/themes/{key}", dependencies=deps)
+    def title_theme(key: str):
+        if key not in openings.themes():
+            raise HTTPException(404)
+        return FileResponse(openings.ART / key / "thumb.webp", media_type="image/webp")
 
     @app.get("/abilities", dependencies=deps)
     def abilities():
@@ -605,6 +622,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.post("/projects/{pid}/change", status_code=201, dependencies=deps)
     def change(pid: str, body: Change):
         return call(runner.project_job, "change", pid, {"instruction": body.instruction})
+
+    @app.post("/projects/{pid}/titles", status_code=201, dependencies=deps)
+    def suggest_titles(pid: str, body: ClipPlace):
+        return call(runner.project_job, "title", pid, body.model_dump())
+
+    @app.get("/projects/{pid}/titles", dependencies=deps)
+    def last_titles(pid: str):
+        return call(lib.last_titles, pid)
 
     @app.get("/projects/{pid}/change", dependencies=deps)
     def last_change(pid: str):

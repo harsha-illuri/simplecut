@@ -1,0 +1,84 @@
+{
+ "name": "Thanksgiving",
+ "group": "Holidays",
+ "order": 15,
+ "style": "paper",
+ "box": [
+  0.254,
+  0.252,
+  0.491,
+  0.468
+ ],
+ "ink": "#fff3dc",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1918,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2238,
+   "y": 0,
+   "w": 1602,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 2276,
+   "y": 1527,
+   "w": 896,
+   "h": 633,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 583,
+   "y": 0,
+   "w": 849,
+   "h": 617,
+   "moves": "hang"
+  },
+  {
+   "file": "4.webp",
+   "x": 1233,
+   "y": 0,
+   "w": 494,
+   "h": 333,
+   "moves": "hang"
+  },
+  {
+   "file": "5.webp",
+   "x": 653,
+   "y": 278,
+   "w": 381,
+   "h": 483,
+   "moves": "fall"
+  },
+  {
+   "file": "6.webp",
+   "x": 1915,
+   "y": 1894,
+   "w": 510,
+   "h": 266,
+   "moves": "ground"
+  },
+  {
+   "file": "7.webp",
+   "x": 2736,
+   "y": 1499,
+   "w": 376,
+   "h": 447,
+   "moves": "fall"
+  }
+ ]
+}

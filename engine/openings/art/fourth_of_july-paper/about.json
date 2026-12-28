@@ -1,0 +1,124 @@
+{
+ "name": "Fourth of July",
+ "group": "Holidays",
+ "order": 10,
+ "style": "paper",
+ "box": [
+  0.239,
+  0.363,
+  0.569,
+  0.468
+ ],
+ "ink": "#1c2f5c",
+ "font": "Anton",
+ "lead": 1.08,
+ "track": 0.005,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 3840,
+   "h": 1370,
+   "moves": "frame"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 1308,
+   "w": 1291,
+   "h": 852,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 3103,
+   "y": 1512,
+   "w": 737,
+   "h": 648,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 2534,
+   "y": 1887,
+   "w": 608,
+   "h": 273,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 0,
+   "y": 1213,
+   "w": 371,
+   "h": 358,
+   "moves": "float"
+  },
+  {
+   "file": "5.webp",
+   "x": 3216,
+   "y": 1163,
+   "w": 458,
+   "h": 407,
+   "moves": "float"
+  },
+  {
+   "file": "6.webp",
+   "x": 903,
+   "y": 0,
+   "w": 334,
+   "h": 338,
+   "moves": "hang"
+  },
+  {
+   "file": "7.webp",
+   "x": 3135,
+   "y": 1394,
+   "w": 334,
+   "h": 314,
+   "moves": "float"
+  },
+  {
+   "file": "8.webp",
+   "x": 271,
+   "y": 1327,
+   "w": 422,
+   "h": 280,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 3621,
+   "y": 1269,
+   "w": 219,
+   "h": 276,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 3020,
+   "y": 1673,
+   "w": 225,
+   "h": 266,
+   "moves": "float"
+  },
+  {
+   "file": "11.webp",
+   "x": 787,
+   "y": 0,
+   "w": 186,
+   "h": 326,
+   "moves": "hang"
+  },
+  {
+   "file": "12.webp",
+   "x": 670,
+   "y": 0,
+   "w": 251,
+   "h": 308,
+   "moves": "hang"
+  }
+ ]
+}

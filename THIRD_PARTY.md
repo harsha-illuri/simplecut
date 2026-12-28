@@ -12,6 +12,7 @@ SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Insid
 | [React](https://react.dev), [TanStack Query](https://tanstack.com/query) | MIT |
 | [Mediabunny](https://mediabunny.dev) | MPL-2.0 |
 | [Onest](https://github.com/googlefonts/onest), the typeface | SIL Open Font License 1.1 |
+| Anton, Bricolage Grotesque, Fraunces, Gloock, Instrument Serif and Young Serif, for titles, from [Google Fonts](https://fonts.google.com) | SIL Open Font License 1.1, [texts](engine/openings/fonts) |
 | [Python](https://www.python.org) 3.12, from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) | PSF-2.0 and others |
 | [PyTorch](https://pytorch.org), torchaudio | BSD-3-Clause and others |
 | [Transformers](https://github.com/huggingface/transformers), [ONNX Runtime](https://onnxruntime.ai) | Apache-2.0, MIT |
@@ -42,6 +43,9 @@ them.
 ## Pictures
 
 The photos in the introduction are in the public domain (CC0): [where each is from](desktop/src/renderer/welcome/SOURCES.md).
+
+The pictures behind full-screen titles were made for SimpleCut with an image model, on one Mac:
+[how](tools/openings/README.md). They're under the same license as the rest of SimpleCut.
 
 Songs you find in the app come from [Openverse](https://openverse.org) with their own licenses. SimpleCut lists the credits
 a song asks for when you export.

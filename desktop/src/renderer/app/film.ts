@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Film, FPS } from '../../player/film'
+import { type Clip, type Film, FPS } from '../../player/film'
 import { FilmPlayer, type Trial } from '../../player/player'
 import type { ClipColor, ClipTitle, Plan, Project, ProjectMusic, Take, Timeline } from '../../shared/types'
 import { file, useData, useTracks } from './api'
@@ -12,15 +12,16 @@ export function lookOf(color: ClipColor | undefined): string | undefined {
   const { auto: _, of: __, ...values } = color ?? {}
   return new URLSearchParams(Object.entries(values).filter(([, v]) => v).map(([k, v]) => [k, String(v)] as [string, string]).sort(([a], [b]) => a.localeCompare(b))).toString() || undefined
 }
-export const titlePicture = (t: ClipTitle): string => `media://title/?${new URLSearchParams({ text: t.text, note: t.note ?? '', place: t.place })}`
+export const titlePicture = (t: ClipTitle): string => `media://title/?${new URLSearchParams({ text: t.text, note: t.note ?? '', place: t.place, ...(t.theme && { theme: t.theme }) })}`
 
 /** The film as it exports: clips on the beat, the chosen songs under them. */
 export function filmOf(plan: Plan, timeline: Timeline | null | undefined, takes: Take[], music: ProjectMusic | undefined, songs: { id: string; path: string; duration: number; missing: boolean }[]): Film {
-  const clips = plan.chapters.flatMap((c, ci) => c.slots.map((s, si) => {
+  const clips = plan.chapters.flatMap((c, ci) => c.slots.flatMap((s, si): Clip[] => {
     const t = timeline?.clips.find((x) => x.chapter === ci && x.index === si && x.shot === s.shot) ?? s
     const steady = 'steady' in t && typeof t.steady === 'object' ? t.steady : null, from = steady?.from ?? 0
-    return { id: `${ci}.${si}`, url: file(steady?.path ?? takes.find((x) => x.id === s.take)?.proxy) ?? '', takeIn: t.take_in - from, takeOut: t.take_out - from,
-      look: lookOf(s.color), view: s.frame, speed: s.speed, title: s.title && { url: titlePicture(s.title), seconds: s.title.seconds } }
+    const id = `${ci}.${si}`, opening = 'opening' in t ? t.opening : null
+    return [...(opening ? [{ id, url: file(opening.path)!, takeIn: 0, takeOut: opening.length, opening: true }] : []), { id, url: file(steady?.path ?? takes.find((x) => x.id === s.take)?.proxy) ?? '', takeIn: t.take_in - from, takeOut: t.take_out - from,
+      look: lookOf(s.color), view: s.frame, speed: s.speed, title: s.title && s.title.place !== 'opening' ? { url: titlePicture(s.title), seconds: s.title.seconds } : undefined }]
   }))
   const pieces = (music?.pieces ?? []).flatMap((p) => { const s = songs.find((x) => x.id === p.track); return s && !s.missing ? [{ url: file(s.path)!, at: p.at, length: p.length, offset: p.offset, duration: s.duration }] : [] })
   return { clips: clips.filter((c) => c.url), music: pieces, musicLevel: music?.settings.level ?? 0.3, naturalLevel: music?.settings.natural ?? 1, duck: DUCK[music?.settings.duck ?? 'a_little'] }
@@ -111,7 +112,7 @@ export function useFilm(project: Project, plan: Plan | null | undefined, timelin
       if (k === 'j') { const on = p.playing; p.pause(); void p.seek(p.time - 2).then(() => { if (on) play(); else after(p) }) }
       if (k === 'l') { if (p.moving) { p.skim(Math.min(p.rate * 2, 8)); setMoving(true) } else play() }
     },
-    show: (i) => { const p = player.current, c = p?.clips.find((x) => x.id === i); if (p && c && !(p.time >= c.start - 1e-3 && p.time < c.end)) void p.seek(c.start).then(() => after(p)) },
+    show: (i) => { const p = player.current, mine = p?.clips.filter((x) => x.id === i); if (p && mine?.length && !mine.some((c) => p.time >= c.start - 1e-3 && p.time < c.end)) void p.seek(mine[0]!.start).then(() => after(p)) },
     peek: (url, t, clip) => { void player.current?.peek(url, t, clip) },
     covers: (clip) => player.current?.covers(clip) ?? null,
     try: (clip, does) => { void player.current?.try(clip, does) },

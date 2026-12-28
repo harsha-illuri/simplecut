@@ -1,0 +1,52 @@
+{
+ "name": "On the water",
+ "group": "Trips",
+ "order": 65,
+ "style": "paper",
+ "box": [
+  0.286,
+  0.113,
+  0.632,
+  0.301
+ ],
+ "ink": "#fff3dc",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 829,
+   "w": 3840,
+   "h": 1313,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2641,
+   "y": 832,
+   "w": 1134,
+   "h": 976,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 423,
+   "y": 0,
+   "w": 755,
+   "h": 711,
+   "moves": "fly"
+  },
+  {
+   "file": "3.webp",
+   "x": 102,
+   "y": 444,
+   "w": 845,
+   "h": 367,
+   "moves": "fly"
+  }
+ ]
+}

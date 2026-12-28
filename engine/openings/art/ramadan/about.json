@@ -1,0 +1,68 @@
+{
+ "name": "Ramadan",
+ "group": "Holidays",
+ "order": 22,
+ "style": "painted",
+ "box": [
+  0.286,
+  0.28,
+  0.444,
+  0.384
+ ],
+ "ink": "#f8e7b8",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1253,
+   "w": 3840,
+   "h": 907,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 3210,
+   "y": 0,
+   "w": 446,
+   "h": 1494,
+   "moves": "hang"
+  },
+  {
+   "file": "2.webp",
+   "x": 221,
+   "y": 0,
+   "w": 429,
+   "h": 1651,
+   "moves": "hang"
+  },
+  {
+   "file": "3.webp",
+   "x": 676,
+   "y": 0,
+   "w": 396,
+   "h": 999,
+   "moves": "hang"
+  },
+  {
+   "file": "4.webp",
+   "x": 2853,
+   "y": 0,
+   "w": 386,
+   "h": 923,
+   "moves": "hang"
+  },
+  {
+   "file": "5.webp",
+   "x": 1766,
+   "y": 223,
+   "w": 303,
+   "h": 324,
+   "moves": "float"
+  }
+ ]
+}

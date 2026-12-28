@@ -1,0 +1,77 @@
+{
+ "name": "City at night",
+ "group": "Trips",
+ "order": 57,
+ "style": "painted",
+ "box": [
+  0.1,
+  0.08,
+  0.52,
+  0.2
+ ],
+ "ink": "#fff3dc",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 586,
+   "w": 1666,
+   "h": 1574,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2576,
+   "y": 428,
+   "w": 1113,
+   "h": 1732,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 1962,
+   "y": 1068,
+   "w": 859,
+   "h": 1092,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 1527,
+   "y": 1152,
+   "w": 658,
+   "h": 1008,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 2343,
+   "y": 242,
+   "w": 846,
+   "h": 671,
+   "moves": "still"
+  },
+  {
+   "file": "5.webp",
+   "x": 3504,
+   "y": 1146,
+   "w": 336,
+   "h": 744,
+   "moves": "branch"
+  },
+  {
+   "file": "6.webp",
+   "x": 3630,
+   "y": 1854,
+   "w": 210,
+   "h": 306,
+   "moves": "ground"
+  }
+ ]
+}

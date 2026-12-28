@@ -31,7 +31,8 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   frame       chapter, index, values      zoom (100-400), x, y (-100 to 100), turn (degrees): engine/framing.py; {} is as filmed
   speed       chapter, index, speed       0.5 is half as fast; its own sound is off at any speed but 1
   steady      chapter, index, on          take the shake out (engine/steady.py)
-  title       chapter, index, text, note, place, seconds   words over the clip's start; empty text takes them away
+  title       chapter, index, text, note, place, seconds, theme   words over the clip's start, or in a picture before
+              it (place "opening"; engine/openings has the themes); empty text takes them away
   titles      on                          every chapter's name over its first clip
   undo
 
@@ -771,10 +772,11 @@ class Cut:
         self._slot_or(sl, "steady", bool(on))
 
     def title(self, chapter: int, index: int, text: str = "", note: str = "", place: str = "middle",
-              seconds: float | None = None) -> None:
+              seconds: float | None = None, theme: str | None = None) -> None:
         try:
             self._slot_or(self.slot(chapter, index), "title",
-                          wording.clean({"text": text, "note": note, "place": place, "seconds": seconds}))
+                          wording.clean({"text": text, "note": note, "place": place, "seconds": seconds,
+                                         "theme": None if theme == "none" else theme}))
         except ValueError as e:
             raise EditError(str(e)) from None
 

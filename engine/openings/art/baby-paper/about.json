@@ -1,0 +1,58 @@
+{
+ "name": "New baby",
+ "group": "Life events",
+ "order": 34,
+ "style": "paper",
+ "box": [
+  0.27,
+  0.308,
+  0.507,
+  0.468
+ ],
+ "ink": "#7b4650",
+ "font": "Young_Serif",
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1293,
+   "w": 3840,
+   "h": 867,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2639,
+   "y": 0,
+   "w": 1201,
+   "h": 1386,
+   "moves": "hang"
+  },
+  {
+   "file": "2.webp",
+   "x": 285,
+   "y": 0,
+   "w": 950,
+   "h": 1530,
+   "moves": "hang"
+  },
+  {
+   "file": "3.webp",
+   "x": 0,
+   "y": 0,
+   "w": 558,
+   "h": 1319,
+   "moves": "hang"
+  },
+  {
+   "file": "4.webp",
+   "x": 779,
+   "y": 0,
+   "w": 504,
+   "h": 689,
+   "moves": "hang"
+  }
+ ]
+}

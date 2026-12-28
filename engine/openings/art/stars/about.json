@@ -1,0 +1,260 @@
+{
+ "name": "Under the stars",
+ "group": "Seasons",
+ "order": 76,
+ "style": "paper",
+ "box": [
+  0.223,
+  0.252,
+  0.46,
+  0.468
+ ],
+ "ink": "#fff3dc",
+ "font": "Instrument_Serif",
+ "track": -0.015,
+ "lead": 0.92,
+ "behind": false,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 2649,
+   "y": 0,
+   "w": 866,
+   "h": 1110,
+   "moves": "hang"
+  },
+  {
+   "file": "1.webp",
+   "x": 64,
+   "y": 945,
+   "w": 416,
+   "h": 256,
+   "moves": "float"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 572,
+   "w": 307,
+   "h": 513,
+   "moves": "float"
+  },
+  {
+   "file": "3.webp",
+   "x": 1585,
+   "y": 82,
+   "w": 215,
+   "h": 201,
+   "moves": "float"
+  },
+  {
+   "file": "4.webp",
+   "x": 180,
+   "y": 144,
+   "w": 207,
+   "h": 201,
+   "moves": "float"
+  },
+  {
+   "file": "5.webp",
+   "x": 379,
+   "y": 389,
+   "w": 209,
+   "h": 196,
+   "moves": "float"
+  },
+  {
+   "file": "6.webp",
+   "x": 1968,
+   "y": 0,
+   "w": 274,
+   "h": 407,
+   "moves": "hang"
+  },
+  {
+   "file": "7.webp",
+   "x": 699,
+   "y": 197,
+   "w": 209,
+   "h": 199,
+   "moves": "float"
+  },
+  {
+   "file": "8.webp",
+   "x": 3517,
+   "y": 119,
+   "w": 323,
+   "h": 198,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 1318,
+   "y": 295,
+   "w": 210,
+   "h": 197,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 305,
+   "y": 1308,
+   "w": 350,
+   "h": 425,
+   "moves": "float"
+  },
+  {
+   "file": "11.webp",
+   "x": 3238,
+   "y": 1049,
+   "w": 298,
+   "h": 278,
+   "moves": "float"
+  },
+  {
+   "file": "12.webp",
+   "x": 3476,
+   "y": 857,
+   "w": 364,
+   "h": 264,
+   "moves": "float"
+  },
+  {
+   "file": "13.webp",
+   "x": 2999,
+   "y": 1384,
+   "w": 530,
+   "h": 457,
+   "moves": "float"
+  },
+  {
+   "file": "14.webp",
+   "x": 1127,
+   "y": 69,
+   "w": 170,
+   "h": 163,
+   "moves": "float"
+  },
+  {
+   "file": "15.webp",
+   "x": 0,
+   "y": 1080,
+   "w": 330,
+   "h": 491,
+   "moves": "float"
+  },
+  {
+   "file": "16.webp",
+   "x": 2318,
+   "y": 0,
+   "w": 444,
+   "h": 219,
+   "moves": "hang"
+  },
+  {
+   "file": "17.webp",
+   "x": 556,
+   "y": 1572,
+   "w": 641,
+   "h": 381,
+   "moves": "float"
+  },
+  {
+   "file": "18.webp",
+   "x": 933,
+   "y": 433,
+   "w": 157,
+   "h": 149,
+   "moves": "float"
+  },
+  {
+   "file": "19.webp",
+   "x": 0,
+   "y": 1455,
+   "w": 352,
+   "h": 477,
+   "moves": "float"
+  },
+  {
+   "file": "20.webp",
+   "x": 3504,
+   "y": 1339,
+   "w": 336,
+   "h": 418,
+   "moves": "float"
+  },
+  {
+   "file": "21.webp",
+   "x": 606,
+   "y": 634,
+   "w": 144,
+   "h": 141,
+   "moves": "float"
+  },
+  {
+   "file": "22.webp",
+   "x": 512,
+   "y": 63,
+   "w": 141,
+   "h": 137,
+   "moves": "float"
+  },
+  {
+   "file": "23.webp",
+   "x": 1412,
+   "y": 1634,
+   "w": 703,
+   "h": 516,
+   "moves": "ground"
+  },
+  {
+   "file": "24.webp",
+   "x": 3497,
+   "y": 574,
+   "w": 343,
+   "h": 243,
+   "moves": "float"
+  },
+  {
+   "file": "25.webp",
+   "x": 3327,
+   "y": 349,
+   "w": 220,
+   "h": 244,
+   "moves": "float"
+  },
+  {
+   "file": "26.webp",
+   "x": 2365,
+   "y": 325,
+   "w": 140,
+   "h": 135,
+   "moves": "float"
+  },
+  {
+   "file": "27.webp",
+   "x": 3030,
+   "y": 1093,
+   "w": 209,
+   "h": 213,
+   "moves": "float"
+  },
+  {
+   "file": "28.webp",
+   "x": 3305,
+   "y": 765,
+   "w": 259,
+   "h": 310,
+   "moves": "float"
+  },
+  {
+   "file": "29.webp",
+   "x": 3044,
+   "y": 0,
+   "w": 457,
+   "h": 202,
+   "moves": "hang"
+  }
+ ]
+}

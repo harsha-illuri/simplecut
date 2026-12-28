@@ -51,6 +51,7 @@ JOB_KINDS = {
     "render": ("project", ("previews", "render")),
     "previews": ("project", ("previews",)),
     "change": ("project", ("change",)),
+    "title": ("project", ("title",)),  # words and pictures for a title, to choose from
     "music": ("library", ("music",)),
     "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
     "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
@@ -163,6 +164,13 @@ def stage_change(cfg: Config, project: dict, lib: Library, options: dict | None 
     if not instruction:
         raise StageError("say what to change")
     return run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction)
+
+
+def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine.wording import run_suggest
+    options = options or {}
+    return run_suggest(cfg, lib.project_dir(project["id"]), project, lib.project_spec(project["id"]),
+                       int(options.get("chapter", 0)), int(options.get("index", 0)))
 
 
 def stage_previews(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
@@ -307,9 +315,9 @@ DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
                                       "ingest": stage_ingest, "shots": stage_shots, "audio": stage_audio,
                                       "describe": stage_describe, "assemble": stage_assemble,
                                       "story": stage_story, "plan": stage_plan, "render": stage_render,
-                                      "change": stage_change, "faces": stage_faces, "music": stage_music,
+                                      "change": stage_change, "title": stage_title, "faces": stage_faces, "music": stage_music,
                                       "previews": stage_previews}
-MODEL_STAGES = ("describe", "story", "plan", "change")  # stages that call the AI machine
+MODEL_STAGES = ("describe", "story", "plan", "change", "title")  # stages that call the AI machine
 
 
 def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> float:
@@ -375,7 +383,7 @@ class Runner:
             raise LibraryError("analyse the project's events first")
         if kind == "plan" and not (self.lib.project_dir(project_id) / "story.toml").exists():
             raise LibraryError("set up the story first")
-        if kind == "change" and not (self.lib.project_dir(project_id) / "plan.json").exists():
+        if kind in ("change", "title") and not (self.lib.project_dir(project_id) / "plan.json").exists():
             raise LibraryError("make the cut first")
         if kind == "render":
             missing = [m for m in self.lib.project_markers(project_id) if m["state"] == "missing"]

@@ -1,0 +1,36 @@
+{
+ "name": "New York",
+ "group": "Trips",
+ "order": 58,
+ "style": "painted",
+ "box": [
+  0.083,
+  0.113,
+  0.835,
+  0.384
+ ],
+ "ink": "#1c2f5c",
+ "font": "Anton",
+ "lead": 1.08,
+ "track": 0.005,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 856,
+   "w": 3840,
+   "h": 1304,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2442,
+   "y": 1193,
+   "w": 653,
+   "h": 443,
+   "moves": "still"
+  }
+ ]
+}

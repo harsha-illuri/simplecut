@@ -285,6 +285,29 @@ def test_real_stages_on_the_fixtures(lib, media):
     assert starts[0] == 0 and all(b > a for a, b in zip(starts, starts[1:]))
     c0 = tl["clips"][0]
     assert c0["min_in"] <= c0["in"] < c0["out"] <= c0["max_out"]
+    # an opening title and words over a clip: the film is that much longer, and the export has the timeline's length
+    from engine import openings
+    theme = next(iter(openings.themes()))
+    lib.edit_plan(proj["id"], {"op": "title", "chapter": 0, "index": 0, "text": "Fixture film", "note": "March", "place": "opening", "theme": theme})
+    lib.edit_plan(proj["id"], {"op": "title", "chapter": len(json.loads((lib.project_dir(proj["id"]) / "plan.json").read_text())["chapters"]) - 1, "index": 0,
+                               "text": "The end", "theme": theme})
+    t1 = timeline(lib, proj["id"])
+    opening = t1["clips"][0]["opening"]
+    assert opening["start"] == 0 and 4.3 < opening["length"] < 5.7 and t1["clips"][0]["start"] == opening["length"]
+    assert Path(opening["path"]).exists() and t1["clips"][1]["opening"] is None
+    assert any(abs(b - opening["length"]) < 0.04 for b in t1["beats"])
+    job = runner.project_job("render", proj["id"])
+    runner.run_until_idle()
+    job = runner.job(job["id"])
+    assert job["state"] == "done", job["error"]
+    assert job["stages"][-1]["summary"]["minutes"] * 60 == pytest.approx(t1["runtime_s"], abs=0.7)
+    film = Path(job["stages"][-1]["summary"]["saved"])
+    shown = ff.read_frames(film, width=160, height=90)[[60, 120]].astype(int)
+    drawn = ff.read_frames(Path(opening["path"]), width=160, height=90)[[60, 120]].astype(int)
+    assert np.abs(shown - drawn).mean() < 3  # the export shows the opening the preview showed
+    lib.edit_plan(proj["id"], {"op": "undo"})
+    lib.edit_plan(proj["id"], {"op": "undo"})
+
     # a clip trimmed by hand keeps its edges, off the beat
     lib.edit_plan(proj["id"], {"op": "trim", "chapter": c0["chapter"], "index": c0["index"],
                                "in": c0["in"], "out": round(c0["out"] - 0.37, 2)})
@@ -485,6 +508,12 @@ def test_api_projects(lib):
     r = c.post(f"/projects/{pid}/plan/edit", json={"op": "remove", "chapter": 0, "index": 0})
     assert r.status_code == 409 and r.json()["detail"] == "there is no cut yet"
     assert c.post(f"/projects/{pid}/change", json={"instruction": "shorter"}).json()["detail"] == "make the cut first"
+    assert c.post(f"/projects/{pid}/titles", json={}).json()["detail"] == "make the cut first" and c.get(f"/projects/{pid}/titles").json() is None
+    themes = c.get("/titles/themes").json()
+    assert themes and set(themes[0]) == {"key", "name", "group", "style"}
+    assert c.get(f"/titles/themes/{themes[0]['key']}").content[8:12] == b"WEBP" and c.get("/titles/themes/nope").status_code == 404
+    r = c.get("/titles/picture", params={"text": "Our trip", "theme": themes[0]["key"]})
+    assert r.headers["x-lines"] == "0,720" and c.get("/titles/picture?text=Our%20trip").headers["x-lines"] == ""
     assert c.get(f"/projects/{pid}/change").json() is None and c.get(f"/projects/{pid}").json()["undo_steps"] == 0
     assert c.get(f"/projects/{pid}/timeline").json() is None and c.get("/projects/nope/timeline").status_code == 404
     assert c.delete(f"/projects/{pid}").status_code == 204

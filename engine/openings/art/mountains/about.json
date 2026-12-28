@@ -1,0 +1,28 @@
+{
+ "name": "Mountains",
+ "group": "Trips",
+ "order": 51,
+ "style": "painted",
+ "box": [
+  0.192,
+  0.169,
+  0.647,
+  0.468
+ ],
+ "ink": "#22405c",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1239,
+   "w": 3840,
+   "h": 921,
+   "moves": "ground"
+  }
+ ]
+}

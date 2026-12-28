@@ -1,0 +1,37 @@
+{
+ "name": "New dog",
+ "group": "Life events",
+ "order": 40,
+ "style": "painted",
+ "box": [
+  0.083,
+  0.197,
+  0.444,
+  0.551
+ ],
+ "ink": "#1d4a3c",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 2005,
+   "y": 792,
+   "w": 1449,
+   "h": 1368,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 1235,
+   "y": 1669,
+   "w": 931,
+   "h": 491,
+   "moves": "ground"
+  }
+ ]
+}

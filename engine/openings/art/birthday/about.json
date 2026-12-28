@@ -1,0 +1,37 @@
+{
+ "name": "Birthday",
+ "group": "Life events",
+ "order": 26,
+ "style": "painted",
+ "box": [
+  0.385,
+  0.48,
+  0.255,
+  0.38
+ ],
+ "ink": "#1f4fc4",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": "confetti",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 269,
+   "y": 193,
+   "w": 1464,
+   "h": 1967,
+   "moves": "rise"
+  },
+  {
+   "file": "1.webp",
+   "x": 2494,
+   "y": 146,
+   "w": 1121,
+   "h": 2014,
+   "moves": "rise"
+  }
+ ]
+}

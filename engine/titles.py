@@ -1,6 +1,8 @@
 """Words over a clip's first seconds, drawn as a see-through picture of the whole film frame. The preview and the export
-lay the same picture over the clip and fade it in and out. A slot carries {"title": {"text", "note", "place": "middle"
-or "corner", "seconds"}}.
+lay the same picture over the clip and fade it in and out. A slot carries {"title": {"text", "note", "place", "seconds",
+"theme"}}. `place` is "middle", "corner", or "opening": then the words are in a picture of their own that plays before the
+clip and makes the film that much longer (engine/openings). `theme` names that picture; over a clip it gives the words
+its typeface, and they rise into place line by line.
 """
 
 from __future__ import annotations
@@ -15,11 +17,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from engine import openings
+
 FONT = Path(__file__).with_name("Onest-Variable.ttf")
-PLACES = ("middle", "corner")
+PLACES = ("middle", "corner", "opening")
 FADE_S = 0.5
 SECONDS = 4
-VERSION = 1
+VERSION = 2
 MOST = 80
 
 
@@ -33,11 +37,24 @@ def clean(title: dict | None) -> dict:
         raise ValueError(f"a title can have up to {MOST} characters a line")
     place = title.get("place") or "middle"
     if place not in PLACES:
-        raise ValueError("a title goes in the middle or in the corner")
-    seconds = title.get("seconds") or SECONDS
+        raise ValueError("a title goes in the middle, in the corner or before the clip")
+    theme = title.get("theme") or None
+    if theme and theme not in openings.themes():  # a film from a newer SimpleCut, or a picture that's gone
+        raise ValueError("there is no title picture with that name")
+    if place == "opening" and not theme:
+        raise ValueError("choose a picture for a title before the clip")
+    seconds = title.get("seconds") or (openings.USUAL_S if place == "opening" else SECONDS)
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 20:
         raise ValueError("a title shows for 1 to 20 seconds")
-    return {"text": text or note, "note": note if text else "", "place": place, "seconds": seconds}
+    if place == "opening":
+        seconds = max(openings.SECONDS[0], seconds)  # its words need that long to arrive and be read
+    return {"text": text or note, "note": note if text else "", "place": place, "seconds": seconds, **({"theme": theme} if theme else {})}
+
+
+def before(slot: dict) -> float:
+    """How many seconds an opening adds to the film ahead of this clip."""
+    t = slot.get("title") or {}
+    return float(t.get("seconds") or openings.USUAL_S) if t.get("place") == "opening" and t.get("theme") in openings.themes() else 0.0
 
 
 def chapter(name: str) -> str:
@@ -72,27 +89,57 @@ def _lines(text: str, font: ImageFont.FreeTypeFont, width: float) -> list[str]:
     return lines
 
 
-def draw(title: dict, w: int, h: int) -> bytes:
-    """The picture, as a PNG."""
+def _rows(title: dict, w: int, h: int) -> tuple[list[tuple], float, float, bool]:
+    """Each line (words, typeface, height, spacing), where the first one starts, and whether they're centered."""
     t = clean(title)
     middle = t["place"] == "middle"
+    look = openings.themes()[t["theme"]] if t.get("theme") else {}
+    name = openings.typeface(look["font"], t["text"]) if look else None
+    track = look.get("track", 0) if name and name != "Onest" else 0
+    face = (lambda size: openings.font(name, size, look.get("weight"))) if name else (lambda size: _font(size, 600))
     size, small = round(h * (0.1 if middle else 0.062)), round(h * (0.042 if middle else 0.036))
+    if look:
+        size = round(size * 1.35)
     most = w * (0.8 if middle else 0.6)
     while True:  # a long title gets smaller rather than taller than two lines
-        big = _font(size, 600)
+        big = face(size)
         lines = _lines(t["text"], big, most)
         if (len(lines) <= 2 and max(map(big.getlength, lines)) <= most) or size < h * 0.03:
             break
         size = round(size * 0.92)
-    rows = [(x, big, size * 1.15) for x in lines]
+    rows = [(x, big, size * (1.04 if look else 1.15), track) for x in lines]
     if t["note"]:
-        rows += [(x, _font(small, 450), small * 1.35) for x in _lines(t["note"], _font(small, 450), most)[:2]]
+        rows += [(x, _font(small, 450), small * (1.7 if look else 1.35), 0) for x in _lines(t["note"], _font(small, 450), most)[:2]]
     tall = sum(r[2] for r in rows)
     x, y = (w / 2, (h - tall) / 2) if middle else (w * 0.05, h * 0.92 - tall)
+    return rows, x, y, middle
+
+
+def cuts(title: dict, w: int, h: int) -> list[int]:
+    """Where a themed title comes apart into lines, which rise into place one after another: even heights in pixels, from
+    the top of the frame to the bottom. Nothing for a plain title, which fades in whole."""
+    if not clean(title).get("theme"):
+        return []
+    rows, _, y, _ = _rows(title, w, h)
+    out = [0]
+    for _, _, step, _ in rows[:-1]:
+        y += step
+        out.append(round(y / 2) * 2)
+    return [*out, h]
+
+
+def draw(title: dict, w: int, h: int) -> bytes:
+    """The picture, as a PNG."""
+    rows, x, y, middle = _rows(title, w, h)
     words = Image.new("L", (w, h), 0)
     pen = ImageDraw.Draw(words)
-    for text, font, step in rows:
-        pen.text((x, y + step / 2), text, font=font, fill=255, anchor="mm" if middle else "lm")
+    for text, font, step, track in rows:
+        if track:
+            at = x - (openings.width(text, font, track) / 2 if middle else 0)
+            for i, c in enumerate(text):
+                pen.text((at + font.getlength(text[:i + 1]) - font.getlength(c) + track * font.size * i, y + step / 2), c, font=font, fill=255, anchor="lm")
+        else:
+            pen.text((x, y + step / 2), text, font=font, fill=255, anchor="mm" if middle else "lm")
         y += step
     # a soft shadow, so white words read on a white sky too
     glow = words.filter(ImageFilter.GaussianBlur(h * 0.02)).point(lambda v: min(150, round(v * 1.1)))

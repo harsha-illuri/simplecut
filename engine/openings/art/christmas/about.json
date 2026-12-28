@@ -1,0 +1,28 @@
+{
+ "name": "Christmas",
+ "group": "Holidays",
+ "order": 0,
+ "style": "painted",
+ "box": [
+  0.18,
+  0.09,
+  0.62,
+  0.32
+ ],
+ "ink": "#fff3dc",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": "snow",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 390,
+   "w": 3840,
+   "h": 1770,
+   "moves": "ground"
+  }
+ ]
+}

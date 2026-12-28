@@ -1,0 +1,36 @@
+{
+ "name": "Wedding",
+ "group": "Life events",
+ "order": 29,
+ "style": "painted",
+ "box": [
+  0.489,
+  0.586,
+  0.335,
+  0.301
+ ],
+ "ink": "#4b5a41",
+ "font": "Instrument_Serif",
+ "track": -0.015,
+ "lead": 0.92,
+ "behind": true,
+ "air": "petals",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1847,
+   "y": 0,
+   "w": 1993,
+   "h": 1664,
+   "moves": "branch"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 403,
+   "w": 1919,
+   "h": 1757,
+   "moves": "ground"
+  }
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "name": "Eid",
+ "group": "Holidays",
+ "order": 23,
+ "style": "paper",
+ "box": [
+  0.364,
+  0.113,
+  0.319,
+  0.357
+ ],
+ "ink": "#f8e7b8",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1017,
+   "w": 1752,
+   "h": 1143,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2175,
+   "y": 773,
+   "w": 1665,
+   "h": 1387,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 2210,
+   "y": 0,
+   "w": 1442,
+   "h": 1611,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 1171,
+   "moves": "hang"
+  },
+  {
+   "file": "4.webp",
+   "x": 821,
+   "y": 0,
+   "w": 553,
+   "h": 869,
+   "moves": "hang"
+  },
+  {
+   "file": "5.webp",
+   "x": 697,
+   "y": 0,
+   "w": 299,
+   "h": 472,
+   "moves": "hang"
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+{
+ "name": "Halloween",
+ "group": "Holidays",
+ "order": 11,
+ "style": "painted",
+ "box": [
+  0.19,
+  0.58,
+  0.34,
+  0.33
+ ],
+ "ink": "#fff3dc",
+ "font": "Gloock",
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1720,
+   "y": 1165,
+   "w": 2120,
+   "h": 995,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1691,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 2501,
+   "y": 321,
+   "w": 449,
+   "h": 210,
+   "moves": "fly"
+  },
+  {
+   "file": "3.webp",
+   "x": 3113,
+   "y": 167,
+   "w": 434,
+   "h": 214,
+   "moves": "fly"
+  },
+  {
+   "file": "4.webp",
+   "x": 2627,
+   "y": 717,
+   "w": 347,
+   "h": 166,
+   "moves": "fly"
+  },
+  {
+   "file": "5.webp",
+   "x": 2934,
+   "y": 477,
+   "w": 331,
+   "h": 147,
+   "moves": "fly"
+  },
+  {
+   "file": "6.webp",
+   "x": 3255,
+   "y": 644,
+   "w": 324,
+   "h": 158,
+   "moves": "fly"
+  }
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "name": "Summer",
+ "group": "Seasons",
+ "order": 71,
+ "style": "painted",
+ "box": [
+  0.27,
+  0.224,
+  0.507,
+  0.468
+ ],
+ "ink": "#c22f2f",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 309,
+   "w": 2376,
+   "h": 1851,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2406,
+   "y": 0,
+   "w": 1434,
+   "h": 1377,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 2996,
+   "y": 940,
+   "w": 844,
+   "h": 1220,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 2406,
+   "y": 1530,
+   "w": 962,
+   "h": 630,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 2759,
+   "y": 1757,
+   "w": 298,
+   "h": 329,
+   "moves": "float"
+  }
+ ]
+}

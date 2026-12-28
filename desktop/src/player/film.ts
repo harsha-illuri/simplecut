@@ -14,6 +14,8 @@ export interface Clip {
   /** 0.5 is half as fast. A clip at another speed plays without its own sound. */
   speed?: number
   title?: Title
+  /** An opening title's picture ahead of the clip with the same id. It has no color, framing or words of its own. */
+  opening?: boolean
 }
 
 /** How a clip is framed: 100 is the whole picture; x and y go from -100 to 100 of the room there is; degrees clockwise. */
@@ -22,6 +24,15 @@ export interface View { zoom?: number; x?: number; y?: number; turn?: number }
 /** Words over a clip's first seconds, as a picture of the whole film frame that fades in and out. */
 export interface Title { url: string; seconds: number }
 export const TITLE_FADE = 0.5
+
+/** A themed title comes apart into lines, which fade and rise into place one after another. `cuts` are where, in pixels
+ * from the top; the export does the same (render_clip in spike/render.py). */
+export function linesOf(cuts: number[], frame: number, t: number): { top: number; height: number; y: number; alpha: number }[] {
+  return cuts.slice(1).map((bottom, i) => {
+    const since = t - i * 0.15, left = 1 - Math.min(1, Math.max(0, since / 1.1)), top = cuts[i]!
+    return { top, height: bottom - top, y: top + frame * 0.05 * left ** 4, alpha: Math.min(1, Math.max(0, since / 0.6)) }
+  })
+}
 export const titleShows = (title: Title, length: number, t: number): number => {
   const end = Math.min(title.seconds, length)
   return Math.max(0, Math.min(1, t / TITLE_FADE, (end - t) / TITLE_FADE))

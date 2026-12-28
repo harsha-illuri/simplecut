@@ -1,0 +1,130 @@
+{
+ "name": "St. Patrick's Day",
+ "group": "Holidays",
+ "order": 6,
+ "style": "paper",
+ "box": [
+  0.176,
+  0.113,
+  0.647,
+  0.468
+ ],
+ "ink": "#fff3dc",
+ "font": "Young_Serif",
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1021,
+   "w": 1614,
+   "h": 1139,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2827,
+   "y": 1094,
+   "w": 1013,
+   "h": 840,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 1568,
+   "y": 1447,
+   "w": 905,
+   "h": 713,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 2315,
+   "y": 1321,
+   "w": 695,
+   "h": 839,
+   "moves": "ground"
+  },
+  {
+   "file": "4.webp",
+   "x": 0,
+   "y": 491,
+   "w": 751,
+   "h": 666,
+   "moves": "branch"
+  },
+  {
+   "file": "5.webp",
+   "x": 3249,
+   "y": 549,
+   "w": 591,
+   "h": 715,
+   "moves": "branch"
+  },
+  {
+   "file": "6.webp",
+   "x": 2844,
+   "y": 1786,
+   "w": 581,
+   "h": 374,
+   "moves": "ground"
+  },
+  {
+   "file": "7.webp",
+   "x": 3328,
+   "y": 1854,
+   "w": 512,
+   "h": 306,
+   "moves": "ground"
+  },
+  {
+   "file": "8.webp",
+   "x": 0,
+   "y": 46,
+   "w": 285,
+   "h": 509,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 3593,
+   "y": 180,
+   "w": 247,
+   "h": 428,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 0,
+   "y": 1103,
+   "w": 260,
+   "h": 451,
+   "moves": "float"
+  },
+  {
+   "file": "11.webp",
+   "x": 1400,
+   "y": 2011,
+   "w": 257,
+   "h": 149,
+   "moves": "ground"
+  },
+  {
+   "file": "12.webp",
+   "x": 2991,
+   "y": 1687,
+   "w": 250,
+   "h": 217,
+   "moves": "float"
+  },
+  {
+   "file": "13.webp",
+   "x": 3535,
+   "y": 1047,
+   "w": 218,
+   "h": 201,
+   "moves": "float"
+  }
+ ]
+}

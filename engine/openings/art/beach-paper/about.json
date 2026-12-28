@@ -1,0 +1,45 @@
+{
+ "name": "Beach",
+ "group": "Trips",
+ "order": 47,
+ "style": "paper",
+ "box": [
+  0.333,
+  0.28,
+  0.351,
+  0.44
+ ],
+ "ink": "#0b5a66",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1008,
+   "w": 3840,
+   "h": 1152,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1791,
+   "h": 1422,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 2674,
+   "y": 151,
+   "w": 804,
+   "h": 760,
+   "moves": "still"
+  }
+ ]
+}

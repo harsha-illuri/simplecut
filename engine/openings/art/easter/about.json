@@ -1,0 +1,26 @@
+{
+ "name": "Easter",
+ "group": "Holidays",
+ "order": 7,
+ "style": "painted",
+ "box": [
+  0.207,
+  0.113,
+  0.632,
+  0.384
+ ],
+ "ink": "#24506b",
+ "font": "Young_Serif",
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 683,
+   "w": 3840,
+   "h": 1477,
+   "moves": "ground"
+  }
+ ]
+}

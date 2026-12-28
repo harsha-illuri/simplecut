@@ -1,0 +1,26 @@
+{
+ "name": "On the farm",
+ "group": "Trips",
+ "order": 69,
+ "style": "painted",
+ "box": [
+  0.145,
+  0.113,
+  0.647,
+  0.44
+ ],
+ "ink": "#54301a",
+ "font": "Young_Serif",
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 939,
+   "w": 3840,
+   "h": 1221,
+   "moves": "ground"
+  }
+ ]
+}

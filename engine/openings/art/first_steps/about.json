@@ -1,0 +1,29 @@
+{
+ "name": "Growing up",
+ "group": "Life events",
+ "order": 35,
+ "style": "painted",
+ "box": [
+  0.129,
+  0.141,
+  0.741,
+  0.496
+ ],
+ "ink": "#47291a",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1241,
+   "w": 3840,
+   "h": 919,
+   "moves": "ground"
+  }
+ ]
+}

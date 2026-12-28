@@ -1,0 +1,52 @@
+{
+ "name": "Autumn",
+ "group": "Seasons",
+ "order": 72,
+ "style": "painted",
+ "box": [
+  0.223,
+  0.53,
+  0.569,
+  0.273
+ ],
+ "ink": "#7a3011",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": true,
+ "air": "leaves",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1093,
+   "y": 0,
+   "w": 2747,
+   "h": 1195,
+   "moves": "branch"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 977,
+   "w": 3840,
+   "h": 1183,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 835,
+   "w": 296,
+   "h": 560,
+   "moves": "branch"
+  },
+  {
+   "file": "3.webp",
+   "x": 0,
+   "y": 621,
+   "w": 133,
+   "h": 314,
+   "moves": "fall"
+  }
+ ]
+}

@@ -1,0 +1,181 @@
+{
+ "name": "Holi",
+ "group": "Holidays",
+ "order": 21,
+ "style": "paper",
+ "box": [
+  0.348,
+  0.252,
+  0.351,
+  0.468
+ ],
+ "ink": "#6b1560",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 908,
+   "w": 2076,
+   "h": 1252,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2381,
+   "y": 0,
+   "w": 1459,
+   "h": 1130,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 2176,
+   "y": 141,
+   "w": 297,
+   "h": 337,
+   "moves": "float"
+  },
+  {
+   "file": "3.webp",
+   "x": 1068,
+   "y": 1309,
+   "w": 396,
+   "h": 338,
+   "moves": "float"
+  },
+  {
+   "file": "4.webp",
+   "x": 2527,
+   "y": 614,
+   "w": 452,
+   "h": 403,
+   "moves": "float"
+  },
+  {
+   "file": "5.webp",
+   "x": 1203,
+   "y": 1517,
+   "w": 260,
+   "h": 329,
+   "moves": "float"
+  },
+  {
+   "file": "6.webp",
+   "x": 3650,
+   "y": 878,
+   "w": 190,
+   "h": 262,
+   "moves": "float"
+  },
+  {
+   "file": "7.webp",
+   "x": 3594,
+   "y": 1094,
+   "w": 246,
+   "h": 310,
+   "moves": "float"
+  },
+  {
+   "file": "8.webp",
+   "x": 626,
+   "y": 1265,
+   "w": 267,
+   "h": 260,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 0,
+   "y": 607,
+   "w": 310,
+   "h": 432,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 2484,
+   "y": 0,
+   "w": 237,
+   "h": 183,
+   "moves": "hang"
+  },
+  {
+   "file": "11.webp",
+   "x": 0,
+   "y": 968,
+   "w": 232,
+   "h": 297,
+   "moves": "float"
+  },
+  {
+   "file": "12.webp",
+   "x": 2261,
+   "y": 0,
+   "w": 292,
+   "h": 237,
+   "moves": "hang"
+  },
+  {
+   "file": "13.webp",
+   "x": 873,
+   "y": 1127,
+   "w": 276,
+   "h": 349,
+   "moves": "float"
+  },
+  {
+   "file": "14.webp",
+   "x": 1815,
+   "y": 1781,
+   "w": 305,
+   "h": 379,
+   "moves": "ground"
+  },
+  {
+   "file": "15.webp",
+   "x": 1457,
+   "y": 1515,
+   "w": 218,
+   "h": 338,
+   "moves": "float"
+  },
+  {
+   "file": "16.webp",
+   "x": 3346,
+   "y": 1059,
+   "w": 225,
+   "h": 147,
+   "moves": "float"
+  },
+  {
+   "file": "17.webp",
+   "x": 1822,
+   "y": 0,
+   "w": 444,
+   "h": 229,
+   "moves": "hang"
+  },
+  {
+   "file": "18.webp",
+   "x": 443,
+   "y": 858,
+   "w": 207,
+   "h": 241,
+   "moves": "float"
+  },
+  {
+   "file": "19.webp",
+   "x": 2891,
+   "y": 798,
+   "w": 355,
+   "h": 337,
+   "moves": "float"
+  }
+ ]
+}

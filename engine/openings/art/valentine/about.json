@@ -1,0 +1,180 @@
+{
+ "name": "Valentine's Day",
+ "group": "Holidays",
+ "order": 4,
+ "style": "painted",
+ "box": [
+  0.348,
+  0.113,
+  0.554,
+  0.468
+ ],
+ "ink": "#a3182f",
+ "font": "Instrument_Serif_Italic",
+ "track": -0.01,
+ "lead": 0.92,
+ "behind": true,
+ "air": "petals",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1478,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2254,
+   "y": 1207,
+   "w": 1586,
+   "h": 953,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 1335,
+   "y": 1689,
+   "w": 722,
+   "h": 471,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 2881,
+   "y": 1565,
+   "w": 229,
+   "h": 280,
+   "moves": "float"
+  },
+  {
+   "file": "4.webp",
+   "x": 3579,
+   "y": 938,
+   "w": 209,
+   "h": 239,
+   "moves": "float"
+  },
+  {
+   "file": "5.webp",
+   "x": 906,
+   "y": 513,
+   "w": 206,
+   "h": 206,
+   "moves": "float"
+  },
+  {
+   "file": "6.webp",
+   "x": 1162,
+   "y": 1018,
+   "w": 195,
+   "h": 213,
+   "moves": "float"
+  },
+  {
+   "file": "7.webp",
+   "x": 1928,
+   "y": 1659,
+   "w": 192,
+   "h": 239,
+   "moves": "float"
+  },
+  {
+   "file": "8.webp",
+   "x": 2083,
+   "y": 1817,
+   "w": 201,
+   "h": 219,
+   "moves": "float"
+  },
+  {
+   "file": "9.webp",
+   "x": 859,
+   "y": 142,
+   "w": 183,
+   "h": 195,
+   "moves": "float"
+  },
+  {
+   "file": "10.webp",
+   "x": 1510,
+   "y": 1464,
+   "w": 174,
+   "h": 184,
+   "moves": "float"
+  },
+  {
+   "file": "11.webp",
+   "x": 3099,
+   "y": 1468,
+   "w": 187,
+   "h": 180,
+   "moves": "float"
+  },
+  {
+   "file": "12.webp",
+   "x": 574,
+   "y": 1308,
+   "w": 174,
+   "h": 182,
+   "moves": "float"
+  },
+  {
+   "file": "13.webp",
+   "x": 2004,
+   "y": 1989,
+   "w": 248,
+   "h": 171,
+   "moves": "ground"
+  },
+  {
+   "file": "14.webp",
+   "x": 3652,
+   "y": 758,
+   "w": 127,
+   "h": 147,
+   "moves": "float"
+  },
+  {
+   "file": "15.webp",
+   "x": 0,
+   "y": 385,
+   "w": 122,
+   "h": 147,
+   "moves": "float"
+  },
+  {
+   "file": "16.webp",
+   "x": 2759,
+   "y": 1700,
+   "w": 104,
+   "h": 130,
+   "moves": "float"
+  },
+  {
+   "file": "17.webp",
+   "x": 967,
+   "y": 323,
+   "w": 104,
+   "h": 112,
+   "moves": "float"
+  },
+  {
+   "file": "18.webp",
+   "x": 2932,
+   "y": 1840,
+   "w": 103,
+   "h": 128,
+   "moves": "float"
+  },
+  {
+   "file": "19.webp",
+   "x": 1262,
+   "y": 1786,
+   "w": 75,
+   "h": 114,
+   "moves": "float"
+  }
+ ]
+}

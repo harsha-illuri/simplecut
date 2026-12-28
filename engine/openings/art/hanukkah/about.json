@@ -1,0 +1,92 @@
+{
+ "name": "Hanukkah",
+ "group": "Holidays",
+ "order": 16,
+ "style": "paper",
+ "box": [
+  0.223,
+  0.502,
+  0.554,
+  0.384
+ ],
+ "ink": "#fff3dc",
+ "font": "Fraunces",
+ "weight": 600,
+ "track": -0.015,
+ "behind": false,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 835,
+   "h": 1847,
+   "moves": "hang"
+  },
+  {
+   "file": "1.webp",
+   "x": 2850,
+   "y": 0,
+   "w": 990,
+   "h": 1962,
+   "moves": "hang"
+  },
+  {
+   "file": "2.webp",
+   "x": 1516,
+   "y": 0,
+   "w": 783,
+   "h": 922,
+   "moves": "hang"
+  },
+  {
+   "file": "3.webp",
+   "x": 487,
+   "y": 0,
+   "w": 861,
+   "h": 1226,
+   "moves": "hang"
+  },
+  {
+   "file": "4.webp",
+   "x": 2574,
+   "y": 0,
+   "w": 774,
+   "h": 1304,
+   "moves": "hang"
+  },
+  {
+   "file": "5.webp",
+   "x": 1013,
+   "y": 0,
+   "w": 618,
+   "h": 827,
+   "moves": "hang"
+  },
+  {
+   "file": "6.webp",
+   "x": 0,
+   "y": 0,
+   "w": 395,
+   "h": 1131,
+   "moves": "hang"
+  },
+  {
+   "file": "7.webp",
+   "x": 2245,
+   "y": 0,
+   "w": 563,
+   "h": 605,
+   "moves": "hang"
+  },
+  {
+   "file": "8.webp",
+   "x": 3445,
+   "y": 0,
+   "w": 395,
+   "h": 1219,
+   "moves": "hang"
+  }
+ ]
+}

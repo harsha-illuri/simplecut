@@ -1,0 +1,84 @@
+{
+ "name": "Game day",
+ "group": "Life events",
+ "order": 45,
+ "style": "paper",
+ "box": [
+  0.239,
+  0.224,
+  0.491,
+  0.496
+ ],
+ "ink": "#fff3dc",
+ "font": "Anton",
+ "lead": 1.08,
+ "track": 0.005,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1281,
+   "w": 1743,
+   "h": 879,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2573,
+   "y": 1028,
+   "w": 1267,
+   "h": 1132,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1289,
+   "h": 839,
+   "moves": "branch"
+  },
+  {
+   "file": "3.webp",
+   "x": 2567,
+   "y": 0,
+   "w": 1273,
+   "h": 857,
+   "moves": "branch"
+  },
+  {
+   "file": "4.webp",
+   "x": 0,
+   "y": 793,
+   "w": 404,
+   "h": 520,
+   "moves": "branch"
+  },
+  {
+   "file": "5.webp",
+   "x": 2063,
+   "y": 0,
+   "w": 636,
+   "h": 590,
+   "moves": "hang"
+  },
+  {
+   "file": "6.webp",
+   "x": 2272,
+   "y": 1638,
+   "w": 839,
+   "h": 522,
+   "moves": "ground"
+  },
+  {
+   "file": "7.webp",
+   "x": 3273,
+   "y": 753,
+   "w": 567,
+   "h": 556,
+   "moves": "float"
+  }
+ ]
+}

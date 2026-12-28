@@ -1,0 +1,28 @@
+{
+ "name": "Paris",
+ "group": "Trips",
+ "order": 59,
+ "style": "painted",
+ "box": [
+  0.083,
+  0.197,
+  0.616,
+  0.468
+ ],
+ "ink": "#33405c",
+ "font": "Instrument_Serif",
+ "track": -0.015,
+ "lead": 0.92,
+ "behind": true,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 5,
+   "w": 3840,
+   "h": 2155,
+   "moves": "frame"
+  }
+ ]
+}

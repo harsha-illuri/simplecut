@@ -1,0 +1,45 @@
+{
+ "name": "Taking off",
+ "group": "Trips",
+ "order": 68,
+ "style": "paper",
+ "box": [
+  0.2,
+  0.14,
+  0.42,
+  0.52
+ ],
+ "ink": "#14467a",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 1172,
+   "w": 3840,
+   "h": 988,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2295,
+   "y": 353,
+   "w": 1010,
+   "h": 893,
+   "moves": "fly"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 727,
+   "w": 890,
+   "h": 664,
+   "moves": "ground"
+  }
+ ]
+}

@@ -1,0 +1,84 @@
+{
+ "name": "Wedding",
+ "group": "Life events",
+ "order": 30,
+ "style": "paper",
+ "box": [
+  0.301,
+  0.308,
+  0.413,
+  0.468
+ ],
+ "ink": "#2b4636",
+ "font": "Instrument_Serif",
+ "track": -0.015,
+ "lead": 0.92,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1783,
+   "y": 390,
+   "w": 2057,
+   "h": 1770,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1917,
+   "h": 1588,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 0,
+   "y": 1119,
+   "w": 632,
+   "h": 868,
+   "moves": "branch"
+  },
+  {
+   "file": "3.webp",
+   "x": 0,
+   "y": 0,
+   "w": 507,
+   "h": 570,
+   "moves": "branch"
+  },
+  {
+   "file": "4.webp",
+   "x": 431,
+   "y": 0,
+   "w": 293,
+   "h": 238,
+   "moves": "hang"
+  },
+  {
+   "file": "5.webp",
+   "x": 592,
+   "y": 0,
+   "w": 286,
+   "h": 281,
+   "moves": "hang"
+  },
+  {
+   "file": "6.webp",
+   "x": 2860,
+   "y": 1102,
+   "w": 392,
+   "h": 451,
+   "moves": "branch"
+  },
+  {
+   "file": "7.webp",
+   "x": 757,
+   "y": 85,
+   "w": 105,
+   "h": 296,
+   "moves": "branch"
+  }
+ ]
+}

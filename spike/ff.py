@@ -6,6 +6,8 @@ import functools
 import json
 import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +32,28 @@ def _run(cmd: list[str], *, capture: bool = True, input: bytes | None = None) ->
 
 def ffmpeg(*args: str | Path) -> bytes:
     return _run([FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *map(str, args)])
+
+
+def feed(frames: Iterable[bytes], w: int, h: int, fps: int, *args: str | Path) -> None:
+    """Encode frames made here (BGR bytes) as they come; they are ffmpeg's input 0."""
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", *map(str, args)]
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err)
+        try:
+            for f in frames:
+                proc.stdin.write(f)
+            proc.stdin.close()
+        except BrokenPipeError:  # it stopped early: its exit code says so below
+            pass
+        except BaseException:
+            proc.kill()
+            raise
+        finally:
+            proc.wait()
+        if proc.returncode != 0:
+            err.seek(0)
+            logs.content("ffmpeg failed: %s\n%s", " ".join(cmd), err.read().decode(errors="replace")[-4000:])
+            raise FFmpegError(f"ffmpeg exited with {proc.returncode}")
 
 
 def loudness(*args: str | Path) -> dict:

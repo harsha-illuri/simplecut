@@ -1,0 +1,42 @@
+{
+ "name": "Camping",
+ "group": "Trips",
+ "order": 53,
+ "style": "painted",
+ "box": [
+  0.286,
+  0.113,
+  0.46,
+  0.357
+ ],
+ "ink": "#fff3dc",
+ "font": "Young_Serif",
+ "behind": true,
+ "air": "sparks",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 0,
+   "w": 3595,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2644,
+   "y": 0,
+   "w": 1196,
+   "h": 2136,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 235,
+   "y": 1866,
+   "w": 717,
+   "h": 294,
+   "moves": "ground"
+  }
+ ]
+}

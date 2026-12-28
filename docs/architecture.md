@@ -43,6 +43,10 @@ Each clip in `plan.json` can carry `color`, `frame`, `speed`, `steady` and `titl
   frames and suggests gentle values for the same sliders.
 - **Framing** (`engine/framing.py`) is a small sum that the player repeats in TypeScript.
 - **Titles** (`engine/titles.py`) are drawn once by the engine. The player and the export lay the same picture over the clip.
+- **Full-screen titles** (`engine/openings/`) are a few seconds before a clip. A theme is a background and separate pieces,
+  painted once and shipped as pictures. The engine moves them and streams the frames: to a small video for the player, and to
+  ffmpeg at the film's own size for the export. The words come out on a beat. `engine/wording.py` suggests words, from the
+  same descriptions the plan uses.
 - **Steadying** (`engine/steady.py`) is vid.stab, through ffmpeg. The player shows a steadied copy of those few seconds.
 
 ## Why it's built this way

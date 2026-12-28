@@ -159,9 +159,23 @@ def test_a_chapters_name_reads_as_in_the_app():
 def test_words_fade_over_the_clip(tmp_path):
     path = source(tmp_path, "color=gray:s=640x360:r=30")
     png = titles.picture({"text": "Hello"}, 640, 360, tmp_path / "words")
-    got = render(tmp_path, path, clip(0, 3, title=(str(png), 2.0)))
+    got = render(tmp_path, path, clip(0, 3, title=(str(png), 2.0, [])))
     bright = [(f.mean(-1) > 200).sum() for f in got]
     assert bright[0] == 0 and bright[30] > 300 and bright[70] == 0 and 0 < got[5].max() <= got[30].max()
+
+
+def test_a_themed_titles_lines_rise_one_after_another(tmp_path):
+    from engine import openings
+    title = {"text": "Hello", "note": "from the sea", "theme": next(iter(openings.themes()))}
+    path, cuts = source(tmp_path, "color=gray:s=640x360:r=30"), titles.cuts(title, 640, 360)
+    png = titles.picture(title, 640, 360, tmp_path / "words")
+    got = [f.mean(-1) > 145 for f in render(tmp_path, path, clip(0, 3, title=(str(png), 2.5, cuts)))]
+    first, second = (lambda f: f[:cuts[1]].sum()), (lambda f: f[cuts[1]:].sum())
+    assert first(got[0]) == 0 and first(got[45]) > 300 and second(got[45]) > 50 and not got[80].any()
+    settled = next(i for i, f in enumerate(got) if first(f) > 300)
+    assert second(got[settled]) < second(got[45])  # the second line comes later
+    top = lambda f: np.where(f[:cuts[1]].any(1))[0][0]
+    assert top(got[6]) > top(got[45]) + 3  # from below
 
 
 def test_a_chapters_name_stays_at_its_start(cut):

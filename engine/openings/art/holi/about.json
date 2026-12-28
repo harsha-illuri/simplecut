@@ -1,0 +1,61 @@
+{
+ "name": "Holi",
+ "group": "Holidays",
+ "order": 20,
+ "style": "painted",
+ "box": [
+  0.5,
+  0.64,
+  0.45,
+  0.29
+ ],
+ "ink": "#7a1f6b",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": true,
+ "air": "confetti",
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 0,
+   "y": 360,
+   "w": 2116,
+   "h": 1800,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 2009,
+   "y": 0,
+   "w": 1831,
+   "h": 1742,
+   "moves": "branch"
+  },
+  {
+   "file": "2.webp",
+   "x": 652,
+   "y": 371,
+   "w": 351,
+   "h": 259,
+   "moves": "float"
+  },
+  {
+   "file": "3.webp",
+   "x": 1933,
+   "y": 1622,
+   "w": 254,
+   "h": 306,
+   "moves": "float"
+  },
+  {
+   "file": "4.webp",
+   "x": 1681,
+   "y": 1018,
+   "w": 266,
+   "h": 457,
+   "moves": "float"
+  }
+ ]
+}

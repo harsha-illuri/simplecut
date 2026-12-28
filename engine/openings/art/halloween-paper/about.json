@@ -1,0 +1,90 @@
+{
+ "name": "Halloween",
+ "group": "Holidays",
+ "order": 12,
+ "style": "paper",
+ "box": [
+  0.27,
+  0.28,
+  0.46,
+  0.468
+ ],
+ "ink": "#1f1719",
+ "font": "Gloock",
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 284,
+   "y": 1401,
+   "w": 1744,
+   "h": 759,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 290,
+   "w": 1092,
+   "h": 1870,
+   "moves": "ground"
+  },
+  {
+   "file": "2.webp",
+   "x": 2970,
+   "y": 1280,
+   "w": 870,
+   "h": 880,
+   "moves": "ground"
+  },
+  {
+   "file": "3.webp",
+   "x": 2520,
+   "y": 253,
+   "w": 1320,
+   "h": 797,
+   "moves": "branch"
+  },
+  {
+   "file": "4.webp",
+   "x": 2480,
+   "y": 1384,
+   "w": 749,
+   "h": 776,
+   "moves": "ground"
+  },
+  {
+   "file": "5.webp",
+   "x": 2006,
+   "y": 0,
+   "w": 923,
+   "h": 470,
+   "moves": "hang"
+  },
+  {
+   "file": "6.webp",
+   "x": 2020,
+   "y": 1628,
+   "w": 695,
+   "h": 532,
+   "moves": "ground"
+  },
+  {
+   "file": "7.webp",
+   "x": 2910,
+   "y": 770,
+   "w": 930,
+   "h": 636,
+   "moves": "branch"
+  },
+  {
+   "file": "8.webp",
+   "x": 2922,
+   "y": 0,
+   "w": 918,
+   "h": 610,
+   "moves": "branch"
+  }
+ ]
+}

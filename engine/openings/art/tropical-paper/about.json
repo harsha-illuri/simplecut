@@ -1,0 +1,37 @@
+{
+ "name": "Tropical island",
+ "group": "Trips",
+ "order": 49,
+ "style": "paper",
+ "box": [
+  0.223,
+  0.336,
+  0.538,
+  0.329
+ ],
+ "ink": "#fff3dc",
+ "font": "Bricolage",
+ "weight": 800,
+ "track": -0.03,
+ "lead": 0.9,
+ "behind": false,
+ "air": null,
+ "parts": [
+  {
+   "file": "0.webp",
+   "x": 1768,
+   "y": 0,
+   "w": 2072,
+   "h": 2160,
+   "moves": "ground"
+  },
+  {
+   "file": "1.webp",
+   "x": 0,
+   "y": 0,
+   "w": 1919,
+   "h": 2160,
+   "moves": "ground"
+  }
+ ]
+}
