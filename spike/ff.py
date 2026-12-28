@@ -22,16 +22,23 @@ class FFmpegError(RuntimeError):
     """ffmpeg failed. The message holds the exit code only; stderr goes to the debug log."""
 
 
-def _run(cmd: list[str], *, capture: bool = True, input: bytes | None = None) -> bytes:
-    proc = subprocess.run(cmd, input=input, capture_output=True)
+class FFmpegStuck(FFmpegError):
+    """ffmpeg took longer than it was given, and was stopped."""
+
+
+def _run(cmd: list[str], *, capture: bool = True, input: bytes | None = None, timeout: float | None = None) -> bytes:
+    try:
+        proc = subprocess.run(cmd, input=input, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise FFmpegStuck(f"{Path(cmd[0]).name} was stopped after {timeout:.0f}s") from None
     if proc.returncode != 0:
         logs.content("ffmpeg failed: %s\n%s", " ".join(map(str, cmd)), proc.stderr.decode(errors="replace")[-4000:])
         raise FFmpegError(f"{Path(cmd[0]).name} exited with {proc.returncode}")
     return proc.stdout if capture else b""
 
 
-def ffmpeg(*args: str | Path) -> bytes:
-    return _run([FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *map(str, args)])
+def ffmpeg(*args: str | Path, timeout: float | None = None) -> bytes:
+    return _run([FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *map(str, args)], timeout=timeout)
 
 
 def feed(frames: Iterable[bytes], w: int, h: int, fps: int, *args: str | Path) -> None:

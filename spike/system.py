@@ -140,6 +140,22 @@ def nvidia() -> tuple[int, int] | None:
         return None
 
 
+def nvidia_free() -> int:
+    """How many bytes of an NVIDIA card's own memory nobody is using; 0 without one. Windows only."""
+    if not WINDOWS:
+        return 0
+    try:
+        nvml = ctypes.WinDLL("nvml.dll")
+        if nvml.nvmlInit_v2():
+            return 0
+        card, memory = ctypes.c_void_p(), (ctypes.c_ulonglong * 3)()  # total, free, used
+        failed = nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(card)) or nvml.nvmlDeviceGetMemoryInfo(card, memory)
+        nvml.nvmlShutdown()
+        return 0 if failed else memory[1]
+    except (OSError, AttributeError):
+        return 0
+
+
 def on_battery() -> bool:
     """True when it runs from its battery; False on power, or when it can't tell."""
     if WINDOWS:

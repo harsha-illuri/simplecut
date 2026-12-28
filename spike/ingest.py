@@ -18,7 +18,9 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -26,7 +28,7 @@ from pathlib import Path
 from spike.files import read_text, write_text, writing
 from spike import ff, links, logs
 from spike.config import Config, load_config
-from spike.system import replace_file
+from spike.system import WINDOWS, nvidia_free, replace_file
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mts", ".mkv"}
 SKIP_EXTS = {".lrf", ".insv", ".thm"}  # previews and unstitched 360 files
@@ -507,20 +509,68 @@ def lut_filter(path: str | Path) -> str:
     return f"lut3d=file={filter_path(path)}:interp=trilinear"
 
 
-def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int = 30) -> None:
+# An NVIDIA card reads the originals and makes them small too, which is most of the work with 4K; HDR, LUTs and turning
+# are done to the small picture. Its own way of reading (cuda): ffmpeg's usual one on Windows now and then never finished.
+CARD_AT_ONCE = 3  # previews made at the same time on the card; more gains little
+CARD_BYTES = 1_600_000_000  # of the card's memory for one: 1.3 GB for 4K, and a little to spare
+CARD_STARTS_S = 3.0  # until one has taken its memory
+TURN = {90: "transpose=cclock", 180: "hflip,vflip", 270: "transpose=clock"}
+
+
+class Card:
+    """Whether previews are made on the NVIDIA card. One the card can't make is made by the processor, and so is one it
+    has no memory for: an AI at work may leave little, and a card that runs over is many times slower, for the AI too.
+    A card that gets stuck isn't asked again."""
+
+    def __init__(self, cfg: Config):
+        self.on = WINDOWS and cfg.proxy_encoder == "h264_nvenc"
+        self._lock = threading.Lock()
+        self._begun: list[float] = []  # when the last ones began
+
+    def _room(self) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            self._begun = [t for t in self._begun if now - t < CARD_STARTS_S]
+            if nvidia_free() < CARD_BYTES * (len(self._begun) + 1):
+                return False
+            self._begun.append(now)
+            return True
+
+    def make(self, take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int) -> None:
+        if self.on and self._room():
+            try:
+                return make_proxy(take, files, root, out, cfg, fps, card=True)
+            except ff.FFmpegStuck:
+                self.on = False
+                logs.warn("the graphics card got stuck on a preview; the processor makes the rest")
+            except ff.FFmpegError:
+                logs.info("  the graphics card couldn't read a video; the processor makes its preview")
+        make_proxy(take, files, root, out, cfg, fps)
+
+
+def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int = 30, card: bool = False) -> None:
     h = cfg.proxy_height
+    size = f"'if(gt(iw,ih),-2,min({h},iw))':'if(gt(iw,ih),min({h},ih),-2)'"
     args: list[str] = []
     for part in take.parts:
+        if card:
+            args += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate"]
         args += ["-i", str(links.real(root / part.path))]  # ffmpeg bakes in display rotation on decode
     n = len(take.parts)
     chains = []
     for i, part in enumerate(take.parts):
-        f = [x for x in (tonemap_filter(files[part.path].hdr),) if x]
-        lut = lut_for(files[part.path], cfg)
+        m = files[part.path]
+        f = []
+        if card:
+            small = "p010le" if m.bit_depth > 8 else "nv12"
+            f += [f"scale_cuda={size}:format={small}", "hwdownload", f"format={small}", "sidedata=mode=delete:type=DISPLAYMATRIX"]
+            f += [TURN[m.rotation]] if m.rotation else []
+        f += [x for x in (tonemap_filter(m.hdr),) if x]
+        lut = lut_for(m, cfg)
         if lut:
             f.append(lut_filter(lut))
         f += [
-            f"scale='if(gt(iw,ih),-2,min({h},iw))':'if(gt(iw,ih),min({h},ih),-2)'",
+            f"scale={size}",
             "setsar=1", f"fps={fps}", "format=yuv420p",
         ]
         chains.append(f"[{i}:v]{','.join(f)}[v{i}]")
@@ -537,6 +587,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
         *encoder_args(cfg.proxy_encoder), "-g", str(fps), "-fps_mode", "cfr", "-r", str(fps),
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1", tmp,
+        timeout=60 + take.duration if card else None,  # it takes a tenth of that
     )
     replace_file(tmp, out)
 
@@ -597,18 +648,23 @@ def ingest(cfg: Config, footage: Path, fps: int = 30, make_proxies: bool = True)
     partial = run_dir / TAKES_PARTIAL
     write_text(partial, json.dumps([asdict(t) for t in takes], indent=1))
     by_path = {m.path: m for m in files}
-    made = cached = 0
+    made = 0
     t1 = time.monotonic()
-    for n, take in enumerate(takes):
-        logs.progress("proxies", n, len(takes))
-        out = run_dir / take.proxy
-        if out.exists():  # the key hashes the inputs and settings, and proxies are written atomically
-            cached += 1
-            continue
-        if make_proxies:
-            make_proxy(take, by_path, footage, out, cfg, fps)
-            made += 1
-            logs.info("  proxy %d/%d", made + cached, len(takes))
+    todo = [t for t in takes if not (run_dir / t.proxy).exists()]  # the key hashes the inputs and settings, and proxies are written atomically
+    cached = len(takes) - len(todo)
+    logs.progress("proxies", cached, len(takes))
+    if make_proxies and todo:
+        card = Card(cfg)
+        pool = ThreadPoolExecutor(CARD_AT_ONCE if card.on else 1)
+        try:
+            jobs = [pool.submit(card.make, t, by_path, footage, run_dir / t.proxy, cfg, fps) for t in todo]
+            for job in as_completed(jobs):
+                job.result()
+                made += 1
+                logs.progress("proxies", made + cached, len(takes))  # raises when the analysis is stopped
+                logs.info("  proxy %d/%d", made + cached, len(takes))
+        finally:
+            pool.shutdown(cancel_futures=True)  # stopped or failed: the ones under way finish, no more start
     write_text(takes_path, json.dumps([asdict(t) for t in takes], indent=1))
     partial.unlink(missing_ok=True)
     logs.info("proxies: %d made, %d cached in %.1fs", made, cached, time.monotonic() - t1)

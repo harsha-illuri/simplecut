@@ -101,6 +101,7 @@ def test_a_pcs_graphics_memory_decides(monkeypatch, ram, card, best):
 def test_this_computer_can_be_asked():
     assert system.memory() > 2**30 and system.graphics_memory() >= 0 and system.on_battery() in (True, False)
     system.nvidia()
+    assert system.nvidia_free() >= 0
     if awake := system.stay_awake():
         awake.terminate()
 

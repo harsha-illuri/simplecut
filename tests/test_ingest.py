@@ -6,12 +6,14 @@ import numpy as np
 import pytest
 
 from spike import ff
+from spike import ingest as ingest_mod
 from spike.ingest import (
     MediaFile,
     camera_name,
     group_takes,
     is_continuation,
     load_takes,
+    make_proxy,
     parse_iso6709,
 )
 
@@ -75,6 +77,70 @@ def test_upside_down_camera_is_flipped(media, ingested):
     proxy = ff.read_frames(cfg.run_dir / take.proxy, width=64, height=36, start=1.0, duration=0.04,
                            gray=True)[0].astype(int)
     assert np.abs(proxy - raw_unrot[::-1, ::-1]).mean() < np.abs(proxy - raw_unrot).mean() / 2
+
+
+def _has_card() -> bool:
+    try:
+        ff.ffmpeg("-init_hw_device", "cuda", "-f", "lavfi", "-i", "color=s=640x360:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-")
+        return True
+    except ff.FFmpegError:
+        return False
+
+
+@pytest.mark.parametrize("lut", [False, True])
+def test_the_graphics_card_makes_the_same_previews(media, ingested, tmp_path, lut):
+    """Every camera's: turned, upside down, 10-bit, HDR and split recordings."""
+    if not _has_card():
+        pytest.skip("no NVIDIA card")
+    cfg, takes = ingested
+    cube = tmp_path / "warm.cube"
+    cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {g * 0.8} {b * 0.5}" for b in (0, 1) for g in (0, 1) for r in (0, 1)) + "\n")
+    files = {p: MediaFile(**{**m, "lut": str(cube) if lut else ""}) for p, m in _media(cfg).items()}
+    for i, t in enumerate(takes):
+        both = []
+        for card in (True, False):
+            out = tmp_path / f"{i}-{card}.mp4"
+            make_proxy(t, files, media["trip"], out, cfg, card=card)
+            v = next(s for s in ff.probe(out)["streams"] if s["codec_type"] == "video")
+            assert not any("rotation" in sd for sd in v.get("side_data_list", []))
+            both.append((v["width"], v["height"], v.get("color_range"), v["avg_frame_rate"], v["pix_fmt"],
+                         ff.read_frames(out, width=64, height=64, fps=2).astype(int)))
+        assert both[0][:5] == both[1][:5], t.camera
+        assert both[0][5].shape == both[1][5].shape and np.abs(both[0][5] - both[1][5]).mean() < 3, t.camera
+
+
+def test_the_processor_makes_what_the_card_cannot(monkeypatch, capsys):
+    from spike.config import Config
+    from types import SimpleNamespace
+    asked, fails = [], {}
+
+    def make(take, *_, card=False):
+        asked.append((take.id, card))
+        if card and take.id in fails:
+            raise fails[take.id]
+
+    monkeypatch.setattr(ingest_mod, "make_proxy", make)
+    monkeypatch.setattr(ingest_mod, "WINDOWS", True)
+    monkeypatch.setattr(ingest_mod, "nvidia_free", lambda: 16 * 10**9)
+    card = ingest_mod.Card(Config(proxy_encoder="h264_nvenc"))
+    fails |= {"odd": ff.FFmpegError("no"), "stuck": ff.FFmpegStuck("slow")}
+    for t in ("a", "odd", "b", "stuck", "c"):
+        card.make(SimpleNamespace(id=t), {}, None, None, None, 30)
+    assert asked == [("a", True), ("odd", True), ("odd", False), ("b", True), ("stuck", True), ("stuck", False), ("c", False)]
+    asked.clear()
+    monkeypatch.setattr(ingest_mod, "nvidia_free", lambda: 2 * 10**9)  # an AI has the rest: room for one
+    card = ingest_mod.Card(Config(proxy_encoder="h264_nvenc"))
+    for t in ("a", "b"):
+        card.make(SimpleNamespace(id=t), {}, None, None, None, 30)
+    assert asked == [("a", True), ("b", False)]
+    assert not ingest_mod.Card(Config(proxy_encoder="libx264")).on
+    monkeypatch.setattr(ingest_mod, "WINDOWS", False)
+    assert not ingest_mod.Card(Config(proxy_encoder="h264_nvenc")).on
+
+
+def test_a_stuck_ffmpeg_is_stopped():
+    with pytest.raises(ff.FFmpegStuck):
+        ff.ffmpeg("-re", "-f", "lavfi", "-i", "color=s=64x64:d=30", "-f", "null", "-", timeout=1)
 
 
 def test_proxy_cache_is_reused(media, ingested, capsys):
