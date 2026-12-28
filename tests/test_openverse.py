@@ -154,7 +154,7 @@ class FakeAccountOpenverse(FakeOpenverse):
             if self.limit_after is not None and self.searches > self.limit_after:
                 return httpx.Response(429, headers={"Retry-After": "18000"},
                                       json={"detail": "Request was throttled. Expected available in 18000 seconds."})
-            q = req.url.params["q"]
+            q = req.url.params.get("tags") or req.url.params["q"]
             return httpx.Response(200, json={"results": self.by_query.get(q, self.results)}, headers=self.headers)
         if path.endswith("/related/"):
             return httpx.Response(200, json={"results": self.related})
@@ -286,8 +286,8 @@ def test_instrumental_tags_and_the_filter(online):
 
 
 def test_seasons_follow_the_date():
-    assert shelves.season(date(2026, 12, 24))[1] == "christmas | holiday"
-    assert shelves.season(date(2027, 1, 1))[1] == "christmas | holiday"
+    assert shelves.season(date(2026, 12, 24))[1] == "christmas holiday"
+    assert shelves.season(date(2027, 1, 1))[1] == "christmas holiday"
     assert "winter" in shelves.season(date(2026, 12, 5))[1] and "winter" in shelves.season(date(2027, 1, 9))[1]
     assert shelves.season(date(2027, 2, 14))[0] == "Winter"
     assert [shelves.season(date(2027, m, 10))[0] for m in (4, 7, 10)] == ["Spring", "Summer", "Autumn"]
@@ -296,17 +296,17 @@ def test_seasons_follow_the_date():
 def test_film_themes_come_from_its_own_words():
     found = shelves.themes("Two weeks in Malta: the beach every morning, snorkeling, one hike up Table Mountain")
     assert [k for k, _, _ in found] == ["beach", "mountains"]
-    assert shelves.themes("Grandma's 80th birthday") == [("birthday", "Birthday", "birthday | celebration | party")]
+    assert shelves.themes("Grandma's 80th birthday") == [("birthday", "Birthday", "birthday celebration party")]
     assert shelves.themes("A quiet season at home") == []  # 'sea' only as a word
 
 
 def test_shelves_send_only_fixed_words_and_come_from_the_cache_after(online):
     e = online.create_event("Malta with the Nakamuras", note="snorkeling at the beach")
     p = online.create_project("Gozo 2026", [e["id"]], brief="Our trip to Malta. Hiking Etna, beach days.")
-    by_query = {"upbeat | happy | energetic": [row(id=sid(1))], "calm | relaxing | peaceful": [],
-                "christmas | holiday": [row(id=sid(2)), row(id=sid(1))],
-                "beach | tropical | ukulele": [row(id=sid(3), tags=[{"name": "vocals"}])],
-                "mountains | adventure": [row(id=sid(4))]}
+    by_query = {"upbeat happy energetic": [row(id=sid(1))], "calm relaxing peaceful": [],
+                "christmas holiday": [row(id=sid(2)), row(id=sid(1))],
+                "beach tropical ukulele": [row(id=sid(3), tags=[{"name": "vocals"}])],
+                "mountains adventure": [row(id=sid(4))]}
     fake = FakeAccountOpenverse([row(id=sid(9))], by_query=by_query)
     t = httpx.MockTransport(fake)
 
@@ -314,7 +314,7 @@ def test_shelves_send_only_fixed_words_and_come_from_the_cache_after(online):
     assert [(s["key"], s["kind"]) for s in got] == [("season", "season"), ("sentimental", "mood"),
                                                   ("film_beach", "film"), ("film_mountains", "film")]
     assert [x["id"] for x in got[0]["songs"]] == [sid(2), sid(1)]  # a song shows on one shelf only
-    sent = [r.url.params["q"] for r in fake.requests]
+    sent = [r.url.params["tags"] for r in fake.requests]
     assert set(sent) <= shelves.all_queries() and len(sent) == 6
     words = " ".join(sent).lower()
     assert not any(w in words for w in ("malta", "nakamura", "gozo", "etna", "snorkel"))
@@ -429,11 +429,38 @@ def test_the_ai_picks_a_films_music_from_fixed_words_only(online, tmp_path):
         assert "Dwejra" in ai.requests[0]["messages"][1]["content"]  # the person's own AI reads about the film
     got = online.music.suggested_songs(p["id"], transport=t)
     assert got["searches"] == good["searches"] and got["songs"] and len({s["id"] for s in got["songs"]}) == len(got["songs"])
-    sent = [r.url.params["q"] for r in fake.requests]
-    assert sent == ["carefree | ukulele", '"road trip" | indie | happy', "peaceful | piano"]  # and Openverse sees only these
+    sent = [r.url.params["tags"] for r in fake.requests]
+    assert sent == ['carefree ukulele "road trip" indie happy peaceful piano']  # and Openverse sees only these
     online.music.suggested_songs(p["id"], transport=t)
-    assert len(fake.requests) == 3  # kept for a week
+    assert len(fake.requests) == 1  # kept for a week
     # a file with other words in it sends none of them
     (d / "songs.json").write_text(json.dumps({"searches": [["Nakamura", "piano"], ["Dwejra"]], "at": 0}))
     online.music.suggested_songs(p["id"], transport=t)
-    assert [r.url.params["q"] for r in fake.requests[3:]] == ["piano"]
+    assert [r.url.params["tags"] for r in fake.requests[1:]] == ["piano"]
+
+
+def test_several_words_find_songs_with_any_of_them(online):
+    both, one = row(id=sid(1)), row(id=sid(2))
+    fake = FakeAccountOpenverse([], by_query={"happy beach song": [both], "happy beach": [both, one]})
+    t = httpx.MockTransport(fake)
+    assert [s["id"] for s in online.music.search_online("happy beach song", transport=t)] == [sid(1), sid(2)]
+    assert [dict(r.url.params).get("tags") for r in fake.requests] == [None, "happy beach"]
+    online.music.search_online("ukulele", transport=t)
+    assert len(fake.requests) == 3  # one word: nothing to widen
+
+
+def test_suggested_songs_when_the_days_searches_are_used_up(online):
+    e = online.create_event("Malta")
+    p = online.create_project("Gozo", [e["id"]], "", 1, 2)
+    kept = online.project_dir(p["id"]) / "songs.json"
+    kept.write_text(json.dumps({"searches": [["happy", "ukulele"], ["calm", "piano"]], "at": 0}))
+    none = httpx.MockTransport(FakeAccountOpenverse([], limit_after=0))
+    with pytest.raises(MusicError, match="used up"):  # it says so, not that nothing fits
+        online.music.suggested_songs(p["id"], transport=none)
+    online.music.openverse.limit_reached_until = None
+    songs = [row(id=sid(1), title="A", tags=[{"name": "calm"}]), row(id=sid(2), title="B", tags=[{"name": "metal"}]),
+             row(id=sid(3), title="C", tags=[{"name": "calm"}, {"name": "piano"}])]
+    online.music.search_online("anything", transport=httpx.MockTransport(FakeAccountOpenverse(songs)))
+    online.music.openverse.limit_reached_until = None
+    got = online.music.suggested_songs(p["id"], transport=none)
+    assert [s["id"] for s in got["songs"]] == [sid(3), sid(1)]  # seen before, the best fit first

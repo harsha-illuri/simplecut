@@ -292,14 +292,16 @@ class Openverse:
             pass
         return self._verified
 
-    def search(self, query: str, transport: httpx.BaseTransport | None = None) -> list[dict]:
-        """Songs for these words. Only the words are sent."""
+    def search(self, query: str, transport: httpx.BaseTransport | None = None, any_word: bool = False) -> list[dict]:
+        """Songs for these words. Only the words are sent. Openverse finds songs that have every word somewhere, and has no
+        "or" there. `any_word` looks in the songs' tags instead, where any of the words will do and songs with most of them
+        come first."""
         q = " ".join(query.split())[:200]
         if not q:
             return []
         try:
             with _client(transport or self.transport) as http:
-                resp = self._get(http, API, {"q": q, "category": "music", "license": ",".join(LICENSES),
+                resp = self._get(http, API, {"tags" if any_word else "q": q, "category": "music", "license": ",".join(LICENSES),
                                              "page_size": PAGE_SIZE}, search=True)
                 resp.raise_for_status()
                 rows = resp.json().get("results", [])

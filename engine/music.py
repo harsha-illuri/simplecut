@@ -11,6 +11,7 @@ or a longer cut can change it.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -38,6 +39,8 @@ FIELDS = ("id", "path", "title", "artist", "license", "duration", "bpm", "loudne
 
 SEARCH_DAYS = 1  # a typed search is kept this long, so asking again costs no Openverse quota
 SHELF_DAYS = 7  # shelves, related songs and missing pictures
+FEW = 6  # a typed search that finds fewer songs than this with all its words goes on with any of them
+SMALL_WORDS = {"a", "an", "and", "for", "in", "music", "my", "of", "on", "or", "our", "song", "songs", "the", "to", "track", "with"}
 
 # settings that belong to the mix, not to the choice of music
 MIX_KEYS = ("level", "end_on_music", "natural", "duck", "snap")
@@ -154,7 +157,7 @@ class Music:
                 saved = json.loads(read_text(f))
             except ValueError:
                 saved = None
-        if saved and time.time() - saved.get("at", 0) < ttl_days * 86400:
+        if saved and time.time() - saved.get("at", 0) < (ttl_days if saved["results"] else min(ttl_days, SEARCH_DAYS)) * 86400:
             return saved["results"]
         try:
             results = fetch()
@@ -193,7 +196,33 @@ class Music:
         if not q:
             return []
         found = self._cached("search", q.lower(), SEARCH_DAYS, lambda: self.openverse.search(q, transport=transport))
+        words = [w for w in q.lower().split() if w not in SMALL_WORDS]
+        if len(found) < FEW and len(q.split()) > 1 and words and not re.search(r'["|+*()~]|(^| )-', q):
+            try:
+                have = {f["id"] for f in found}
+                found = found + [f for f in self._any(" ".join(words), SEARCH_DAYS, transport) if f["id"] not in have]
+            except MusicError:
+                if not found:
+                    raise
         return self._marked(found, instrumental)
+
+    def _any(self, words: str, days: float, transport=None) -> list[dict]:
+        """Songs with any of these words in their tags, those with most first."""
+        return self._cached("any", words, days, lambda: self.openverse.search(words, transport=transport, any_word=True))
+
+    def _known(self, words: list[str]) -> list[dict]:
+        """Songs from earlier searches kept on this computer that fit these words, best first. Asks nobody."""
+        fits: dict[str, tuple[int, dict]] = {}
+        for f in sorted((self.online_folder() / "cache").glob("*.json")):
+            try:
+                rows = json.loads(read_text(f))["results"]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            for r in rows:
+                about = f" {' '.join([r['title'], *r.get('tags', []), *r.get('genres', [])]).lower()} "
+                if n := sum(f" {w} " in about for w in words):
+                    fits[r["id"]] = (n, r)
+        return [r for _, r in sorted(fits.values(), key=lambda x: -x[0])]
 
     def related_online(self, openverse_id: str, instrumental: bool = False, transport=None) -> list[dict]:
         """Songs like this one (Openverse doesn't count these as searches), kept for a week."""
@@ -241,8 +270,7 @@ class Music:
                 continue
             queries.add(query)
             try:
-                found = self._cached("shelf", query, SHELF_DAYS,
-                                     lambda q=query: self.openverse.search(q, transport=transport))
+                found = self._any(query, SHELF_DAYS, transport)
             except MusicError as e:
                 error = error or e
                 continue
@@ -256,7 +284,8 @@ class Music:
 
     def suggested_songs(self, project_id: str, instrumental: bool = False, transport=None) -> dict | None:
         """Songs for this film, by the words the AI picked for it (engine/songs.py): {searches, songs, at}; None before it
-        has. The best of every search first. Kept for a week, like a shelf."""
+        has. The best of every search first. Kept for a week, like a shelf. Without an account Openverse answers ten
+        searches a day, so then all the words go in one. When it can't answer, songs seen before that fit have to do."""
         from engine import songs
         self.lib.project(project_id)
         f = self.lib.project_dir(project_id) / "songs.json"
@@ -266,13 +295,15 @@ class Music:
         kept = json.loads(read_text(f))
         searches = [[w for w in s if w in songs.ALL] for s in kept["searches"]]
         found, error = [], None
-        for s in filter(None, searches):
-            q = songs.query(s)
+        words = list(dict.fromkeys(w for s in searches for w in s))
+        for s in filter(None, searches if self.openverse.connected else [words]):
             try:
-                found.append(self._cached("shelf", q, SHELF_DAYS, lambda q=q: self.openverse.search(q, transport=transport)))
+                found.append(self._any(songs.query(s), SHELF_DAYS, transport))
             except MusicError as e:
                 error = error or e
-        if error and not found:
+        if not any(found):
+            found = [self._known(words)]
+        if error and not any(found):
             raise error
         out, seen = [], set()
         for i in range(max(map(len, found), default=0)):

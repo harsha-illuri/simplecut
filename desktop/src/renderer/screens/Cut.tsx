@@ -10,7 +10,7 @@ import { signal } from '../app/signal'
 import { confirm, cutTimeline, go, openRecordings, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
-import { ClipColorTab, ClipFrameTab, ClipTitleTab, named, themePicture, ThemeSheet, useThemes } from './ClipTabs'
+import { ChapterNames, ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
 import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
 export interface Pos { chapter: number; index: number }
@@ -261,17 +261,10 @@ function EditClip({ at }: Shared) {
 }
 
 /** What applies to every clip at once. */
-function Whole({ plan, edit, busy }: Shared) {
-  const themes = useThemes(), [choosing, setChoosing] = useState(false)
-  // the film's own opening stands in for its first chapter's name
-  const firsts = plan.chapters.flatMap((c, i) => c.slots[0] && !(i === 0 && c.slots[0].title?.place === 'opening') ? [c.slots[0].title] : [])
-  const opening = plan.chapters[0]?.slots[0]?.title, cards = firsts.filter((t) => t?.place === 'card'), theme = cards[0]?.theme ?? (opening?.place === 'opening' ? opening.theme : undefined)
-  const names = !firsts.length || !firsts.every(Boolean) ? 'off' : cards.length ? 'card' : 'corner'
-  const show = (to: string) => { if (to === 'off') void edit({ op: 'titles', on: false }); else if (to === 'card' && !theme) setChoosing(true); else void edit({ op: 'titles', on: true, place: to as 'corner' | 'card', ...(to === 'card' && { theme }) }) }
+function Whole(shared: Shared) {
+  const { plan, edit, busy } = shared
   return <Panel><span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
-    <div className="field"><span className="label">Chapter names</span><SegmentedControl label="Chapter names" value={names} options={[{ value: 'off', label: 'Off' }, { value: 'corner', label: 'On clips' }, { value: 'card', label: 'Cards' }]} data-testid="chapterNames" onChange={show} /></div>
-    {names === 'card' && <div className="row nowrap"><span className="pic theme-now"><Picture src={themePicture(theme)} /></span><span className="grow clip-text soft" data-testid="cardTheme">{named(themes, theme)}</span><Button size="sm" disabled={busy} data-testid="cardThemeChange" onClick={() => setChoosing(true)}>Change</Button></div>}
-    {choosing && <ThemeSheet value={theme} plain={false} onClose={() => setChoosing(false)} onChoose={(t) => { setChoosing(false); if (t) void edit({ op: 'titles', on: true, place: 'card', theme: t }) }} />}</Panel>
+    <ChapterNames {...shared} /></Panel>
 }
 
 function LastChange({ project: p, onUndo }: { project: Project; onUndo: () => void }) {

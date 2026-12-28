@@ -38,8 +38,8 @@ the occasion with a feeling. Don't just name what the film shows. Use only words
 
 
 def query(words: list[str]) -> str:
-    """Words for Openverse, which finds songs with any of them and puts those with most first."""
-    return " | ".join(f'"{w}"' if " " in w else w for w in words)
+    """Words for Openverse's search of tags, which finds songs with any of them and puts those with most first."""
+    return " ".join(f'"{w}"' if " " in w else w for w in words)
 
 
 def check(data: dict) -> list[str]:

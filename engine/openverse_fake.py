@@ -54,14 +54,14 @@ def _handle(req: httpx.Request) -> httpx.Response:
     if req.url.host != "api.openverse.org":
         return httpx.Response(404)
     if path == "/v1/audio/":
-        q = req.url.params.get("q", "")
+        q = req.url.params.get("tags") or req.url.params.get("q", "")
         if "zznothing" in q:  # the tests' words for each state the browser can be in
             return httpx.Response(200, json={"results": []})
         if "zzdown" in q:
             return httpx.Response(503)
         if "zzlimit" in q:
             return httpx.Response(429, json={"detail": "Request was throttled."})
-        start = sum(map(ord, req.url.params.get("q", ""))) % 7
+        start = sum(map(ord, q)) % 7
         return httpx.Response(200, json={"results": [_row(start + i) for i in range(8)]})
     parts = path.strip("/").split("/")  # v1 audio <id> [related|thumb]
     if len(parts) >= 3 and parts[1] == "audio":

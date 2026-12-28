@@ -439,9 +439,30 @@ test('chapter title cards: they follow the opening, add their seconds, and the m
   await id('titlePlace-opening').click()
   await expect(id('titlePlace-opening')).toHaveAttribute('aria-checked', 'true')
   await id('titleChoose').click()
+  const slip = await id('themeGroup').evaluate((e) => { const body = e.closest('.sheet-body')!, bar = e.parentElement!; body.scrollTop = 300; return bar.getBoundingClientRect().top - body.getBoundingClientRect().top })
+  expect(slip).toBeLessThan(0.5)  // no pictures show above the row of kinds
+  await shot('picker')
   await id('theme-mountains').click()
   await id('lane-opening-1.0').click()
   await expect(id('titleTheme')).toContainText('Mountains')
+})
+
+test('chapter names from a clip\'s Title tab, in the timeline', async () => {
+  const page = await lib.seed().launch()
+  await lib.openCut()
+  await id('clip-T001.01').dblclick()
+  await tab('title')
+  await expect(id('chapterNames-off')).toHaveAttribute('aria-checked', 'true')
+  await shot('names-off')
+  await id('chapterNames-card').click()
+  await id('theme-beach').click()
+  await expect(id('lane-opening-0.0')).toBeVisible()
+  await expect(id('lane-opening-1.0')).toBeVisible()
+  await expect(id('titlePlace-card')).toHaveAttribute('aria-checked', 'true')  // still the same clip, with its card
+  await page.waitForTimeout(800)
+  await shot('names-card')
+  await id('chapterNames-off').click()
+  await expect(id('lane-opening-1.0')).toHaveCount(0)
 })
 
 test('a film as long as it needs to be', async () => {

@@ -18,6 +18,8 @@ who use the app.
 - **Suggested music.** The AI picks search words that suit your film and shows songs marked "Suggested". You can still
   search for anything yourself. Only words from a fixed list go to Openverse, never what your film is about
 - **As long as it needs.** A new choice for the length of a film: every scene that matters is in, and repeats stay out
+- **SimpleCut for Windows.** The same app, for Windows PCs
+- Searching for music with several words finds far more songs, and so do the shelves of music to browse
 - Fixed: the music could end before the film did, and "End on the music's ending" could miss the ending
 - Fixed: the Frame preview in Recordings cut off upright videos and showed a second picture behind them
 

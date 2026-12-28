@@ -14,7 +14,7 @@ type Mode = { at: 'shelves' } | { at: 'search'; words: string } | { at: 'like'; 
 export function FindMusicSheet({ project, onClose }: { project?: Project; onClose: () => void }) {
   const settings = useSettings(), on = !!settings?.music.online, instrumental = instrumentalOnly.use()
   const [mode, setMode] = useState<Mode>({ at: 'shelves' }), [typed, setTyped] = useState('')
-  const shelvesPath = `music/online/shelves?instrumental=${instrumental}${project ? `&project=${project.id}` : ''}`
+  const shelvesPath = `music/online/shelves?instrumental=${instrumental}${project && !project.events_ready ? `&project=${project.id}` : ''}`  // its suggestions take the place of its shelves: searches are few without an account
   const status = useData<OnlineStatus>(on ? 'music/online/status' : null, { quiet: true })
   const move = (to: Mode) => { stop(); setMode(to) }
   const search = () => { const words = typed.trim(); if (words) move({ at: 'search', words }) }
@@ -29,7 +29,7 @@ export function FindMusicSheet({ project, onClose }: { project?: Project; onClos
       <div className="row nowrap find-bar">{mode.at !== 'shelves' && <IconButton icon="back" label="Back to all music" data-testid="musicOnlineBack" onClick={back} />}
         <div className="grow"><TextField label="Search songs" hideLabel icon="search" placeholder="Search songs" value={typed} data-testid="musicOnlineQuery" onChange={setTyped} /></div>
         <span title="Only songs without singing, which sit better under voices"><Checkbox label="Instrumental" checked={instrumental} data-testid="musicOnlineInstrumental" onChange={instrumentalOnly.set} /></span></div>
-      <div className="find-music">{mode.at === 'shelves' ? <>{project && <Suggested project={project} instrumental={instrumental} like={(song) => move({ at: 'like', song })} search={(words) => { setTyped(words); move({ at: 'search', words }) }} />}
+      <div className="find-music">{mode.at === 'shelves' ? <>{project && <Suggested project={project} status={status} instrumental={instrumental} like={(song) => move({ at: 'like', song })} search={(words) => { setTyped(words); move({ at: 'search', words }) }} />}
           <Shelves path={shelvesPath} project={project} status={status} like={(song) => move({ at: 'like', song })} /></>
         : <Results key={title} path={mode.at === 'search' ? `music/online?q=${encodeURIComponent(mode.words)}&instrumental=${instrumental}` : `music/online/related/${encodeURIComponent(mode.song.id)}?instrumental=${instrumental}`} instrumental={instrumental} status={status} like={(song) => move({ at: 'like', song })} />}</div></>}
   </Sheet>
@@ -52,7 +52,7 @@ function Trouble({ message, status, again }: { message: string; status?: OnlineS
 }
 
 /** Songs for this film. The AI picks the words the first time the sheet opens; one click searches for any of them. */
-function Suggested({ project: p, instrumental, like, search }: { project: Project; instrumental: boolean; like: (song: OnlineSong) => void; search: (words: string) => void }) {
+function Suggested({ project: p, status, instrumental, like, search }: { project: Project; status?: OnlineStatus; instrumental: boolean; like: (song: OnlineSong) => void; search: (words: string) => void }) {
   const q = useApi<SuggestedSongs | null>(`projects/${p.id}/songs?instrumental=${instrumental}`, { slow: true, quiet: true }), job = useProjectJob(p, 'songs'), thinking = isActive(job), asked = useRef(false)
   const ask = () => void act('POST', `projects/${p.id}/songs`)
   useEffect(() => { if (q.data === null && !job && !asked.current) { asked.current = true; ask() } }, [q.data, job])
@@ -61,7 +61,7 @@ function Suggested({ project: p, instrumental, like, search }: { project: Projec
       <span className="grow" />{!!q.data && <Button size="sm" variant="ghost" flush="end" disabled={thinking} data-testid="suggestSongs" onClick={ask}>{thinking ? 'Thinking…' : 'Suggest others'}</Button>}</h3>
     {thinking && !q.data?.songs.length ? <p className="note quiet row nowrap" role="status"><ProgressRing label="Thinking of music" value={30} size={20} />Your AI is reading what the film is about. Look around below meanwhile.</p>
       : job?.state === 'failed' ? <Notice kind="error" actions={<Button size="sm" onClick={ask}>Try again</Button>}>No suggestions came back: {errorText(job)}. Is the AI machine on?</Notice>
-      : q.error ? <p className="note quiet">{q.error.message}</p> : null}
+      : q.error ? <Notice kind="warning" actions={!status?.connected && q.error.message.includes('used up') && <Button size="sm" onClick={() => openSettings('music')}>Connect Openverse…</Button>}>{q.error.message}</Notice> : null}
     {!!q.data && <><div className="row wrap" role="group" aria-label="What SimpleCut searched for">{q.data.searches.map((s) => <Button key={s.join()} size="sm" icon="search" title="Search for just this" data-testid={`searched-${s.join('-')}`} onClick={() => search(s.join(' '))}>{s.join(', ')}</Button>)}</div>
       {q.data.songs.length ? <div className="shelf-songs">{q.data.songs.map((x) => <Song key={x.id} song={x} like={like} />)}</div> : !thinking && <p className="quiet">Nothing fitting turned up. Search with your own words above.</p>}</>}
   </section>
