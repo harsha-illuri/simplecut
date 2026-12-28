@@ -16,8 +16,10 @@ import ctypes
 import json
 import os
 import shutil
+import stat
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 
@@ -29,6 +31,7 @@ from spike.ingest import TAKES_PARTIAL, VIDEO_EXTS, find_media
 
 CHUNK = 8 << 20
 SPARE = 5_000_000_000  # leave this much free on the library's disk
+LOOKS = 8  # files asked about at once: a card or an outside drive can take a while to answer each
 STEPS = {"preview": "ingest", "shots": "shots", "sound": "audio", "faces": "faces", "described": "describe"}
 
 
@@ -43,20 +46,23 @@ class Footage:
         rows = self.lib.sources(event_id)
         have = {p for s in rows for p in (s["path"], s["original"]) if p}
         todo: list[Path] = []
-        for raw in paths:
-            p = Path(raw).expanduser()
-            if not p.is_absolute():
-                raise LibraryError("source paths must be absolute")
-            if not p.exists():
+        given = [Path(raw).expanduser() for raw in paths]
+        if not all(p.is_absolute() for p in given):
+            raise LibraryError("source paths must be absolute")
+        with ThreadPoolExecutor(LOOKS) as pool:
+            looked = list(pool.map(_look, given))
+        folders = {p for p, is_folder in filter(None, looked) if is_folder}
+        for found in looked:
+            if not found:
                 raise LibraryError("a source path does not exist")
-            p = p.resolve()
+            p = found[0]
             if str(p) in have or any(str(parent) in have for parent in p.parents):
                 continue  # already here, or inside a folder that is
             if p == self.lib.root or self.lib.root.resolve() in p.parents:
                 raise LibraryError("a source cannot be inside the library")
-            if p.is_dir() and (copy or any(p in Path(h).parents for h in have)):
+            if p in folders and (copy or any(p in Path(h).parents for h in have)):
                 todo += [f for f in (f.resolve() for f in find_media(p)[0]) if str(f) not in have]
-            elif p.is_dir() or p.suffix.lower() in VIDEO_EXTS:
+            elif p in folders or p.suffix.lower() in VIDEO_EXTS:
                 todo.append(p)
             else:
                 raise LibraryError(f"{p.name} isn't a video SimpleCut can read")
@@ -67,7 +73,7 @@ class Footage:
             if need and need + SPARE > shutil.disk_usage(self.lib.root).free:
                 raise LibraryError("there isn't enough free space to copy these videos into the library")
         for p in todo:
-            link = self._link_name(event_id, p)
+            link = self._link_name(event_id, p, p in folders)
             at = self._links(event_id) / link
             at.parent.mkdir(parents=True, exist_ok=True)
             links.link(at, p)
@@ -78,7 +84,7 @@ class Footage:
     def _links(self, event_id: str) -> Path:
         return self.lib.event_dir(event_id) / "sources"
 
-    def _link_name(self, event_id: str, p: Path) -> str:
+    def _link_name(self, event_id: str, p: Path, folder: bool) -> str:
         root = self._links(event_id)
 
         def free(parent: Path, stem: str, ext: str = "") -> str:
@@ -88,7 +94,7 @@ class Footage:
                 name = f"{stem} {n}{ext}"
             return name
 
-        if p.is_dir():
+        if folder:
             return free(root, p.name or "source")
         # files from one folder share a folder of links (always a real folder, never a link to the user's own)
         for s in self.lib.sources(event_id):
@@ -383,6 +389,14 @@ class Progress:
         return {"segments": len(segs), "unusable": len(problems), "problems": problems, "steps": steps,
                 "described": sum(s["id"] in self.described for s in kept), "to_describe": len(kept),
                 "error": errors.most_common(1)[0][0] if errors else None}
+
+
+def _look(p: Path) -> tuple[Path, bool] | None:
+    """Where a path really is and whether it's a folder, or None when nothing is there."""
+    try:
+        return p.resolve(), stat.S_ISDIR(p.stat().st_mode)
+    except OSError:
+        return None
 
 
 def copy_file(src: Path, dst: Path, tick: Callable[[int], None]) -> None:

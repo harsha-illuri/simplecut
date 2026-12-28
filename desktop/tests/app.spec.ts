@@ -44,6 +44,34 @@ test('an event, then a film from it', async () => {
   await expect(id('project-Fixture film')).toBeVisible()
 })
 
+test('a slow drive: the window closes at once, and the event says its videos are being added', async () => {
+  const page = await lib.launch()
+  // the engine hears of the videos only when the test says so
+  await lib.app.evaluate(({ ipcMain }) => {
+    type Handler = (e: unknown, ...args: unknown[]) => Promise<unknown>
+    const all = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers, was = all.get('request')!, g = globalThis as unknown as { drive: () => void }
+    const answers = new Promise<void>((r) => { g.drive = r })
+    all.set('request', async (e, ...args) => { if (args[0] === 'POST' && String(args[1]).endsWith('/sources')) await answers; return was(e, ...args) })
+  })
+  await id('createFirstEvent').click({ timeout: 60_000 })
+  await id('eventName').fill('Slow trip')
+  await expect(id('footageCount')).toHaveText(/selected$/)
+  const count = Number((await id('footageCount').innerText()).split(' ')[0])
+  await id('createEvent').click()
+  await expect(id('createEvent')).toBeHidden({ timeout: 5000 })
+  const row = id('event-Slow trip')
+  await expect(row).toContainText(`Adding ${count} videos…`)
+  await row.dblclick()
+  await expect(id('addingVideos')).toContainText(`Adding ${count} videos…`)
+  await expect(page.getByText('Adding your videos')).toBeVisible()
+  await shot(page, 'event-adding')
+  await lib.app.evaluate(() => (globalThis as unknown as { drive: () => void }).drive())
+  await expect(id('addingVideos')).toBeHidden()
+  await expect(page.locator('[data-testid^=newVideo-]')).toHaveCount(count)
+  await id('backToEvents').click()
+  await expect(row).toContainText(/tonight|starts/i)
+})
+
 test('the introduction', async () => {
   const page = await lib.launch({ welcome: true }), next = id('tourNext'), at = (name: string) => expect(id('tour')).toHaveAttribute('data-page', name)
   await expect(id('exampleWords')).toContainText('dogs', { timeout: 60_000 })

@@ -3,7 +3,7 @@ import { Button, Checkbox, Composer, FilmCard, Icon, Mark, menuAt, Notice, Popov
 import { fraction } from '../../shared/jobs'
 import type { FootageEvent, Project } from '../../shared/types'
 import { act, frame, useEvents, useJob, useJobs, useProjects, useSettings, useSummary } from '../app/api'
-import { confirm, newEvent, newProject, openProject } from '../app/state'
+import { adding, confirm, newEvent, newProject, openProject } from '../app/state'
 import { useTimeline } from './Project'
 import { ago, capital, dayRange, list, minutes, plural, timecode, timeOfDay } from '../app/words'
 
@@ -120,7 +120,8 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
 
 /** How far an event's analysis is, as a dot and words. */
 export function Analysis({ event }: { event: FootageEvent }) {
-  const job = useJob(event.job)
+  const job = useJob(event.job), coming = adding.use()[event.id]
+  if (coming) return <Status dot="working">Adding {plural(coming, 'video')}…</Status>
   const [words, dot]: [string, Dot] = {
     ready: ['Ready', 'ready'], analysing: [`Analyzing ${Math.floor((job ? fraction(job) : 0) * 100)}%`, 'working'], scheduled: [`Tonight${job ? ` ${timeOfDay(job.not_before)}` : ''}`, 'working'], queued: ['Queued', 'working'],
     paused: ['Paused', 'idle'], failed: ['Needs attention', 'trouble'], not_analysed: ['Not analyzed', 'idle'],

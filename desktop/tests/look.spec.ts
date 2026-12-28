@@ -285,6 +285,8 @@ test('a LUT for a new event, and one for a single video later', async () => {
   await id('createEvent').click()
 
   await id('event-Flat trip').dblclick()
+  await lib.page.locator('[data-testid^=newVideo-]').first().waitFor()  // they're added after the window has closed
+  await expect(id('addingVideos')).toBeHidden()
   await id('eventMore').click()
   await id('eventLuts').click()
   await expect(lib.page.locator('.luts select').filter({ hasText: 'Rec709' }).first()).toBeVisible()

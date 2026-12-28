@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { type DragEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, IconButton, Picture, ProgressRing, SegmentedControl, Sheet, TextField } from '../components'
 import type { EventKind, FootageEvent, Place, VideoFile } from '../../shared/types'
-import { act, frame } from '../app/api'
-import { copyFootage, go } from '../app/state'
+import { act, ask, frame, refresh, say } from '../app/api'
+import { adding, copyFootage, go } from '../app/state'
 import { Video, type VideoControl } from '../app/Video'
 import { NewLuts, useNewLuts } from './Luts'
 import { bytes, here, KINDS, plural, timecode } from '../app/words'
@@ -114,6 +114,19 @@ function PlacePicker({ selection: s }: { selection: Selection }) {
     <p className={`note ${tight ? 'accent-text' : 'quiet'}`} data-testid="footagePlaceNote">{note}</p></div>
 }
 
+/** Add videos and do what comes after, while the app carries on; the event says so meanwhile. */
+async function addVideos(event: FootageEvent, paths: string[], copy_in: boolean, then?: () => Promise<unknown>): Promise<void> {
+  const count = (by: number) => adding.set(({ [event.id]: n = 0, ...rest }) => n + by ? { ...rest, [event.id]: n + by } : rest)
+  count(paths.length)
+  try {
+    await ask('POST', `events/${event.id}/sources`, { paths, copy_in })
+    await then?.()
+  } catch (e) { say(`“${event.name}”: ${(e as Error).message}`) }
+  await refresh((p) => p === 'events').catch(() => {})
+  count(-paths.length)
+  void refresh()
+}
+
 /** A name, a kind, the videos to add, where they live, and when to analyze. */
 export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose: () => void }) {
   const s = useSelection(dropped), copy = copyFootage.use(), luts = useNewLuts(s.chosen.map((v) => v.path))
@@ -124,15 +137,19 @@ export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose
   const make = async () => {
     if (!ok) return
     setBusy(true)
-    const made = await act<FootageEvent>('POST', 'events', { name: name.trim(), kind })
-    if (made && s.chosen.length && await act('POST', `events/${made.data.id}/sources`, { paths: s.chosen.map((v) => v.path), copy_in: copy })
-      && (!Object.values(luts.chosen).some(Boolean) || await act('PUT', `events/${made.data.id}/luts`, { cameras: luts.chosen })) && when !== 'later') await act('POST', `events/${made.data.id}/analyze`, { when })
-    if (made) go({ section: 'events', event: null })
+    const made = await act<FootageEvent>('POST', 'events', { name: name.trim(), kind }, (p) => p === 'events')
+    if (!made) { setBusy(false); return }  // the words and the choices stay for another try
+    const path = `events/${made.data.id}`
+    if (s.chosen.length) void addVideos(made.data, s.chosen.map((v) => v.path), copy, async () => {
+      if (Object.values(luts.chosen).some(Boolean)) await ask('PUT', `${path}/luts`, { cameras: luts.chosen })
+      if (when !== 'later') await ask('POST', `${path}/analyze`, { when })
+    })
+    go({ section: 'events', event: null })
     onClose()
   }
   return <Sheet open title="New event" width={920} onClose={onClose} onSubmit={make} actions={<>
     {!name.trim() && !!s.chosen.length && <span className="note quiet" style={{ alignSelf: 'center' }}>Give the event a name</span>}
-    <Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} data-testid="createEvent" onClick={make}>Create event</Button></>}>
+    <Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} data-testid="createEvent" onClick={make}>{busy ? 'Creating…' : 'Create event'}</Button></>}>
     <div className="columns"><div className="grow"><TextField label="Name" value={name} onChange={setName} placeholder="Lake Tahoe, Jul 2026" autoFocus data-testid="eventName" /></div>
       <div className="field"><span className="label">Kind</span><SegmentedControl label="Kind" value={kind} options={KINDS} onChange={setKind} data-testid="eventKind" /></div></div>
     <FootagePicker selection={s} onFiles={luts.drop} /><NewLuts luts={luts} />
@@ -145,10 +162,10 @@ export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose
 const NONE: string[] = []
 /** Add videos to an event that exists: the same picker, with where the files live. */
 export function AddFootageSheet({ event, dropped = NONE, onClose }: { event: FootageEvent; dropped?: string[]; onClose: () => void }) {
-  const s = useSelection(dropped), copy = copyFootage.use(), [busy, setBusy] = useState(false)
-  const add = async () => { setBusy(true); await act('POST', `events/${event.id}/sources`, { paths: s.chosen.map((v) => v.path), copy_in: copy }); onClose() }
+  const s = useSelection(dropped), copy = copyFootage.use()
+  const add = () => { void addVideos(event, s.chosen.map((v) => v.path), copy); onClose() }
   return <Sheet open title={`Add videos to “${event.name}”`} width={920} onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button>
-    <Button variant="primary" disabled={!s.chosen.length || s.reading || busy || copy && s.wontFit} data-testid="addVideos" onClick={add}>{s.chosen.length ? `Add ${plural(s.chosen.length, 'video')}` : 'Add'}</Button></>}>
+    <Button variant="primary" disabled={!s.chosen.length || s.reading || copy && s.wontFit} data-testid="addVideos" onClick={add}>{s.chosen.length ? `Add ${plural(s.chosen.length, 'video')}` : 'Add'}</Button></>}>
     <FootagePicker selection={s} /><PlacePicker selection={s} />
   </Sheet>
 }

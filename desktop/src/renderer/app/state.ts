@@ -14,6 +14,8 @@ export const openProject = (p: Project): void => go({ project: p.id, page: nextS
 /** Sheets the menu bar and dropped footage open. */
 export const newEvent = signal<{ paths: string[] } | null>(null)
 export const newProject = signal(false)
+/** How many videos are being added to an event right now, by its id. The window doesn't wait: a slow drive can take minutes. */
+export const adding = signal<Readonly<Record<string, number>>>({})
 /** Footage dropped while an event's page is open. */
 export const droppedOnEvent = signal<string[]>([])
 
