@@ -63,6 +63,16 @@ def _error_hint(e: jsonschema.ValidationError) -> str:
     return f"at {path}: {e.message}"
 
 
+# Models that spent a whole reply thinking, as (server, model): from then on they're asked not to think.
+_thinks: set[tuple[str, str]] = set()
+
+
+def _without_thinking(extra: dict) -> dict:
+    """The request fields that turn thinking off: Ollama and others read reasoning_effort, llama.cpp and vLLM the template's."""
+    return {"reasoning_effort": "none", **extra,
+            "chat_template_kwargs": {"enable_thinking": False, **(extra.get("chat_template_kwargs") or {})}}
+
+
 class LocalModel:
     def __init__(self, endpoint: Endpoint, *, resolve: bool = True, transport: httpx.BaseTransport | None = None):
         check_endpoint(endpoint.url, remote=endpoint.remote, resolve=resolve)
@@ -92,6 +102,22 @@ class LocalModel:
             logs.content("model server HTTP %d: %s", r.status_code, r.text[:2000])
             raise ModelError(f"model server returned HTTP {r.status_code}")
         return r.json()
+
+    def _ask(self, payload: dict) -> dict:
+        """One reply. A thinking model can use up all of its tokens before it answers; it's then asked again without
+        thinking, unless the machine's extra options say how much to think."""
+        extra, key = self.endpoint.extra, (self.base, self.endpoint.model)
+        chosen = "reasoning_effort" in extra or (extra.get("chat_template_kwargs") or {}).get("enable_thinking") is True
+        if key in _thinks and not chosen:
+            return self._post({**payload, **_without_thinking(extra)})
+        body = self._post({**payload, **extra})
+        choice = (body.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        thought = message.get("reasoning") or message.get("reasoning_content")
+        if chosen or not thought or (message.get("content") and choice.get("finish_reason") != "length"):
+            return body
+        _thinks.add(key)
+        return self._post({**payload, **_without_thinking(extra)})
 
     def chat_json(
         self,
@@ -123,9 +149,8 @@ class LocalModel:
                     "type": "json_schema",
                     "json_schema": {"name": schema_name, "strict": True, "schema": schema},
                 },
-                **self.endpoint.extra,
             }
-            body = self._post(payload)
+            body = self._ask(payload)
             usage = body.get("usage") or {}
             reply.prompt_tokens += int(usage.get("prompt_tokens") or 0)
             reply.completion_tokens += int(usage.get("completion_tokens") or 0)

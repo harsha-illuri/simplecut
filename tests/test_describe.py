@@ -139,6 +139,31 @@ def test_schema_errors_raise_after_retries():
         m.chat_json([{"role": "user", "content": "hi"}], {"type": "object", "required": ["a"]})
 
 
+@pytest.mark.parametrize("extra", [{}, {"chat_template_kwargs": {"enable_thinking": False}}])
+def test_a_model_that_only_thinks_is_asked_without_thinking(monkeypatch, extra):
+    """Ollama ignores the chat template's switch: a thinking model used up its tokens and answered nothing."""
+    monkeypatch.setattr("spike.llm._thinks", set())
+    seen = []
+
+    def ollama(request: httpx.Request):
+        seen.append(json.loads(request.content))
+        off = seen[-1].get("reasoning_effort") == "none"
+        return httpx.Response(200, json={"choices": [
+            {"finish_reason": "stop", "message": {"content": '{"a": 1}'}} if off
+            else {"finish_reason": "length", "message": {"content": "", "reasoning": "Let me see"}}]})
+
+    def ask(**more):
+        m = LocalModel(Endpoint(name="x", url="http://127.0.0.1:9", model="thinker", extra={**extra, **more}), transport=httpx.MockTransport(ollama))
+        return m.chat_json([{"role": "user", "content": "hi"}], {"type": "object", "required": ["a"]}, max_attempts=1)
+
+    assert ask().data == {"a": 1} and len(seen) == 2
+    assert ask().data == {"a": 1} and len(seen) == 3  # it's remembered
+    assert seen[-1]["chat_template_kwargs"] == {"enable_thinking": False}
+    with pytest.raises(ModelError):  # the machine's own options win
+        ask(reasoning_effort="high")
+    assert seen[-1]["reasoning_effort"] == "high" and len(seen) == 4
+
+
 def test_extract_json():
     assert extract_json('```json\n{"a": 1}\n```') == {"a": 1}
     assert extract_json('Here you go: {"a": {"b": 2}} done') == {"a": {"b": 2}}
