@@ -30,7 +30,7 @@ def main(jobs: Path, out: Path) -> None:
     adapter = hf_hub_download("lightx2v/Qwen-Image-2512-Lightning", "Qwen-Image-2512-Lightning-8steps-V1.0-bf16.safetensors")
     model = QwenImage(model_config=ModelConfig.qwen_image(), model_path=snapshot_download("mflux-community/qwen-image-2512-mflux-q8"),
                       lora_paths=[adapter], lora_scales=[1.0], bake_lora=False)
-    for name, prompt, seed in json.loads(jobs.read_text()):
+    for name, prompt, seed in json.loads(jobs.read_text(encoding="utf-8")):
         if (out / f"{name}.png").exists():
             continue
         started = time.time()

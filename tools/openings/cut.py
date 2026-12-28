@@ -185,7 +185,7 @@ def make(job: tuple[str, str]) -> str:
     style = "paper" if key in PAPERS else "painted"
     text = {"font": face, **FONTS[face]}
     note = {"name": name, "group": group, "order": ORDER[key], "style": style, "box": calm(alpha, parts), "ink": ink, **text, "behind": style == "painted", "air": air, **tune, "parts": listed}
-    (out / "about.json").write_text(json.dumps(note, indent=1) + "\n")
+    (out / "about.json").write_text(json.dumps(note, indent=1) + "\n", encoding="utf-8")
     size = sum(f.stat().st_size for f in out.iterdir()) / 1e6
     return f"{key}: {len(parts)} pieces, {size:.1f} MB, " + " ".join(f"{i}:{p['moves']}" for i, p in enumerate(listed[:14]))
 
