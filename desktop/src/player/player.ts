@@ -77,6 +77,7 @@ export class FilmPlayer {
     this.natural.connect(this.naturalLevel).connect(this.output)
     this.output.connect(this.context.destination)
     this.ready = this.context.audioWorklet.addModule(duckWorklet)
+    this.ready.catch(() => {})  // left before the sound was set up; load() still hears of a failure
     const tick = () => { this.tick(); this.ticking = requestAnimationFrame(tick) }
     this.ticking = requestAnimationFrame(tick)
   }

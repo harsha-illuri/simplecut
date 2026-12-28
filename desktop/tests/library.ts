@@ -41,7 +41,7 @@ export class Library {
 
   private watch(page: Page): void {
     page.on('console', (m) => { if (m.type() === 'error') this.errors.push(`${m.text()} ${m.location().url}`) })
-    page.on('pageerror', (e) => this.errors.push(String(e.stack ?? e)))
+    page.on('pageerror', (e) => this.errors.push(e.stack || `${e.name}: ${e.message}`))
   }
 
   /** To a point or two: Windows rounds the smallest window up on a screen at 150%. */
