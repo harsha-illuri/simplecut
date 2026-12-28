@@ -144,6 +144,7 @@ test('editing the cut', async () => {
   await page.mouse.up()
   await expect.poll(seconds).toBeGreaterThan(3)
   await expect(id('trimStartHandle')).toBeVisible()
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false')  // saved
   await page.keyboard.press('Escape')
 
   // the last chapter's only clip can't go: the engine says why
@@ -346,9 +347,10 @@ test('settings', async () => {
 
 test('a newer version', async () => {
   const page = 'https://github.com/harsha-illuri/simplecut/releases/'
+  const kind = process.platform === 'win32' ? 'exe' : 'dmg'
   let tag = 'v9.1.0', asked = 0
   const github = createServer((_, res) => { asked++; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ tag_name: tag, html_url: `${page}tag/${tag}`, body: '## New\r\n- **Faster** exports, [see](https://x.invalid)\r\n- Songs fade out\r\n\r\nThanks for trying it.',
-    assets: [{ name: 'evil.dmg', browser_download_url: 'https://evil.invalid/a.dmg' }, { name: 'SimpleCut-9.1.0.dmg', browser_download_url: `${page}download/${tag}/SimpleCut-9.1.0.dmg` }] })) }).listen(0, '127.0.0.1')
+    assets: [{ name: `evil.${kind}`, browser_download_url: `https://evil.invalid/a.${kind}` }, ...['dmg', 'exe'].map((k) => ({ name: `SimpleCut-9.1.0.${k}`, browser_download_url: `${page}download/${tag}/SimpleCut-9.1.0.${k}` }))] })) }).listen(0, '127.0.0.1')
   await new Promise((r) => github.once('listening', r))
   try {
     lib.updates = `http://127.0.0.1:${(github.address() as AddressInfo).port}/latest`
@@ -358,7 +360,7 @@ test('a newer version', async () => {
     await expect(id('updateNotes').getByRole('listitem').first()).toHaveText('Faster exports, see')
     await shot(w, 'update')
     await id('downloadUpdate').click()
-    await expect.poll(() => lib.app.evaluate(() => (globalThis as { opened?: string }).opened)).toBe(`${page}download/v9.1.0/SimpleCut-9.1.0.dmg`)
+    await expect.poll(() => lib.app.evaluate(() => (globalThis as { opened?: string }).opened)).toBe(`${page}download/v9.1.0/SimpleCut-9.1.0.${kind}`)
     await expect(id('downloadUpdate')).toBeHidden()
 
     // off: the line goes and nothing asks again

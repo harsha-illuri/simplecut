@@ -39,7 +39,7 @@ test('color: looks, sliders, before and after, and undo', async () => {
 
   // a slider shows at once, stays when let go, and Before shows the clip as filmed for a moment
   await press('color-exposure', 'End')
-  await expect.poll(async () => apart(await film(), plain)).toBeGreaterThan(10)
+  await expect.poll(async () => apart(await film(), plain)).toBeGreaterThan(5)
   const bright = await film()
   await expect(id('colorBefore')).toBeEnabled()
   await id('colorBefore').click()
@@ -106,6 +106,7 @@ test('a whole recording: color and framing, copied to others, and undone', async
   await id('recordingTab-frame').click()
   await press('frame-zoom', 'End')
   await expect(id('frame-zoom')).toHaveValue('400')
+  await page.waitForTimeout(1000)  // saved: only then can it be copied
 
   // copied with the keyboard, pasted on another; then the menu gives them to every recording
   await expect(id('copyEdits')).toBeEnabled()

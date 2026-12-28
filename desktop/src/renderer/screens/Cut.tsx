@@ -139,7 +139,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
       ? <><div className="cut-left"><View /><ClipPanel key={`${key(at.pos)}${at.clip.shot}`} {...shared} /></div>
         <div className="cut-rest"><Trim {...shared} trim={trim} /><Lanes {...shared} plan={plan} trim={trim} menu={menu} open={recording} />
           <div className="row nowrap cut-foot"><Button icon="film" title="See the whole recording, what the film uses from it, and mark moments" data-testid="showRecording" onClick={() => recording(at)}>Show recording</Button><span className="grow" /><Zoom />
-            <Button variant="danger" icon="trash" disabled={at.clip.locked && !marked(at.clip)} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
+            <Button variant="danger" icon="trash" disabled={busy || (at.clip.locked && !marked(at.clip))} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
       : <><div className="cut-board"><View /><div className="scroll stack board" data-testid="storyboard"><Notices {...shared} onBusy={setBusy} />
         {plan.chapters.map((c, i) => <Chapter key={i} {...shared} name={c.name} chapter={i} menu={menu} />)}</div><ChangeBox project={p} /></div>
         <aside className="cut-rest side-scroll"><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
@@ -217,7 +217,7 @@ function plainProblem(p: string): string {
 }
 const accepted = signal<string[]>([])
 
-function Notices({ project: p, plan, edit, choose, onBusy }: Shared & { onBusy: (b: boolean) => void }) {
+function Notices({ project: p, plan, edit, choose, busy, onBusy }: Shared & { onBusy: (b: boolean) => void }) {
   const markers = useData<Marker[]>(`projects/${p.id}/markers`) ?? [], story = useData<Story | null>(`projects/${p.id}/story`), ok = accepted.use(), told = filmNotice.use(), done = told?.project === p.id ? told.notice : null
   const missing = markers.filter((m) => m.state === 'missing'), skipped = markers.filter((m) => m.state === 'skipped')
   const change = async (m: Marker, does: 'add' | 'skip' | 'back') => {
@@ -239,7 +239,7 @@ function Notices({ project: p, plan, edit, choose, onBusy }: Shared & { onBusy: 
     {done && <Notice kind="success" data-testid="markerNotice" actions={<Button size="sm" onClick={() => filmNotice.set(null)}>OK</Button>}>{done}</Notice>}
     {missing.map((m) => <Notice key={m.id} kind="warning" actions={<><Button size="sm" data-testid={`addMarked-${m.id}`} onClick={() => change(m, 'add')}>Add it</Button><Button size="sm" variant="ghost" data-testid={`skipMarked-${m.id}`} onClick={() => change(m, 'skip')}>Skip in this film</Button></>}>{markerSubject(m)} isn't in the cut</Notice>)}
     {!!skipped.length && <Notice actions={<Button size="sm" data-testid="bringBackMarked" {...menuButton('Bring back', skipped.map((m) => ({ label: m.note || 'Marked moment', onSelect: () => change(m, 'back') })))}>Bring back</Button>}>You skipped {skipped.length === 1 ? markerLabel(skipped[0]!) : `${skipped.length} marked moments`} in this film</Notice>}
-    {must.map((n) => <Notice key={n} kind="warning" actions={<Button size="sm" data-testid={`addMustHave-${n}`} onClick={() => edit({ op: 'add_must_have', item: n })}>Add it</Button>}>Must-have “{story?.spec.must_include[n - 1]?.split(' (shots')[0] ?? `#${n}`}” is missing</Notice>)}
+    {must.map((n) => <Notice key={n} kind="warning" actions={<Button size="sm" disabled={busy} data-testid={`addMustHave-${n}`} onClick={() => edit({ op: 'add_must_have', item: n })}>Add it</Button>}>Must-have “{story?.spec.must_include[n - 1]?.split(' (shots')[0] ?? `#${n}`}” is missing</Notice>)}
     {others.map((x) => <Notice key={x} kind="warning" actions={<Button size="sm" onClick={() => accepted.set((a) => [...a, x])}>Accept</Button>}>{plainProblem(x)}</Notice>)}
   </>
 }

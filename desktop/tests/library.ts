@@ -27,7 +27,7 @@ export class Library {
   async launch({ welcome = false } = {}): Promise<Page> {
     const packed = process.env.SIMPLECUT_APP  // the program inside an installable app, which finds the engine by itself
     this.app = await _electron.launch({ ...(packed ? { executablePath: packed, args: [] } : { args: ['.'] }), cwd: desktop, colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1',
-      SIMPLECUT_USER_DATA: join(this.root, 'user'), ...(packed ? {} : { SIMPLECUT_ENGINE_DIR: repo }), SIMPLECUT_LIBRARY: this.library, SIMPLECUT_PORT: String(20000 + Math.floor(Math.random() * 40000)),
+      SIMPLECUT_USER_DATA: join(this.root, 'user'), ...(packed ? {} : { SIMPLECUT_ENGINE_DIR: repo }), SIMPLECUT_LIBRARY: this.library, SIMPLECUT_PORT: String(20000 + Math.floor(Math.random() * 29000)),
       SIMPLECUT_CONFIG: join(this.root, 'no-local.toml'), SIMPLECUT_ENDPOINT: 'a-machine-that-is-gone', SIMPLECUT_OPENVERSE_FAKE: '1', SIMPLECUT_UPDATES: this.updates, SIMPLECUT_MODELS_FAKE: '1', SIMPLECUT_MEMORY_FAKE: '32', SIMPLECUT_MODELS: join(this.root, 'models'), SIMPLECUT_UITEST_FOOTAGE: join(repo, 'tests/fixtures/media/trip') } as Record<string, string> })
     this.page = await this.app.firstWindow()
     this.watch(this.page)
@@ -44,9 +44,10 @@ export class Library {
     page.on('pageerror', (e) => this.errors.push(String(e.stack ?? e)))
   }
 
+  /** To a point or two: Windows rounds the smallest window up on a screen at 150%. */
   async size(width: number, height: number, page = this.page): Promise<void> {
     await (await this.app.browserWindow(page)).evaluate((w, [x, y]) => w.setContentSize(x!, y!), [width, height])
-    await page.waitForFunction(([x, y]) => innerWidth === x && innerHeight === y, [width, height])
+    await page.waitForFunction(([x, y]) => Math.abs(innerWidth - x!) <= 2 && Math.abs(innerHeight - y!) <= 2, [width, height])
   }
 
   async openCut(): Promise<void> {
