@@ -16,7 +16,7 @@ export function words(job: Job, name: string, n: AppSettings['notifications']): 
   if (job.state !== 'done') return null
   if (job.kind === 'analyze' && n.analysed) return { title: `“${name}” is analyzed`, body: 'Its footage is ready for a film.' }
   if ((job.kind === 'plan' || job.kind === 'change') && n.cut_ready) return { title: `The cut of “${name}” is ready to watch`, body: '' }
-  if (job.kind === 'story' && n.cut_ready) return { title: `A story for “${name}” is ready`, body: 'Answer a few questions to make the cut.' }
+  if (job.kind === 'story' && n.cut_ready && !job.options?.auto) return { title: `A story for “${name}” is ready`, body: 'Answer a few questions to make the cut.' }
   if (job.kind === 'render' && n.exported) {
     const saved = job.stages.at(-1)?.summary?.saved
     return { title: `“${name}” is exported`, body: typeof saved === 'string' ? `Saved to ${basename(dirname(saved))}.` : '' }

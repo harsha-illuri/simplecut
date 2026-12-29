@@ -9,7 +9,7 @@ import pytest
 from fake_llama import FakeLlama, user_text
 from spike.config import Endpoint, NonLocalEndpointError
 from spike.describe import DESCRIBE_SCHEMA, Context, load_catalog, run_describe
-from spike.llm import LocalModel, ModelError, extract_json
+from spike.llm import LocalModel, ModelDown, ModelError, extract_json
 from spike.shots import run_shots
 
 CTX = Context(brief="A week by the sea with friends. Make it 7-10 minutes.")
@@ -109,6 +109,37 @@ def test_failures_are_recorded_not_cached(described_run):
         assert len(fake.requests) == 3
     assert recs[0]["desc"] is None and "bad_json" in recs[0]["error"]
     assert load_catalog(cfg.run_dir) == []
+
+
+@pytest.mark.parametrize("status, words", [(500, "smaller model"), (404, "Choose another"), (401, "API key"), (None, "check that it's on")])
+def test_an_ai_that_doesnt_work_says_what_to_do(monkeypatch, status, words):
+    monkeypatch.setattr("spike.llm.BUSY_S", 0)
+
+    def broken(request: httpx.Request):
+        if status is None:
+            raise httpx.ConnectError("no")
+        return httpx.Response(status, text="CUDA error")
+
+    m = LocalModel(Endpoint(name="x", url="http://127.0.0.1:9"), transport=httpx.MockTransport(broken))
+    with pytest.raises(ModelDown, match=words) as e:
+        m.chat_json([{"role": "user", "content": "hi"}], {"type": "object"})
+    assert "CUDA" not in str(e.value) and len(str(e.value)) < 180  # the app shows the first 200 letters
+
+
+@pytest.mark.slow
+def test_gives_up_when_the_ai_stops_working(described_run, monkeypatch):
+    from spike import describe
+    asked = []
+
+    def dead(model, seg, *a):
+        asked.append(seg.id)
+        raise ModelDown("the AI isn't answering")
+
+    monkeypatch.setattr(describe, "GIVE_UP", 2)
+    monkeypatch.setattr(describe, "describe_segment", dead)
+    with pytest.raises(ModelDown):
+        run_describe(_cfg_with(described_run, "http://127.0.0.1:9"), Context(brief="nobody there"))
+    assert len(asked) == 2
 
 
 def test_client_refuses_public_endpoints():

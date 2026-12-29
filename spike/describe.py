@@ -27,7 +27,7 @@ from spike.files import read_text, write_text, writing
 from spike import ff, logs
 from spike.config import Config, Endpoint, load_config
 from spike.ingest import Take, load_takes
-from spike.llm import LocalModel, ModelError, Reply, image_part
+from spike.llm import LocalModel, ModelDown, ModelError, Reply, image_part
 from spike.shots import Segment, load_segments
 
 PROMPT_VERSION = 2
@@ -36,6 +36,7 @@ PEOPLE_MOMENTS = ["first_time", "reaction", "interaction", "play", "family_group
 PLACE_MOMENTS = ["landmark", "scenery", "wildlife", "food", "activity"]
 MOMENT_TYPES = PEOPLE_MOMENTS + PLACE_MOMENTS + ["transition"]
 DESCRIBED = "described.txt"
+GIVE_UP = 5  # shots in a row the AI failed on because it isn't working at all
 QUALITY_ISSUES = ["blur", "pocket", "floor", "dark", "shaky", "obstructed", "accidental", "other"]
 
 DESCRIBE_SCHEMA: dict = {
@@ -252,21 +253,27 @@ def run_describe(cfg: Config, ctx: Context, endpoint_name: str | None = None, *,
     described = run_dir / DESCRIBED  # segments finished so far, for the app's per-video status
     write_text(described, "".join(f"{i}\n" for i in records))
     lock = threading.Lock()
+    down: list[str] = []  # shots in a row that failed because the AI itself doesn't work
     stats = {"done": 0, "failed": 0, "retried": 0, "seconds": 0.0, "gen_tps": [], "errors": {}}
     t0 = time.monotonic()
 
     def work(seg: Segment, key: str) -> dict:
         logs.progress("describe")  # pause or cancel before the next model call
+        if len(down) >= GIVE_UP:  # the rest would fail too, one slow try at a time
+            raise ModelDown(down[-1])
         take = takes[seg.take]
         reply, error = None, None
         try:
             reply = describe_segment(model, seg, take, run_dir / take.proxy, ctx, n_frames)
         except ModelError as e:
             error = str(e)
+            if isinstance(e, ModelDown):
+                down.append(error)
         except ff.FFmpegError:
             error = "frame extraction failed"
         rec = catalog_record(seg, take, key, endpoint, reply, error)
         if reply is not None:  # failures are retried on the next run
+            down.clear()
             write_text(cache_dir / f"{key}.json", json.dumps(rec))
         logs.content("[%s] %s: %s", endpoint.model, seg.id, json.dumps(rec.get("desc")))
         with lock:

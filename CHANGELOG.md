@@ -27,11 +27,20 @@ who use the app.
 - **Camera LUTs are in Color.** Add or change a camera's LUT right where you change the color, in Cut and in Recordings
 - **Suggested music.** The AI picks search words that suit your film and shows songs marked "Suggested". You can still
   search for anything yourself. Only words from a fixed list go to Openverse, never what your film is about
-- **As long as it needs.** A new choice for the length of a film: every scene that matters is in, and repeats stay out
+- **As long as it needs.** A new length for films: every scene that matters is in, and repeats stay out
+- **Say what the film is about, and it makes itself.** SimpleCut goes through the footage, plans the story, makes the cut and opens
+  it. Your description counts for more than before. You can still answer the questions first
+- **No music? No problem.** A film can be exported with only its own sound
+- **Smaller download.** SimpleCut suggests Qwen3.5 9B on every computer now: it's good for most films, and quicker. Qwen3.6 35B is
+  there if you want it and your computer can run it
+- Films are as long as they need to be unless you choose a length or write one in the description
+- Analysis starts right away unless you choose Tonight or Later
+- The introduction says at the start whether your computer can run the AI, and that going through footage takes a while
 - **SimpleCut for Windows.** The same app, for Windows PCs
 - Adding videos no longer keeps you waiting. The window closes right away, and the event says how many are being added
 - On a Windows PC with an NVIDIA card, previews are made on the card and take much less time
 - Searching for music with several words finds far more songs, and so do the shelves of music to browse
+- When the AI stops working, SimpleCut says what to do about it, and no longer tries every shot first
 - Fixed: the music could end before the film did, and "End on the music's ending" could miss the ending
 - Fixed: some AI models on Ollama only "thought" and never answered. They work now without extra options
 - Fixed: after a crash on a Mac, the built-in AI could keep its memory until it was next used

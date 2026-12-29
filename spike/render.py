@@ -315,13 +315,15 @@ TARGET_TP = -1.5
 TARGET_LRA = 11.0
 
 
-def mix(video: Path, music: Path, out: Path, duration: float, natural: float, duck: bool,
+def mix(video: Path, music: Path | None, out: Path, duration: float, natural: float, duck: bool,
         music_level: float = 0.3, duck_ratio: float = 8, level: bool = True, tag: tuple = ()) -> None:
     fade = max(0.0, duration - 2.0)
     music_chain = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{duration:.3f},"
                    f"volume={music_level}")
     natural_chain = f"[0:a]volume={natural}"
-    if duck:
+    if music is None:
+        graph = f"{natural_chain}[pre]"
+    elif duck:
         # key the ducking off the clips' sound at full level, so speech and laughter pull the music down
         # even when the natural level is set low
         graph = (f"[0:a]asplit[nraw][key];[nraw]volume={natural}[n];{music_chain}[m];"
@@ -329,7 +331,7 @@ def mix(video: Path, music: Path, out: Path, duration: float, natural: float, du
                  f"[md][n]amix=inputs=2:normalize=0[pre]")
     else:
         graph = f"{natural_chain}[n];{music_chain}[m];[m][n]amix=inputs=2:normalize=0[pre]"
-    inputs = ["-i", video, "-stream_loop", "-1", "-i", music]
+    inputs = ["-i", video, *(["-stream_loop", "-1", "-i", music] if music else [])]
     norm = f"loudnorm=I={TARGET_LUFS:g}:TP={TARGET_TP:g}:LRA={TARGET_LRA:g}"
     tail = f"afade=t=out:st={fade:.3f}:d=2"
     if level:
@@ -344,12 +346,12 @@ def mix(video: Path, music: Path, out: Path, duration: float, natural: float, du
               "-t", f"{duration:.3f}", "-movflags", "+faststart", out)
 
 
-def run_render(cfg: Config, plan_path: Path, music: Path, *, width: int = 1280, height: int = 720,
+def run_render(cfg: Config, plan_path: Path, music: Path | None, *, width: int = 1280, height: int = 720,
                natural: float = 1.0, duck: bool = True, snap: bool = True, music_level: float = 0.3,
                beat_times: np.ndarray | None = None, duck_ratio: float = 8,
                originals: dict[str, Original] | None = None, encode: list[str] | None = None,
                extras: list[dict] | None = None, fitted: list[Clip] | None = None) -> dict:
-    """Render the plan over `music`. Pass `beat_times` when the music's beats are known, `fitted` when the clips are on
+    """Render the plan over `music`, or with only its own sound (None, for clips that are `fitted`). Pass `beat_times` when the music's beats are known, `fitted` when the clips are on
     the beat already and the music was made to their length (engine.music.Music.lay),
     `originals` (by take) to cut from the original videos, `encode` for the ffmpeg video encoder arguments, and
     `extras` for what the person did to each clip, in order: Clip's color, title, frame and opening."""

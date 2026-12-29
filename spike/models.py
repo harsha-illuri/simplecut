@@ -108,12 +108,12 @@ VISION = (
         "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5",
         ("Qwen3.5-9B-Q4_K_M.gguf", 5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"),
         ("mmproj-F16.gguf", 918166080, "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f")),
-        memory=16 * 2**30, note="Smaller and lighter"),
+        memory=16 * 2**30, note="Good for most films, and quicker"),
     Model("qwen3.6-35b-a3b", "Qwen3.6 35B", "huggingface.co", "Apache-2.0", _hf(
         "unsloth/Qwen3.6-35B-A3B-GGUF", "a483e9e6cbd595906af30beda3187c2663a1118c",
         ("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", 22134528992, "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61"),
         ("mmproj-F16.gguf", 899283680, "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f")),
-        memory=48 * 2**30, note="Understands more"),
+        memory=48 * 2**30, note="A little better at choosing moments, but slower"),
 )
 
 

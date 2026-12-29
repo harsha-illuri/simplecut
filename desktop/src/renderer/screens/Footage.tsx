@@ -130,7 +130,7 @@ async function addVideos(event: FootageEvent, paths: string[], copy_in: boolean,
 /** A name, a kind, the videos to add, where they live, and when to analyze. */
 export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose: () => void }) {
   const s = useSelection(dropped), copy = copyFootage.use(), luts = useNewLuts(s.chosen.map((v) => v.path))
-  const [name, setName] = useState(''), [kind, setKind] = useState<EventKind>('trip'), [when, setWhen] = useState<'now' | 'tonight' | 'later'>('tonight'), [busy, setBusy] = useState(false)
+  const [name, setName] = useState(''), [kind, setKind] = useState<EventKind>('trip'), [when, setWhen] = useState<'now' | 'tonight' | 'later'>('now'), [busy, setBusy] = useState(false)
   // tests can't drag from the Finder
   useEffect(() => { if (!dropped.length) void window.desktop.testFootage().then(s.add) }, [dropped.length, s.add])
   const ok = !!name.trim() && !busy && !s.reading && !(copy && s.wontFit)
@@ -155,7 +155,7 @@ export function NewEventSheet({ dropped, onClose }: { dropped: string[]; onClose
     <FootagePicker selection={s} onFiles={luts.drop} /><NewLuts luts={luts} />
     <div className="columns"><PlacePicker selection={s} />
       <div className="field grow"><span className="label">Analyze</span><SegmentedControl label="Analyze" value={when} options={[{ value: 'now', label: 'Now' }, { value: 'tonight', label: 'Tonight' }, { value: 'later', label: 'Later' }]} data-testid="eventWhen" onChange={setWhen} />
-        <p className="note quiet">{when === 'now' ? 'Runs in the background.' : when === 'tonight' ? 'Ready by morning, if SimpleCut stays open.' : 'Start it from the event.'}</p></div></div>
+        <p className="note quiet">{when === 'now' ? 'Starts right away, in the background. On a fast computer, an hour of footage takes about half an hour. A slower one can take several times as long.' : when === 'tonight' ? `Ready by morning, if SimpleCut stays open and this ${here.computer} stays awake.` : 'Start it from the event.'}</p></div></div>
   </Sheet>
 }
 

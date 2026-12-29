@@ -10,7 +10,7 @@ export interface EventSummary {
 }
 
 export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null; step?: string }
-export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null; options?: { models?: string[] } }
+export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null; options?: { models?: string[]; /** Part of a film that makes itself. */ auto?: boolean } }
 
 export interface Segment {
   id: string; take: string; start: number; end: number; time: string | null; sound: string[]; speech: string[]; proxy: string | null; people: string[]
@@ -26,7 +26,7 @@ export interface EventRecording {
 export interface EventFiles { recordings: EventRecording[]; new_files: EventFile[]; offline_sources: { id: number; path: string }[] }
 
 export interface Project {
-  id: string; title: string; brief: string; min_minutes: number; max_minutes: number; created: number; events: string[]; events_ready: boolean; has_story: boolean; has_plan: boolean; has_render: boolean
+  id: string; title: string; brief: string; min_minutes: number; max_minutes: number; created: number; events: string[]; events_ready: boolean; /** It goes on by itself until there's a cut. */ auto?: boolean; has_story: boolean; has_plan: boolean; has_render: boolean
   poster?: Poster | null; undo_steps?: number; jobs: Record<string, { id: number; state: string }>
 }
 
@@ -133,7 +133,7 @@ export interface BuiltinAI {
 export interface MachineList { machines: Machine[]; active: string | null }
 export interface MachineCheck { url: string; where: string | null; encrypted: boolean; answers: boolean; models: string[]; error: string | null }
 /** Ollama or LM Studio on this computer: "closed" is installed but not answering, "no_model" has none that suits. */
-export interface LocalApp { id: string; name: string; state: 'ready' | 'no_model' | 'closed'; model: string | null; size: number; added: boolean }
+export interface LocalApp { id: string; name: string; state: 'ready' | 'no_model' | 'closed'; model: string | null; size: number; /** Every model of its that suits SimpleCut, the one to suggest first. */ models: string[]; added: boolean }
 export interface MachineTest { /** It reads too little at once to plan a film. */ short?: boolean; id: string; answers: boolean; model_installed: boolean; error: string | null; detail: string | null; seconds_per_shot: number | null }
 export interface Storage {
   total: number; kinds: { footage?: number; previews: number; analysis: number; films: number; models: number; faces: number }

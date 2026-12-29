@@ -26,6 +26,21 @@ class ModelError(RuntimeError):
     """The model server failed or never produced valid output."""
 
 
+class ModelDown(ModelError):
+    """The model server doesn't work at all, whatever it's asked. The message says what to do about it."""
+
+
+def _refused(status: int) -> ModelError:
+    if status in (401, 403):
+        return ModelDown(f"the AI refused the request (HTTP {status}). Check its API key in Settings")
+    if status == 404:
+        return ModelDown("the AI doesn't have this model any more (HTTP 404). Choose another in Settings")
+    if status >= 500:
+        return ModelDown(f"the AI's model wouldn't load, or stopped working (HTTP {status}). It may need more memory than is free: "
+                         "close other apps, or choose a smaller model in Settings")
+    return ModelError(f"the AI couldn't use the request (HTTP {status})")
+
+
 @dataclass
 class Reply:
     data: dict
@@ -101,11 +116,14 @@ class LocalModel:
             if r.status_code in (500, 502, 503):  # Ollama says so when a model couldn't load at once; the next try finds room
                 time.sleep(BUSY_S)
                 r = self.http.post(f"{self.base}/v1/chat/completions", json=payload)
+        except httpx.ReadTimeout:
+            raise ModelDown("the AI took too long to answer (ReadTimeout). A smaller model may work better") from None
         except httpx.HTTPError as e:
-            raise ModelError(f"request failed: {type(e).__name__}") from None
+            raise ModelDown(f"the AI isn't answering ({type(e).__name__}). If it runs in another app or on another computer, "
+                            "check that it's on") from None
         if r.status_code != 200:
             logs.content("model server HTTP %d: %s", r.status_code, r.text[:2000])
-            raise ModelError(f"model server returned HTTP {r.status_code}")
+            raise _refused(r.status_code)
         return r.json()
 
     def _ask(self, payload: dict) -> dict:

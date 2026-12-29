@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { Button, Checkbox, ChoiceCard, EmptyState, Icon, ListRow, MediaRow, Meter, More, OptionRows, Panel, Picture, ProgressRing, SegmentedControl } from '../components'
-import { isActive } from '../../shared/jobs'
+import { Button, Checkbox, ChoiceCard, EmptyState, Icon, ListRow, MediaRow, Meter, More, OptionRows, Panel, Picture, ProgressRing, SegmentedControl, Status, TextArea, Notice } from '../components'
+import { errorText, fraction, isActive } from '../../shared/jobs'
 import type { Answer, Project, Question, Segment, Story } from '../../shared/types'
-import { act, frame, know, useData, useProjectJob } from '../app/api'
+import { act, frame, know, useData, useJob, useJobs, useProjectJob } from '../app/api'
 import { useSegments, useSummaries } from '../app/library'
+import { go } from '../app/state'
 import { capital, chapterTitle, dayRange, plural, timecode } from '../app/words'
 import { useMustHaves } from './Analyze'
-import { usePlan, useTimeline } from './Project'
+import { BRIEF_HELP } from './Home'
+import { useFilmEvents, usePlan, useTimeline } from './Project'
 
 const LABELS: Record<string, string> = { balance: 'Split', chapters: 'Chapters', must_haves: 'Must-haves', shape: 'Order', tone: 'Tone', minutes: 'Length' }
 const HELP: Record<string, string> = {
@@ -27,10 +29,39 @@ function inWords(q: Question, v: Answer): string {
 export function StoryPage({ project: p }: { project: Project }) {
   const story = useData<Story | null>(`projects/${p.id}/story`), job = useProjectJob(p, 'story'), busy = isActive(job)
   if (story === undefined) return null
-  if (!story) return <main className="page scroll"><EmptyState icon="story" title={busy ? 'Reading the footage…' : 'Shape the film before cutting'}
-    action={busy ? <ProgressRing label="Reading the footage" value={30} size={28} /> : <Button variant="primary" size="lg" icon="suggest" disabled={!p.events_ready} data-testid="proposeStory" onClick={() => act('POST', `projects/${p.id}/story`)}>Propose the story</Button>}>
-    {p.events_ready ? 'SimpleCut proposes chapters, must-have moments and a balance from what it found, then asks a few short questions.' : "The story starts once this film's events are analyzed."}</EmptyState></main>
+  if (p.auto && !p.has_plan) return <Making project={p} />
+  if (!story && !busy) return <Start project={p} />
+  if (!story) return <main className="page scroll"><EmptyState icon="story" title="Reading the footage…" action={<ProgressRing label="Reading the footage" value={30} size={28} />}>
+    SimpleCut proposes chapters, must-have moments and a balance from what it found, then asks a few short questions.</EmptyState></main>
   return <Questions project={p} story={story} />
+}
+
+/** No story yet: say what the film is about and SimpleCut makes it, or go through the questions first. */
+function Start({ project: p }: { project: Project }) {
+  const [brief, setBrief] = useState(p.brief), job = useProjectJob(p, 'story'), words = brief.trim()
+  const make = async () => { if (words === p.brief.trim() || await act('PATCH', `projects/${p.id}`, { brief: words })) await act('POST', `projects/${p.id}/make`) }
+  return <main className="page scroll"><div className="making stack"><h1 className="type-question">What is this film about?</h1>
+    <p className="quiet lead">{BRIEF_HELP}</p>
+    <TextArea label="What is this film about?" hideLabel value={brief} onChange={setBrief} rows={4} placeholder="Who was there, what happened, how long should it be?" data-testid="storyBrief" />
+    {job?.state === 'failed' && <Notice kind="error">The story didn’t work out: {errorText(job) || 'unknown reason'}.</Notice>}
+    <div className="row"><Button variant="primary" size="lg" icon="suggest" disabled={!words} title={words ? undefined : 'Say a few words about the film first'} data-testid="makeFilm" onClick={make}>Make the film</Button>
+      <Button size="lg" disabled={!p.events_ready} title={p.events_ready ? undefined : 'The questions come from the footage, so it has to be analyzed first'} data-testid="proposeStory" onClick={() => act('POST', `projects/${p.id}/story`)}>Ask me questions first</Button></div></div></main>
+}
+
+/** A film that makes itself: which step it's at, and a way to take over. */
+function Making({ project: p }: { project: Project }) {
+  const events = useFilmEvents(p), jobs = useJobs(), story = useProjectJob(p, 'story'), plan = useProjectJob(p, 'plan'), watching = jobs.find((j) => j.kind === 'analyze' && p.events.includes(j.target))
+  const broken = events.find((e) => e.analysis === 'failed'), analysis = useJob(broken?.job), failed = broken ? analysis ?? null : [plan, story].find((j) => j?.state === 'failed')
+  const now = !p.events_ready ? 0 : !p.has_story ? 1 : 2, job = [watching, story, plan][now], share = isActive(job) ? Math.floor(fraction(job!) * 100) : 0
+  const waits = now === 0 && events.some((e) => e.analysis === 'scheduled'), paused = job?.state === 'paused'
+  const steps = ['Watch the footage', 'Plan the story', 'Make the cut']
+  return <main className="page scroll"><div className="making stack" data-testid="making"><h1 className="type-question">SimpleCut is making this film</h1>
+    <p className="quiet lead">{now === 0 ? 'Watching the footage takes the longest: minutes to hours, depending on your computer. You can close this film and do something else.' : 'This takes a few minutes. The cut opens here when it’s ready, and you can change all of it.'}</p>
+    <Panel nested><p className="soft">{p.brief}</p></Panel>
+    <ol className="stack steps">{steps.map((s, i) => <li key={s} aria-current={i === now ? 'step' : undefined}><Status dot={i < now ? 'ready' : i === now && !failed ? 'working' : i === now ? 'attention' : 'idle'}>{s}{i === now && !failed ? waits ? ' · starts tonight' : paused ? ' · paused' : share ? ` · ${share}%` : '' : ''}</Status></li>)}</ol>
+    {failed !== undefined && <Notice kind="error" actions={<Button size="sm" data-testid="makeAgain" onClick={() => act('POST', `projects/${p.id}/make`)}>Try again</Button>}>This step didn’t work out: {(failed && errorText(failed)) || 'unknown reason'}.</Notice>}
+    <div className="row"><Button data-testid="stopMaking" onClick={() => act('DELETE', `projects/${p.id}/make`)}>Stop, I’ll choose myself</Button>
+      {now === 0 && <Button variant="ghost" onClick={() => go({ page: 'analyze' })}>See what it’s watching</Button>}</div></div></main>
 }
 
 function Questions({ project: p, story }: { project: Project; story: Story }) {

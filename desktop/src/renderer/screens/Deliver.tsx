@@ -13,7 +13,7 @@ import { useFilmMusic, usePlan, useTimeline } from './Project'
 export function DeliverPage({ project: p }: { project: Project }) {
   const plan = usePlan(p), timeline = useTimeline(p), music = useFilmMusic(p), tracks = useTracks(), job = useProjectJob(p, 'render'), settings = useSettings()
   const story = useData<Story | null>(`projects/${p.id}/story`), missing = (useData<Marker[]>(`projects/${p.id}/markers`) ?? []).filter((m) => m.state === 'missing')
-  const must = useMustHaves(story, plan, useSegments(p.events)), ready = !!music?.ready, busy = isActive(job)
+  const must = useMustHaves(story, plan, useSegments(p.events)), ready = !!music && (music.ready || !music.analysing), busy = isActive(job)
   const last = job?.state === 'done' ? job.stages.at(-1)?.summary : undefined, { saved, rendered, home } = useSaved(p, last?.saved as string | undefined)
   const want = settings?.export ?? DEFAULT, info = useData<ExportInfo>(`projects/${p.id}/export`), seconds = timeline?.runtime_s ?? plan?.meta.runtime_s ?? 0
   const mbps = want.bitrate ?? info?.mbps?.[want.format][want.resolution], size = mbps && seconds ? fileSize((mbps + info!.audio_mbps) * 125_000 * seconds) : null
@@ -34,7 +34,7 @@ export function DeliverPage({ project: p }: { project: Project }) {
         <p className="muted">{plan ? `${timecode(timeline?.runtime_s ?? plan.meta.runtime_s)} · ${plural(plan.chapters.length, 'chapter')} · ${plural(clips, 'clip')}` : 'No cut yet'}</p>
         {!!songs.length && <p className="row nowrap muted"><Icon name="music" /><span className="grow">{list(songs)}</span></p>}
         {!p.has_plan ? <Notice kind="warning" actions={<Button size="sm" onClick={() => go({ page: 'story' })}>Story</Button>}>Make the cut on the Story page first.</Notice>
-          : music && !ready && <Notice kind="warning" actions={<Button size="sm" onClick={() => go({ page: 'audio' })}>Audio</Button>}>Choose music on the Audio page first.</Notice>}
+          : music && !music.ready && <Notice data-testid="noMusic" actions={<Button size="sm" onClick={() => go({ page: 'audio' })}>Add music</Button>}>{music.analysing ? 'Reading your new music. You can export when that’s done.' : 'This film has no music, only its own sound.'}</Notice>}
         {!!missing.length && <Notice kind="warning" actions={<Button size="sm" onClick={() => go({ page: 'cut', clip: false })}>Cut</Button>}>{missing.length === 1 ? `${markerSubject(missing[0]!)} isn't in the cut. Add it or skip it on the Cut page first.` : `${missing.length} of your marked moments aren't in the cut. Add or skip them on the Cut page first.`}</Notice>}
         {job?.state === 'failed' && <Notice kind="error">The export stopped: {errorText(job) || 'unknown reason'}.</Notice>}
         {p.has_render && file && !busy && <Panel nested icon="check" title={saved ? 'Saved' : 'Finished'} data-testid="exportDone"><p className="soft path" data-testid="savedTo">{saved ? `Saved to ${short(saved)}` : 'Finished · in the library'}</p>

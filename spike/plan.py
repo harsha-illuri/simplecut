@@ -184,6 +184,10 @@ SYSTEM_PROMPT = """You are the editor of a film made from someone's own videos. 
 from a catalogue of moments; you never see the footage itself. You work in
 steps: first an outline of the chapters, then one chapter at a time.
 
+The brief says what its maker wants this film to be. It matters more than
+anything else here: when moments compete, the one that serves the brief wins,
+and what the brief leaves out stays out.
+
 Rules:
 - Use only moment ids from the catalogue. A moment is always used whole: it
   starts before the first word or action and ends after the last, so you

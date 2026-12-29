@@ -40,10 +40,10 @@ function Choice({ project: p, music: m, tracks }: { project: Project; music: Pro
   const ready = tracks.filter((t) => t.state === 'ready' && !t.missing), one = m.settings.mode === 'one'
   const short = m.runtime - m.pieces.reduce((n, x) => n + Math.min(x.length, ready.find((t) => t.id === x.track)?.duration ?? 0), 0) > 5
   const row = (name: string, seconds: number, key: string, current: string | null | undefined) => <div key={key} className="row nowrap track-for"><span className="grow clip-text">{name} <span className="quiet">{timecode(seconds)}</span></span>
-    <Select label={`Music for ${name}`} value={current ?? ''} data-testid={`trackFor-${key}`} options={[...(current ? [] : [{ value: '', label: 'No music' }]), ...ready.map((t) => ({ value: t.id, label: `${t.title} · ${timecode(t.duration)}` }))]} onChange={(id) => set(p, { tracks: { [key]: id || null } })} /></div>
+    <Select label={`Music for ${name}`} value={current ?? ''} data-testid={`trackFor-${key}`} options={[{ value: '', label: 'No music' }, ...ready.map((t) => ({ value: t.id, label: `${t.title} · ${timecode(t.duration)}` }))]} onChange={(id) => set(p, { tracks: { [key]: id || null } })} /></div>
   return <Panel><div className="row between"><SegmentedControl label="Music" value={m.settings.mode} options={[{ value: 'one', label: 'One track' }, { value: 'chapters', label: 'One per chapter' }]} data-testid="musicMode" onChange={(mode) => set(p, { mode })} />
       {m.settings.chosen === 'you' && !!ready.length && <Button size="sm" icon="suggest" title="Go back to the music SimpleCut picked for this film" data-testid="useSuggestion" onClick={() => act('DELETE', `projects/${p.id}/music`, undefined, ofProjects)}>Use my suggestion</Button>}</div>
-    {!ready.length ? <p className="muted">{m.analysing > 0 ? `Reading the tempo of ${plural(m.analysing, 'new track')}…` : 'Add music on the left to choose a track.'}</p>
+    {!ready.length ? <p className="muted">{m.analysing > 0 ? `Reading the tempo of ${plural(m.analysing, 'new track')}…` : 'Add music on the left to choose a track. Without any, the film keeps only its own sound.'}</p>
       : <><p className="row nowrap muted"><Icon name="suggest" /><span className="grow" data-testid="musicWhy">{m.why}</span></p>
         {one ? row('Whole film', m.runtime, '*', m.assignments[0]?.track) : m.chapters.map((c, i) => row(chapterTitle(c.name), c.seconds, c.name, m.assignments[i]?.track))}
         {short && <p className="note quiet">Some music is shorter than its part of the film and repeats.</p>}</>}

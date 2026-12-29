@@ -430,6 +430,30 @@ test('titles to open the film with: thought of beside the storyboard, painted on
   })
 })
 
+test('a film with a description makes itself: the story, then the cut, which opens when it is ready', async () => {
+  const asked: string[] = [], days = ['2026-03-01', '2026-03-02', '2026-03-03']
+  await withAI((request) => {
+    const name = (request as unknown as { response_format?: { json_schema: { name: string } } }).response_format?.json_schema.name ?? '', all = JSON.stringify(request.messages)
+    asked.push(name)
+    if (name === 'story') { expect(all).toContain('The run on the beach'); return { title: 'The beach', chapters: [{ name: 'The beach', days, hint: '' }], must_haves: [], tone: 'calm', shape: 'chronological', minutes: { min: 7, max: 10 } } }
+    if (name === 'outline') return { title: 'The beach', chapters: [{ name: 'The beach', days, seconds: 20, place_seconds: 0, idea: '' }] }
+    if (name === 'chapter') return { slots: [...new Set(all.match(/T00\d\.\d\d[a-z]/g))].slice(0, 3).map((moment) => ({ role: 'interaction', moment, reason: 'the run', alternates: [] })), must_include_coverage: [] }
+    return {}
+  }, async () => {
+    await expect(id('briefHelp')).toContainText('matter most')
+    await expect(id('startLength')).toHaveText('As long as it needs')
+    await id('startBrief').fill('The run on the beach')
+    await expect(id('briefHelp')).toContainText('SimpleCut does the rest')
+    await id('startFilm').click()
+    await expect(id('making')).toContainText('Plan the story')
+    await shot('making')
+    await expect(id('timeline')).toBeVisible({ timeout: 60_000 })  // nobody pressed anything
+    expect(asked.slice(0, 3)).toEqual(['story', 'outline', 'chapter'])
+    await id('page-story').click()
+    await expect(id('storyTotals')).toContainText('as long as it needs')  // not the length the model made up
+  })
+})
+
 test('a card of its own for each chapter: there at once, painted together later, and all off again', async () => {
   const names = ['First light', 'The long way home']
   await withAI((asked) => { const paint = JSON.stringify(asked).includes('"letters"')
@@ -535,7 +559,10 @@ test('chapter names from a clip\'s Title tab, in the timeline', async () => {
 
 test('a film as long as it needs to be', async () => {
   await lib.seed().launch()
-  await id('startLength').click({ timeout: 60_000 })
+  await expect(id('startLength')).toHaveText('As long as it needs', { timeout: 60_000 })  // unless a length is chosen
+  await id('startLength').click()
+  await id('lengthAuto').click()
+  await expect(id('startLength')).toHaveText('7–10 min')
   await id('lengthAuto').click()
   await expect(id('startLength')).toHaveText('As long as it needs')
   await shot('length')

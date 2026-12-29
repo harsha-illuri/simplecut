@@ -14,8 +14,9 @@ granted); the Host check defeats DNS rebinding.
     GET    /events/{id}/summary         what the analysis found (counts)
     GET    /events/{id}/segments        the segment browser rows
     POST   /events/{id}/analyze {when}  "now" | "tonight" | an ISO time
-    GET    /projects                    POST /projects {title, events, brief, min_minutes, max_minutes}
+    GET    /projects                    POST /projects {title, events, brief, min_minutes, max_minutes, auto?}
     GET    /projects/{id}               PATCH /projects/{id}  DELETE /projects/{id}
+    POST   /projects/{id}/make          do everything up to the cut: analyze, story, cut. DELETE: stop, and leave it to the person
     POST   /projects/{id}/story         queue the story proposal (the opening questions)
     GET    /projects/{id}/story         proposal, questions, answers, spec
     PUT    /projects/{id}/story/answers {answers}: applied in code, no model call
@@ -38,7 +39,7 @@ granted); the Host check defeats DNS rebinding.
     POST   /jobs/{id}/pause | resume | cancel
     GET    /jobs/stream                 server-sent events: the active jobs whenever anything changes
     GET    /settings   PATCH /settings  everything in Settings except machines
-    GET    /apps                       Ollama and LM Studio on this computer; POST /apps/{id} puts one to work
+    GET    /apps                       Ollama and LM Studio on this computer; POST /apps/{id}?model= puts one to work
     GET    /machines [?fresh]           each machine's status, and the one work goes to
     POST   /machines {name, url, model, remote?}   PATCH /machines/{id}   DELETE /machines/{id}
     PUT    /machines/order {ids}        PUT /machines/{id}/key {key}: held in memory, never written
@@ -151,8 +152,9 @@ class NewProject(BaseModel):
     title: str
     events: list[str]
     brief: str = ""
-    min_minutes: float = 7
-    max_minutes: float = 10
+    min_minutes: float = 0  # both 0: as long as it needs
+    max_minutes: float = 0
+    auto: bool = False  # analyze, plan the story and cut without being asked again
 
 
 class ProjectChange(BaseModel):
@@ -329,8 +331,8 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
         return [{**a, "added": a["url"] in have} for a in apps.find()]
 
     @app.post("/apps/{app_id}", status_code=201, dependencies=deps)
-    def use_app(app_id: Literal["ollama", "lmstudio"]):
-        return call(apps.connect, lib.settings, app_id)
+    def use_app(app_id: Literal["ollama", "lmstudio"], model: str | None = None):
+        return call(apps.connect, lib.settings, app_id, model)
 
     @app.post("/machines", status_code=201, dependencies=deps)
     def add_machine(body: NewMachine):
@@ -606,7 +608,8 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
 
     @app.post("/projects", status_code=201, dependencies=deps)
     def create_project(body: NewProject):
-        return call(lib.create_project, body.title, body.events, body.brief, body.min_minutes, body.max_minutes)
+        p = call(lib.create_project, body.title, body.events, body.brief, body.min_minutes, body.max_minutes)
+        return call(runner.make, p["id"]) if body.auto and body.brief.strip() else p
 
     @app.get("/projects/{pid}", dependencies=deps)
     def project(pid: str):
@@ -619,6 +622,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.delete("/projects/{pid}", status_code=204, dependencies=deps)
     def delete_project(pid: str):
         call(lib.delete_project, pid)
+
+    @app.post("/projects/{pid}/make", dependencies=deps)
+    def make_film(pid: str):
+        return call(runner.make, pid)
+
+    @app.delete("/projects/{pid}/make", dependencies=deps)
+    def stop_making(pid: str):
+        return call(runner.stop_making, pid)
 
     @app.post("/projects/{pid}/story", status_code=201, dependencies=deps)
     def propose_story(pid: str):

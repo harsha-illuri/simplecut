@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import traceback
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -92,8 +93,7 @@ def stage_describe(cfg: Config, event: dict, lib: Library, options: dict | None 
     recs = run_describe(cfg, Context(brief=lib.brief(event), earlier=lib.earlier_brief(event)))
     desc = [r["desc"] for r in recs if r.get("desc")]
     if recs and not desc:  # nothing got through: fail, so Resume retries (cached ones are kept)
-        errors = sorted({r.get("error") or "unknown" for r in recs})
-        raise StageError(f"no segment could be described ({'; '.join(errors)[:120]})")
+        raise StageError(Counter(r.get("error") or "the AI couldn't describe any of it" for r in recs).most_common(1)[0][0])
     return {"described": len(desc), "failed": len(recs) - len(desc),
             "strong": sum(d["brief_fit"] >= 4 for d in desc)}
 
@@ -272,7 +272,10 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
         bed.parent.mkdir(parents=True, exist_ok=True)
         try:
             laid = lib.music.lay(project["id"])
-            lib.music.bed(laid, bed)
+            if laid["music"]["pieces"]:
+                lib.music.bed(laid, bed)
+            else:
+                bed = None  # the film keeps its own sound
         except ValueError as e:
             raise StageError(str(e)) from None
         pm = laid["music"]
@@ -417,6 +420,54 @@ class Runner:
                                    "Add them or skip them in this film first")
         return self.queue(kind, project_id, "now", options)
 
+    def make(self, project_id: str) -> dict:
+        """Make the film without asking anything more: analyze its footage, plan the story with the usual answers, cut."""
+        p = self.lib.project(project_id)
+        if not p["brief"].strip():
+            raise LibraryError("say what the film is about first")
+        if not p["has_plan"]:
+            self.lib.set_auto(project_id, True)
+            try:
+                self.go_on(project_id)
+            except LibraryError:
+                self.lib.set_auto(project_id, False)
+                raise
+        return self.lib.project(project_id)
+
+    def stop_making(self, project_id: str) -> dict:
+        """Leave the next step to the person. An analysis under way goes on: other films can use it."""
+        self.lib.set_auto(project_id, False)
+        for j in self.jobs(active_only=True):
+            if j["target"] == project_id and j["kind"] in ("story", "plan"):
+                self.cancel(j["id"])
+        return self.lib.project(project_id)
+
+    def go_on(self, project_id: str) -> None:
+        """Queue the next thing a film that makes itself needs, unless that's on its way."""
+        p = self.lib.project(project_id)
+        if not p["auto"]:
+            return
+        if p["has_plan"]:
+            self.lib.set_auto(project_id, False)
+        elif not p["events_ready"]:
+            busy = {j["target"] for j in self.jobs(active_only=True) if j["kind"] == "analyze"}
+            for e in p["events"]:
+                if e not in busy and self.lib.event(e)["analysis"] != "ready":
+                    self.analyze(e)
+        else:
+            kind = "plan" if p["has_story"] else "story"
+            if p["jobs"].get(kind, {}).get("state") not in ("queued", "running", "paused"):
+                self.project_job(kind, project_id, {"auto": True})
+
+    def _leave_it(self, job: dict) -> None:
+        """Someone cancelled a step: the films it was for don't go on by themselves."""
+        if job["kind"] in ("story", "plan"):
+            self.lib.set_auto(job["target"], False)
+        elif job["kind"] == "analyze":
+            for p in self.lib.projects():
+                if p["auto"] and job["target"] in p["events"]:
+                    self.lib.set_auto(p["id"], False)
+
     def queue(self, kind: str, target: str, when: str | float = "now", options: dict | None = None, *,
               again: bool = False) -> dict:
         """Add a job. One of each kind per target at a time, unless `again`."""
@@ -532,6 +583,8 @@ class Runner:
         j = self.job(job_id)
         if j["kind"] in ASIDE and to == "cancelled" and j["state"] != "running":
             self._give_up(j)
+        if to == "cancelled":
+            self._leave_it(j)
         if j["state"] == "running":
             self._stop_job[job_id] = to  # the stage stops at its next progress check
         elif j["state"] in ("queued", "paused") or (to == "cancelled" and j["state"] == "failed"):
@@ -832,9 +885,16 @@ class Runner:
         return bool(rows) and rows[0]["kind"] in PROMPT
 
     def _then(self, job: dict) -> None:
-        """What follows by itself: titles for a new cut, and their pictures."""
+        """What follows by itself: the next step of a film that makes itself, titles for a new cut, and their pictures."""
         from engine import painter
         d = self.lib.base.models_dir
+        if job["kind"] in ("analyze", "story", "plan"):
+            for p in self.lib.projects():
+                if p["auto"] and job["target"] in (p["id"], *p["events"]):
+                    try:
+                        self.go_on(p["id"])
+                    except (LibraryError, KeyError) as e:
+                        logs.warn("a film couldn't go on by itself (%s)", type(e).__name__)
         try:
             if job["kind"] == "plan" and self.lib.settings.get("film", "titles") and (self.lib.project_dir(job["target"]) / "plan.json").exists():
                 self.queue("title", job["target"], options={"chapter": 0, "index": 0})

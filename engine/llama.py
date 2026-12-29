@@ -93,9 +93,10 @@ def needs(m: models.Model) -> str:
 
 
 def suggested(mem: int | None = None) -> models.Model | None:
-    """The most capable model this much memory runs comfortably, or None when it's too little for any."""
+    """The smallest model, which is good enough for most films and three times as fast to download, or None when this
+    is too little memory for it. A bigger one is there for who wants it."""
     mem = memory() if mem is None else mem
-    return next((m for m in reversed(models.VISION) if mem >= m.memory), None)
+    return next((m for m in models.VISION if mem >= m.memory), None)
 
 
 def supported() -> bool:

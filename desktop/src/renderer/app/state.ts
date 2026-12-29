@@ -8,7 +8,7 @@ export interface Place { section: Section; event: string | null; project: string
 export const place = signal<Place>({ section: 'projects', event: null, project: null, page: 'story', clip: false })
 
 export const go = (to: Partial<Place>): void => place.set((now) => ({ ...now, ...to }))
-export const nextStep = (p: Project): Page => !p.events_ready ? 'analyze' : !p.has_story || !p.has_plan ? 'story' : p.has_render ? 'deliver' : 'cut'
+export const nextStep = (p: Project): Page => p.auto && !p.has_plan ? 'story' : !p.events_ready ? 'analyze' : !p.has_story || !p.has_plan ? 'story' : p.has_render ? 'deliver' : 'cut'
 export const openProject = (p: Project): void => go({ project: p.id, page: nextStep(p), clip: cutTimeline.get() })
 
 /** Sheets the menu bar and dropped footage open. */

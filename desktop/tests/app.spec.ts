@@ -23,10 +23,12 @@ test('an event, then a film from it', async () => {
   await expect(id('createEvent')).toBeInViewport({ ratio: 1 })
   await id('footageDropZone').locator('[data-testid^=include-]').first().click()
   await expect(count).toHaveText(`${all - 1} of ${all} selected`)
+  await expect(id('eventWhen-now')).toBeChecked()
+  await id('eventWhen-tonight').click()
   await id('createEvent').click()
 
   const row = id('event-Fixture trip')
-  await expect(row).toContainText(/tonight|starts/i)  // tonight is the default
+  await expect(row).toContainText(/tonight|starts/i)
   await id('cancel').click()
   await expect(row).toContainText(/not analyzed/i)
   await expect(id('analyzeMenu')).toBeVisible()
@@ -39,7 +41,10 @@ test('an event, then a film from it', async () => {
   await id('page-media').click()
   await expect(lib.page.getByText('Fixture trip').first()).toBeVisible()
   await id('page-story').click()
-  await expect(id('proposeStory')).toBeDisabled()  // the story waits for analysis
+  await expect(id('proposeStory')).toBeDisabled()  // the questions wait for analysis
+  await expect(id('makeFilm')).toBeDisabled()  // and nothing starts before SimpleCut knows what the film is about
+  await id('storyBrief').fill('The day at the beach')
+  await expect(id('makeFilm')).toBeEnabled()
   await id('backToLibrary').click()
   await expect(id('project-Fixture film')).toBeVisible()
 })
@@ -57,6 +62,7 @@ test('a slow drive: the window closes at once, and the event says its videos are
   await id('eventName').fill('Slow trip')
   await expect(id('footageCount')).toHaveText(/selected$/)
   const count = Number((await id('footageCount').innerText()).split(' ')[0])
+  await id('eventWhen-tonight').click()
   await id('createEvent').click()
   await expect(id('createEvent')).toBeHidden({ timeout: 5000 })
   const row = id('event-Slow trip')
@@ -75,6 +81,7 @@ test('a slow drive: the window closes at once, and the event says its videos are
 test('the introduction', async () => {
   const page = await lib.launch({ welcome: true }), next = id('tourNext'), at = (name: string) => expect(id('tour')).toHaveAttribute('data-page', name)
   await expect(id('exampleWords')).toContainText('dogs', { timeout: 60_000 })
+  await expect(id('fits')).toContainText(/needs \d+ GB of/)  // whether this computer can, before anything else
   await id('example-surf').click()
   await expect(id('exampleWords')).toContainText('surfing')
   await expect(page.locator('[data-shot=jump]')).toBeVisible()
@@ -350,6 +357,18 @@ test('choosing music', async () => {
   await id('page-deliver').click()
   await expect(id('export')).toBeEnabled()
   await expect(page.getByText('Calm fixture by Fixture band (CC BY 4.0)')).toBeVisible()
+})
+
+test('a film without music can be exported', async () => {
+  await lib.seed().launch()
+  await lib.openCut()
+  await id('page-audio').click()
+  await id('trackFor-*').selectOption({ label: 'No music' })
+  await expect(id('useSuggestion')).toBeVisible()
+  await id('page-deliver').click()
+  await expect(id('noMusic')).toContainText('only its own sound')
+  await id('export').click()
+  await expect(id('exportDone')).toBeVisible({ timeout: 120_000 })
 })
 
 test('saving the film', async () => {

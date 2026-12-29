@@ -410,7 +410,7 @@ def test_a_model_too_big_for_this_computer_is_refused(lib, monkeypatch):
     r = Runner(lib, keep_awake=False)
     with pytest.raises(LibraryError, match="24 GB" if WINDOWS else "48 GB"):
         r.download(["large"])
-    assert ll.suggested().id == "little" and ll.suggested(8 * GB) is None and ll.suggested(64 * GB).id == "large"
+    assert ll.suggested().id == "little" and ll.suggested(8 * GB) is None and ll.suggested(64 * GB).id == "little", "good enough for most films"
 
 
 def test_the_api(lib):
@@ -420,7 +420,7 @@ def test_the_api(lib):
     r = Runner(lib, keep_awake=False)
     c = TestClient(create_app(lib, r, "t"), base_url="http://127.0.0.1", headers={"X-SimpleCut-Token": "t"})
     s = c.get("/models").json()
-    assert s["suggested"] == "large" and s["using"] is None and not any(m["downloaded"] for m in s["vision"])
+    assert s["suggested"] == "little" and s["using"] is None and not any(m["downloaded"] for m in s["vision"])
     assert c.post("/models/download", json={"vision": "little"}).status_code == 201
     assert c.post("/models/download", json={"vision": "large"}).status_code == 409
     assert c.delete("/models/little").status_code == 409, "not while it's being fetched"

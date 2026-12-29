@@ -63,7 +63,7 @@ def ask(fake) -> httpx.MockTransport:
 def test_the_best_model_that_sees_and_fits_is_offered(monkeypatch):
     for says in (True, False):  # an older Ollama is asked about each model
         a, = apps.find(ask(Fake(MODELS, says=says)))
-        assert (a["id"], a["state"], a["model"], a["models"]) == ("ollama", "ready", "qwen3.6:35b", ["qwen3.6:35b", "qwen3.5:9b"])
+        assert (a["id"], a["state"], a["model"], a["models"]) == ("ollama", "ready", "qwen3.5:9b", ["qwen3.5:9b", "qwen3.6:35b"])
     monkeypatch.setattr(system, "memory", lambda: 16 * 2**30)
     assert apps.find(ask(Fake(MODELS)))[0]["model"] == "qwen3.5:9b"
     assert apps.find(ask(Fake(MODELS[:2])))[0]["state"] == "no_model"
@@ -93,15 +93,20 @@ def test_connecting_gives_ollamas_model_room_to_read(tmp_path):
     s, fake = Settings(tmp_path, Config()), Fake(MODELS)
     for d in "bc":
         (tmp_path / d).mkdir()
-    m = apps.connect(s, "ollama", ask(fake))
-    assert m["model"] == "simplecut-qwen3.6:35b" and fake.made == {"simplecut-qwen3.6:35b": apps.ROOM} and m["where"] == "this_mac"
-    assert apps.connect(s, "ollama", ask(fake))["id"] == m["id"] and len(s.machines()) == 1, "once"
+    m = apps.connect(s, "ollama", transport=ask(fake))
+    assert m["model"] == "simplecut-qwen3.5:9b" and fake.made == {"simplecut-qwen3.5:9b": apps.ROOM} and m["where"] == "this_mac"
+    assert apps.connect(s, "ollama", transport=ask(fake))["id"] == m["id"] and len(s.machines()) == 1, "once"
     roomy = Fake(MODELS, room=262144)
-    assert apps.connect(Settings(tmp_path / "b", Config()), "ollama", ask(roomy))["model"] == "qwen3.6:35b" and not roomy.made
+    assert apps.connect(Settings(tmp_path / "b", Config()), "ollama", "qwen3.6:35b", ask(roomy))["model"] == "qwen3.6:35b" and not roomy.made
     with pytest.raises(ValueError, match="Open it"):
-        apps.connect(Settings(tmp_path / "c", Config()), "lmstudio", ask(fake))
+        apps.connect(Settings(tmp_path / "c", Config()), "lmstudio", transport=ask(fake))
 
 
 def test_models_that_run_on_someone_elses_computer_are_never_listed():
     assert machines.probe(OLLAMA, transport=ask(Fake(MODELS)))["models"] == [m[0] for m in MODELS if "cloud" not in m[0]]
     assert apps.elsewhere("gpt-oss:120b-cloud") and apps.elsewhere("kimi-k2:cloud") and not apps.elsewhere("cloudy:9b")
+
+
+def test_only_a_model_the_app_offers_can_be_named(tmp_path):
+    with pytest.raises(ValueError, match="llama4"):
+        apps.connect(Settings(tmp_path, Config()), "ollama", "llama4:8b", ask(Fake(MODELS)))

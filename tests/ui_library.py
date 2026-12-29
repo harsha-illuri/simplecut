@@ -91,13 +91,13 @@ def build(root: Path, copy_previews: bool = False) -> dict:
         for n, (a, b, text) in enumerate(pieces, 1):
             cat.append({"id": f"{take}.{n:02d}", "take": take, "start": a, "end": b, "duration": b - a,
                         "time": f"{day}T10:0{n}:00+00:00", "stats": {"sharpness": 100.0},
-                        "desc": {"summary": text, "brief_fit": 4, "focus": focus, "usable": True, "moment_type": "candid",
+                        "desc": {"summary": text, "brief_fit": 4, "focus": focus, "usable": True, "moment_type": "candid", "setting": "the coast", "place": None, "people": [], "emotion": "calm",
                                  "best_span": {"start": 1.0, "end": 4.0}}})
     (d / "takes.json").write_text(json.dumps(takes), encoding="utf-8")
     (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
     (d / "shots.jsonl").write_text("".join(json.dumps({"id": r["id"], "take": r["take"], "start": r["start"], "end": r["end"],
                                                        "kind": "shot", "shot_index": i}) + "\n" for i, r in enumerate(cat)), encoding="utf-8")
-    (d / "audio.jsonl").write_text("".join(json.dumps({"id": r["id"], "events": []}) + "\n" for r in cat), encoding="utf-8")
+    (d / "audio.jsonl").write_text("".join(json.dumps({"id": r["id"], "events": [], "speech": [], "voice": []}) + "\n" for r in cat), encoding="utf-8")
     (d / "media.jsonl").write_text("".join(
         json.dumps({**probed(c[1]), "created": f"{c[3]}T10:00:00+00:00", "duration": c[2], "camera": "Fixture"}) + "\n" for c in CLIPS), encoding="utf-8")
     lib.x("insert into jobs (kind, target, state, created) values ('analyze', ?, 'done', 0)", (e["id"],))

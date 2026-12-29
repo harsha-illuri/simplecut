@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from fake_llama import FakeLlama
 from spike.config import Endpoint
 from spike.llm import LocalModel
@@ -112,6 +114,18 @@ def test_run_story_writes_spec_and_questions(cfg):
     assert [q["id"] for q in saved["questions"]][0] == "balance"
     assert saved["notes"][0] == "model fixed on feedback: 1 problems"
     assert Spec.load(cfg.run_dir / "story.toml").chapters == spec.chapters
+
+
+@pytest.mark.parametrize("brief, minutes, want", [
+    ("A week by the sea.", None, None), ("Our second day out", (0, 0), None),  # nobody asked for the length the model names
+    ("A week by the sea, about 7 to 10 minutes", (0, 0), (7, 10)), ("Keep it to 10 min", None, (7, 10)),
+    ("A week by the sea, about 10 minutes", (2, 3), (2, 3))])
+def test_a_length_in_the_brief_counts_unless_one_was_chosen(cfg, brief, minutes, want):
+    cfg.run_dir.mkdir(parents=True)
+    (cfg.run_dir / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in CAT), encoding="utf-8")
+    with FakeLlama(lambda payload, i: json.dumps(PROPOSAL)) as fake:
+        spec, _ = run_story(cfg, brief, model=LocalModel(Endpoint(name="f", url=fake.url)), minutes=minutes)
+    assert spec.auto_length == (want is None) and (want is None or (spec.min_minutes, spec.max_minutes) == want)
 
 
 def test_as_long_as_it_needs(cfg):

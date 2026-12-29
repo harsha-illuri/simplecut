@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 from collections import Counter, defaultdict
 from datetime import date
@@ -43,6 +44,8 @@ from spike.plan import Spec, link_windows, lively, sound_text, worth_showing
 DIGEST_MAX_PER_DAY = 40
 DIGEST_MIN_PER_DAY = 6    # always show a day's best few, even when none is "notable"
 BIG_DAY_MIN = 3.0         # a day with this many minutes of footage gets its own chapter
+# a brief that names a length
+LENGTH = re.compile(r"\b(min(s|ut\w*)?|secs?|seconds|sekunden?|hours?|stunden?)\b|\d\s*-?\s*(m|s|sec|second)\b", re.I)
 MOST_MIN = 30.0  # a film left to find its own length stops here
 TINY_DAY_MIN = 1.0        # a day with less footage folds into the nearest chapter
 
@@ -79,13 +82,17 @@ PROPOSAL_SCHEMA: dict = {
         "shape": {"type": "string", "maxLength": 160},
         "minutes": {
             "type": "object", "additionalProperties": False, "required": ["min", "max"],
-            "properties": {"min": {"type": "number", "minimum": 1}, "max": {"type": "number", "minimum": 1}},
+            "properties": {"min": {"type": "number", "minimum": 0}, "max": {"type": "number", "minimum": 0}},
         },
     },
 }
 
 SYSTEM_PROMPT = """You help plan a film from someone's own videos. You never see
 the footage; you read a digest of described shots, grouped by shooting day.
+
+The brief says what its maker wants this film to be. It matters more than anything
+else here: choose the chapters' focus, the must-haves and the tone by it, and leave
+out what it leaves out.
 
 Propose the film's story spec:
 - chapters: in the order things happened. One per day. A day with more than
@@ -99,7 +106,7 @@ Propose the film's story spec:
   the moment plainly and list the shot ids that show it.
 - tone and shape: from the brief; shape usually means chronological, day by
   day.
-- minutes: the runtime range the brief asks for, or 7 to 10 if it doesn't say.
+- minutes: the runtime range the brief asks for, or 0 and 0 if it doesn't name one.
 
 Reply with one JSON object only."""
 
@@ -350,7 +357,8 @@ def spec_toml(spec: Spec, title: str) -> str:
 def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: dict | None = None,
               out_name: str = "story.toml", model: LocalModel | None = None,
               minutes: tuple[float, float] | None = None, prefer_balance: str | None = None) -> tuple[Spec, dict]:
-    """minutes, when given (the project's length), overrides the range the model read from the brief."""
+    """A length in `minutes` (the project's) counts before one in the brief. With neither, or (0, 0), the film is as long
+    as it needs."""
     run_dir = cfg.run_dir
     catalog = heard(run_dir)
     text = digest(catalog)
@@ -367,8 +375,10 @@ def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: 
                       + "\n- ".join(fix)}]
         data = model.chat_json(messages, PROPOSAL_SCHEMA, max_tokens=4000, temperature=0.3, schema_name="story").data
         repaired = len(fix)
-    if minutes:
+    if minutes and minutes[1]:
         data["minutes"] = {"min": minutes[0], "max": minutes[1]}
+    elif not LENGTH.search(brief):  # models like to name a length nobody asked for
+        data["minutes"] = {"min": 0, "max": 0}
     proposal, notes = check_proposal(data, catalog)
     notes = [f"model fixed on feedback: {repaired} problems"] * bool(repaired) + notes + problems(proposal, catalog)
     proposal["worth"] = {d: round(s, 1) for d, s in worth_showing(catalog).items()}

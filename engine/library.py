@@ -46,7 +46,8 @@ create table if not exists sources (
     copy_to text, original text);
 create table if not exists projects (
     id text primary key, title text not null, brief text not null default '',
-    min_minutes real not null default 7, max_minutes real not null default 10, created real not null);
+    min_minutes real not null default 7, max_minutes real not null default 10, created real not null,
+    auto integer not null default 0);
 create table if not exists project_events (
     project_id text not null references projects(id) on delete cascade,
     event_id text not null references events(id) on delete cascade,
@@ -84,6 +85,8 @@ class Library:
         for c in ("copy_to", "original"):  # libraries from before copying
             if c not in columns:
                 self.db.execute(f"alter table sources add column {c} text")
+        if "auto" not in {r["name"] for r in self.db.execute("pragma table_info(projects)")}:  # from before films made themselves
+            self.db.execute("alter table projects add column auto integer not null default 0")
         from engine.footage import Footage
         self.footage = Footage(self)
         from engine.music import Music
@@ -446,11 +449,15 @@ class Library:
         d = self.project_dir(project_id)
         jobs = {r["kind"]: r for r in self.q(
             "select kind, id, state from jobs where target = ? order by id", (project_id,))}  # latest per kind
-        return {**p, "events": events, "events_ready": bool(events) and all(s == "ready" for s in states),
+        return {**p, "auto": bool(p["auto"]), "events": events, "events_ready": bool(events) and all(s == "ready" for s in states),
                 "has_story": (d / "story.toml").exists(), "has_plan": (d / "plan.json").exists(),
                 "has_render": (d / "render" / "plan.mp4").exists(), "poster": self._project_poster(d, events),
                 "undo_steps": len(list((d / "history").glob("plan-*.json"))) if (d / "history").exists() else 0,
                 "jobs": {k: {"id": v["id"], "state": v["state"]} for k, v in jobs.items()}}
+
+    def set_auto(self, project_id: str, on: bool) -> None:
+        """Whether the film goes on by itself until there's a cut (engine.jobs.Runner.go_on)."""
+        self.x("update projects set auto = ? where id = ?", (int(on), project_id))
 
     def update_project(self, project_id: str, **fields) -> dict:
         p = self.project(project_id)

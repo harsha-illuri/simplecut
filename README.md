@@ -8,7 +8,7 @@ cuts them to a song. You don't need to know how to edit.
 
 ![The introduction: a sentence about a weekend on the coast, twelve videos, and the film made from six of them](docs/images/describe.webp)
 
-- **No editing skills needed.** Write a sentence or two, answer a few questions, and watch the first cut.
+- **No editing skills needed.** Write a sentence or two about the film, and SimpleCut makes the first cut by itself.
 - **It does the slow part.** SimpleCut goes through hours of footage in the background, or overnight, and leaves out what's
   shaky, too dark, or filmed in a pocket.
 - **Change anything.** Swap a clip, drag it longer, fix its color, slow it down, open with an animated title, or ask in plain words.
@@ -18,11 +18,19 @@ cuts them to a song. You don't need to know how to edit.
 
 ![Asking for a change in plain words](docs/images/change.webp)
 
+## What your computer needs
+
+- **A Mac** with Apple silicon (M1 or later), **16 GB of memory** and macOS 15 or later, or
+- **a PC** with 64-bit Windows 10 or 11, **16 GB of memory** and **a graphics card with 8 GB**.
+
+With less, the app still opens, but the AI has to run on another computer. You also need about 10 GB of free space for the AI.
+
+**It takes a while, depending on your computer.** On a MacBook with an M5 Pro, an hour of footage takes about half an hour or
+more. A slower computer can take several times as long. You don't have to watch.
+
 ## Install
 
 ### Mac
-
-You need a Mac with Apple silicon (M1 or later) and macOS 15 or later.
 
 1. Download the `.dmg` from the [latest release](https://github.com/harsha-illuri/simplecut/releases/latest), open it, and
    drag SimpleCut to Applications.
@@ -47,8 +55,7 @@ yourself (below).
 
 ### Windows
 
-You need 64-bit Windows 10 or 11, and 2 GB of free space for the app. A graphics card with 8 GB or more lets the AI run on
-the same PC. SimpleCut is new on Windows and has only been tested on one PC, with an NVIDIA card.
+SimpleCut is new on Windows and has only been tested on one PC, with an NVIDIA card.
 
 1. Download the `.exe` from the [latest release](https://github.com/harsha-illuri/simplecut/releases/latest) and open it.
 2. Windows says it protected your PC, because SimpleCut isn't signed with a paid certificate. Click **More info**, then
@@ -61,12 +68,12 @@ SimpleCut, use **Settings › Apps**. Your library and the AI stay in `%LOCALAPP
 
 ### The AI
 
-SimpleCut suggests a model that suits your computer and downloads it for you. You can pause the download and carry on.
+SimpleCut suggests Qwen3.5 9B and downloads it for you. You can pause the download and carry on.
 
 | Your Mac's memory | Your PC | Model | Download |
 | --- | --- | --- | --- |
-| 48 GB or more | 24 GB graphics card, 48 GB of memory | Qwen3.6 35B | 24 GB |
-| 16 GB to 47 GB | 8 GB graphics card, 16 GB of memory | Qwen3.5 9B | 7.5 GB |
+| 16 GB or more | 8 GB graphics card, 16 GB of memory | **Qwen3.5 9B**, good for most films | 7.5 GB |
+| 48 GB or more | 24 GB graphics card, 48 GB of memory | Qwen3.6 35B, if you want it: a little better at choosing moments, but slower | 24 GB |
 | Less than 16 GB | Less than that | Connect another computer (below) | 1 GB |
 
 On a PC with a recent NVIDIA card, 2.1 GB more makes the rest of the analysis use the card too.

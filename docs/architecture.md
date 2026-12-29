@@ -30,9 +30,14 @@ flowchart LR
 4. **Descriptions** (`spike/describe.py`). A vision model sees a few frames of each shot and fills in a fixed form: what
    happens, who and where, how it feels, the best part, and whether it's usable.
 5. **Story and plan** (`spike/story.py`, `spike/plan.py`). The model reads the descriptions and what you asked for,
-   suggests chapters, and picks shots for them. It never sees the videos here, only words.
+   suggests chapters, and picks shots for them. It never sees the videos here, only words. What you asked for outranks
+   everything else in the prompts. A film is as long as it needs to be unless you choose a length or write one.
 6. **Cut and export** (`engine/timeline.py`, `spike/render.py`). Cuts move to the nearest beat (Beat This), the music dips
-   under speech, and ffmpeg cuts the film from your original files.
+   under speech, and ffmpeg cuts the film from your original files. A film can also go out with only its own sound.
+
+A film with a description goes through all of this by itself, up to a first cut to look at. `Runner.make` in `engine/jobs.py`
+queues the next step whenever one finishes, and leaves the film to you when you cancel. Without a description, or when you ask
+for the questions first, the story waits for you.
 
 ## What you do to a clip
 

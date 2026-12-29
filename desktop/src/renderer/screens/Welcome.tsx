@@ -115,15 +115,17 @@ function ChooseAI() {
   const [picked, pick] = useState<string | null>(null), [paint, setPaint] = useState<boolean | null>(null)
   if (!ai || !apps || !machines) return <Panel title={`AI for this ${here.computer}`} data-testid="chooseAI"><p className="note quiet" role="status">Looking for AI on this {here.computer}…</p></Panel>
   const others = machines.filter((m) => m.id !== 'builtin'), fits = ai.vision.filter((m) => m.fits), using = ai.vision.find((m) => m.id === ai.using && m.downloaded), other = others[0]
-  const found = apps.filter((a) => a.state === 'ready' && !a.added), app = found.find((a) => `app:${a.id}` === picked) ?? found[0]
-  const value = picked ?? ai.using ?? (other ? 'other' : app ? `app:${app.id}` : ai.suggested), choice = using ? undefined : fits.find((m) => m.id === value), start = found.find((a) => `app:${a.id}` === value)
+  const found = apps.filter((a) => a.state === 'ready' && !a.added)
+  // the model to suggest, and the best bigger one beside it
+  const offers = found.flatMap((a) => [a.model!, ...a.models.filter((m) => m !== a.model && /9b/i.test(a.model!)).slice(0, 1)].map((model) => ({ value: `app:${a.id}:${model}`, app: a, model })))
+  const value = picked ?? ai.using ?? (other ? 'other' : offers[0]?.value ?? ai.suggested), choice = using ? undefined : fits.find((m) => m.id === value), offer = offers.find((o) => o.value === value), start = offer?.app, model = offer?.model
   const helpers = ai.helpers.filter((h) => !h.downloaded), paints = ai.painter.fits && !ai.painter.downloaded && !painting && (paint ?? true)
   const left = [...helpers, ...(choice ? [choice] : []), ...(paints ? [ai.painter] : [])].reduce((n, x) => n + Math.max(0, x.bytes - x.here), 0)
   const seen = !!using || !!other && value === 'other', needed = ai.helpers.reduce((n, h) => n + h.bytes, 0), all = seen && !helpers.length, trying = !!trial && trial.test === undefined
   const go = async () => {
     if (start) {
       setTrial({ name: start.name })
-      const m = await act<Machine>('POST', `apps/${start.id}`)
+      const m = await act<Machine>('POST', `apps/${start.id}?model=${encodeURIComponent(model!)}`)
       if (!m) { setTrial(null); return }
       pick('other')
       await refreshSlow('machines')
@@ -140,7 +142,7 @@ function ChooseAI() {
         {using ? <Status dot="ready">{using.name} runs on this {here.computer}</Status>
           : <OptionRows label="AI that watches your footage" value={value} onChange={pick} data-testid="pickModel" options={[
             ...(other ? [{ value: 'other', label: `Use ${other.name}`, note: `${other.model} · Already connected${others.length > 1 ? `, with ${others.length - 1} more` : ''}` }] : []),
-            ...found.map((a) => ({ value: `app:${a.id}`, label: `Use ${a.name}`, note: `${a.model} · Already on this ${here.computer}, nothing to download` })),
+            ...offers.map((o) => ({ value: o.value, label: `Use ${o.app.name}`, note: `${o.model} · ${o.model === o.app.model ? `Already on this ${here.computer}, nothing to download` : 'A little better at choosing moments, but slower'}` })),
             ...fits.map((m) => ({ value: m.id, label: m.name, note: `${m.note} · ${bytes(m.bytes)}${m.id === ai.suggested && !found.length && !other ? ` · Suggested for this ${here.computer}` : ''}` }))]} />}</div>
       <div className="stack get-part"><div className="row between"><h3 className="type-control-label">Faces, speech, sounds and beats</h3><Tag>Required</Tag></div>
         {helpers.length ? <p className="note muted">Small helpers for every film · {bytes(needed)}</p> : <Status dot="ready">Downloaded</Status>}</div></>}
@@ -176,6 +178,15 @@ function Trial({ name, test: t }: { name: string; test?: MachineTest | null }) {
   return <Notice kind="success" data-testid="trial">{name} works. It takes about {Math.max(1, Math.round(t.seconds_per_shot))} s for each shot.</Notice>
 }
 
+/** Before anything else: whether this computer can run the AI, and that it takes its time. */
+function Fits() {
+  const ai = useBuiltin(), least = ai && Math.min(...ai.vision.map((m) => m.memory))
+  if (!ai || !least) return null
+  const gb = (n: number) => Math.round(n / 2 ** 30), kind = ai.graphics ? 'graphics memory' : 'memory'
+  return ai.suggested ? <p className="note quiet" data-testid="fits">The AI needs {gb(least)} GB of {kind}, and this {here.computer} has {gb(ai.memory)} GB. Going through your videos can take from minutes to hours, depending on how fast it is and how much you filmed.</p>
+    : <div data-testid="fits"><Notice kind="warning">{ai.supported ? `The AI needs ${gb(least)} GB of ${kind}, and this ${here.computer} has ${gb(ai.memory)} GB.` : `The AI ${needs}.`} You can still use SimpleCut with AI that runs on another computer.</Notice></div>
+}
+
 export function Welcome() {
   const [over, setOver] = useState(false), ai = useBuiltin(), job = useBuiltinJob(), painting = usePainterJob(), machines = useMachines()?.machines
   const done = () => { welcomed.set(true); welcome.set(false) }
@@ -187,9 +198,9 @@ export function Welcome() {
   }
   const pages: TourPage[] = [
     { id: 'welcome', wide: true, title: <><span className="ghost">Describe the film.</span>SimpleCut edits it.</>, picture: <Describe />,
-      body: <p>No editing skills needed. Say what you want in your own words, and get a finished film with music.</p> },
+      body: <><p>No editing skills needed. Say what you want in your own words, and get a finished film with music.</p><Fits /></> },
     { id: 'footage', title: 'Footage: SimpleCut watches it all, so you don’t have to', picture: <Footage />,
-      body: <><p>Put your videos in an event: a trip, a party, a month. SimpleCut goes through every one, writes down what happens and leaves out the bad parts.</p><p>That takes the computer a while, not you. Let it run while you do something else, or overnight.</p></> },
+      body: <><p>Put your videos in an event: a trip, a party, a month. SimpleCut goes through every one, writes down what happens and leaves out the bad parts.</p><p>That takes your computer a while, not you: about half an hour for an hour of footage on a fast one, and several times that on a slower one. Do something else meanwhile.</p></> },
     { id: 'films', title: 'Films: you get a first cut, then say what to change', picture: <Films />,
       body: <><p>Pick the footage and say what the film is about. SimpleCut suggests a story, picks the moments and cuts them to music.</p><p>Every choice is yours to change. Swap a clip, drag it longer, or ask in plain words. Your original videos are never touched.</p></> },
     { id: 'people', title: 'People and music make it yours', picture: <PeopleAndMusic />,

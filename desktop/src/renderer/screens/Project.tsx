@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppBar, Button, menuButton, type Stage } from '../components'
 import { isActive } from '../../shared/jobs'
@@ -63,6 +63,8 @@ export function ProjectWindow({ project: p }: { project: Project }) {
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
   }, [])
+  const making = useRef(false)  // a film that made itself opens its cut, unless the person went elsewhere meanwhile
+  useEffect(() => { if (making.current && p.has_plan && place.get().page === 'story') go({ page: 'cut', clip: cutTimeline.get() }); making.current = !!p.auto && !p.has_plan }, [p.auto, p.has_plan])
   const left = events.map((e) => timeLeft(jobs.find((j) => j.id === e.job))).find(Boolean)
   const [clipNote, setClipNote] = useState<string | null>(null)
   const note = (inClip ? clipNote : null) ?? left ?? (timeline && page !== 'media' && page !== 'analyze' ? `${timecode(timeline.runtime_s)} · ${plural(timeline.clips.length, 'clip')}` : clips ? `${plural(clips, 'clip')} from ${plural(days, 'day')}` : undefined)

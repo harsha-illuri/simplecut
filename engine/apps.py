@@ -23,8 +23,9 @@ from spike.system import MAC, WINDOWS
 TIMEOUT_S = 2.0
 LOAD_S = 300.0  # a big model from a slow disk
 ROOM = 65536  # tokens, as for the built-in AI: planning a long film sends a list of all its shots
-# What we know works, best first, and the least it may weigh on disk in GB: the small ones of a family miss too much.
-GOOD = (("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4", 7))
+# What we know works, first what to suggest, and the least it may weigh on disk in GB: the small ones of a family miss too
+# much. Qwen3.5 9B comes first: it's good enough for most films, in half the time. A bigger one is offered beside it.
+GOOD = (("qwen-?3\\.5[:-]9b", 5), ("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4", 7))
 MOST = 0.75  # of the computer's memory, for the model itself
 APPS = {
     "ollama": {"name": "Ollama", "url": "http://127.0.0.1:11434"},
@@ -96,7 +97,8 @@ def look(app: str, url: str, transport: httpx.BaseTransport | None = None) -> di
     if not good:
         return {**out, "state": "no_model"}
     best = good[0][2]
-    return {**out, "state": "ready", "model": best["model"], "size": best["size"], "thinks": best["thinks"], "models": [m["model"] for _, _, m in good]}
+    return {**out, "state": "ready", "model": best["model"], "size": best["size"], "models": [m["model"] for _, _, m in good],
+            "think": [m["model"] for _, _, m in good if m["thinks"]]}
 
 
 def find(transport: httpx.BaseTransport | None = None) -> list[dict]:
@@ -135,21 +137,24 @@ def roomy(url: str, model: str, transport: httpx.BaseTransport | None = None) ->
         return mine
 
 
-def connect(settings, app: str, transport: httpx.BaseTransport | None = None) -> dict:
-    """Put an app's best model to work. The same machine when it was already added."""
+def connect(settings, app: str, model: str | None = None, transport: httpx.BaseTransport | None = None) -> dict:
+    """Put an app's model to work: the one named, or the one we suggest. The same machine when it was already added."""
     a = look(app, _addresses().get(app, ""), transport)
     if not a or a["state"] != "ready":
         raise ValueError(f"{APPS[app]['name']} isn't ready. Open it and try again")
     for m in settings.machines():
         if at(m["url"]) == a["url"]:
             return m
-    model = a["model"]
+    if model and model not in a["models"]:
+        raise ValueError(f"{a['name']} doesn't have {model} any more")
+    model = model or a["model"]
+    thinks = model in a["think"]
     if app == "ollama":
         try:
             model = roomy(a["url"], model, transport)
         except httpx.HTTPError:
             raise ValueError("Ollama couldn't start its model. Try again, or download SimpleCut's own AI") from None
-    return settings.add_machine({"name": a["name"], "url": a["url"], "model": model, "extra": {"reasoning_effort": "none"} if a["thinks"] and app == "ollama" else {}})
+    return settings.add_machine({"name": a["name"], "url": a["url"], "model": model, "extra": {"reasoning_effort": "none"} if thinks and app == "ollama" else {}})
 
 
 def at(url: str) -> str:

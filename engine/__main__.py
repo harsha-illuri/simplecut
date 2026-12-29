@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("title")
     s.add_argument("--events", nargs="+", required=True, help="event names, in order")
     s.add_argument("--brief", help="brief text file")
-    s.add_argument("--minutes", nargs=2, type=float, default=(7, 10), metavar=("MIN", "MAX"))
+    s.add_argument("--minutes", nargs=2, type=float, default=(0, 0), metavar=("MIN", "MAX"))
     s.add_argument("--music", required=True, help="music track")
     s.add_argument("--music-level", type=float, default=0.3)
     s.add_argument("--new-story", action="store_true", help="propose the story again even if one exists")

@@ -17,7 +17,7 @@ export function Home() {
     <section className="stack" style={{ gap: 18 }}>
       <div className="row between"><h2 className="type-panel-title">{projects.length ? 'Continue editing' : 'No films yet'}</h2>
         <Button size="sm" variant="ghost" flush="end" icon="plus" data-testid="newProject" onClick={() => newProject.set(true)}>New film…</Button></div>
-      {!projects.length && <p className="quiet">Say what the film is about above, and SimpleCut makes a first cut once its footage is analyzed.</p>}
+      {!projects.length && <p className="quiet">Say what the film is about above, and SimpleCut makes the first cut by itself.</p>}
       <div className="films">{newest.map((p) => <Film key={p.id} project={p} />)}</div>
     </section>
   </div>
@@ -29,7 +29,7 @@ function Film({ project: p }: { project: Project }) {
   const events = useEvents(), job = useJobs().find((j) => j.target === p.id)
   const length = useTimeline(p)?.runtime_s
   const [words, dot]: [string, Dot] = job ? [`${KIND[job.kind] ?? capital(job.kind)} ${Math.floor(fraction(job) * 100)}%`, 'working']
-    : !p.events_ready ? ['Waiting for analysis', 'idle'] : p.has_render ? ['Exported', 'ready'] : p.has_plan ? ['Ready to review', 'attention'] : [p.has_story ? 'Story ready' : 'Ready', 'ready']
+    : p.auto && !p.has_plan ? [p.events_ready ? 'Making the film' : 'Watching the footage', 'working'] : !p.events_ready ? ['Waiting for analysis', 'idle'] : p.has_render ? ['Exported', 'ready'] : p.has_plan ? ['Ready to review', 'attention'] : [p.has_story ? 'Story ready' : 'Ready', 'ready']
   const names = p.events.map((id) => events.find((e) => e.id === id)?.name).filter(Boolean).join(', ')
   const remove = async () => {
     if (await confirm({ title: `Delete “${p.title}”?`, note: 'Its story and its cut go. Your footage and its analysis stay.', action: 'Delete film', danger: true })) await act('DELETE', `projects/${p.id}`)
@@ -42,10 +42,14 @@ function Film({ project: p }: { project: Project }) {
 // MARK: starting one
 
 async function start(title: string, events: string[], brief: string, low: number, high: number): Promise<boolean> {
-  const made = await act<Project>('POST', 'projects', { title, events, brief, min_minutes: low, max_minutes: high })
+  const made = await act<Project>('POST', 'projects', { title, events, brief, min_minutes: low, max_minutes: high, auto: !!brief.trim() })
   if (made) openProject(made.data)
   return !!made
 }
+
+/** Under the box for the description: what it's for, and what happens next. */
+export const BRIEF_HELP = 'These words matter most. The AI goes by them when it plans the story and picks the moments, so say who and what the film is about, and what to leave out.'
+const next = (brief: string, notReady: boolean) => !brief.trim() ? BRIEF_HELP : `SimpleCut does the rest: ${notReady ? 'it goes through the footage, ' : 'it '}plans the story and makes a first cut. You can change all of it afterwards.`
 
 /** The length and events a new film starts with: the first event that's ready, and what Settings › New films says. */
 function useStart(events: FootageEvent[]) {
@@ -54,7 +58,7 @@ function useStart(events: FootageEvent[]) {
   const [length, setLength] = useState<[number, number] | null>(null)
   const ready = events.find((e) => e.analysis === 'ready')
   const chosen = (picked ?? (ready ? [ready.id] : [])).filter((id) => events.some((e) => e.id === id))
-  const [low, high] = length ?? (film?.auto_length ? [0, 0] : null) ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
+  const [low, high] = length ?? ((film?.auto_length ?? true) ? [0, 0] : null) ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
   const toggle = (id: string, on: boolean) => setPicked(events.map((e) => e.id).filter((x) => x === id ? on : chosen.includes(x)))
   return { chosen, toggle, low, high, setLength, notReady: chosen.length > 0 && events.some((e) => chosen.includes(e.id) && e.analysis !== 'ready') }
 }
@@ -95,7 +99,7 @@ function StartFilm({ events }: { events: FootageEvent[] }) {
         <h2 className="type-control-label">How long?</h2><Length low={low} high={high} onChange={setLength} />
       </Popover>
     </Composer>
-    {notReady && <p className="note quiet">The film starts once its footage is analyzed.</p>}
+    {!!events.length && <p className="note quiet" data-testid="briefHelp">{next(brief, notReady)}</p>}
   </div>
 }
 
@@ -112,7 +116,7 @@ export function NewProjectSheet({ onClose }: { onClose: () => void }) {
     <div className="field"><span className="label">Events</span><div>{events.map((e) => <EventLine key={e.id} event={e} checked={chosen.includes(e.id)} onChange={(on) => toggle(e.id, on)} />)}</div></div>
     <TextArea label="What is this film about?" value={brief} onChange={setBrief} rows={3} data-testid="projectBrief" />
     <div className="field"><span className="label">Length</span><Length low={low} high={high} onChange={setLength} /></div>
-    {notReady && <Notice>The film starts once its events are analyzed.</Notice>}
+    <p className="note quiet">{next(brief, notReady)}</p>
   </Sheet>
 }
 

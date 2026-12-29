@@ -275,6 +275,18 @@ def test_real_stages_on_the_fixtures(lib, media):
     first = Path(job["stages"][-1]["summary"]["saved"])
     assert first.name == "Fixture film 2.mp4"  # never over the first export
 
+    # with no music at all: the film's own sound, levelled like any other
+    assert not lib.music.set_project_music(proj["id"], tracks={"*": None})["ready"]
+    silent = runner.project_job("render", proj["id"])
+    runner.run_until_idle()
+    silent = runner.job(silent["id"])
+    assert silent["state"] == "done", silent["error"]
+    assert silent["stages"][-1]["summary"]["tracks"] == 0
+    own = Path(silent["stages"][-1]["summary"]["saved"])
+    assert float(ff.loudness("-i", own, "-af", "loudnorm=print_format=json", "-f", "null", "-")["input_i"]) > -40
+    own.unlink()
+    lib.music.use_suggestion(proj["id"])
+
     # the timeline is the cut as that export made it: the same clips, snaps and length
     from engine.timeline import timeline
     tl = timeline(lib, proj["id"])
@@ -491,6 +503,59 @@ def test_project_jobs_need_analysed_events_and_a_story(lib, footage):
     assert lib.project(p["id"])["jobs"]["render"]["state"] == "done"
 
 
+def steps_that_write(lib, log):
+    """Fake stages that leave behind what the real ones do."""
+    def stage(name):
+        def run(cfg, target, lb, options=None):
+            log.append(name)
+            if name in ("story", "plan"):
+                (lb.project_dir(target["id"]) / {"story": "story.toml", "plan": "plan.json"}[name]).write_text('' if name == "story" else '{"chapters": []}', encoding="utf-8")
+            return {}
+        return run
+    return {k: stage(k) for k in ("ingest", "shots", "audio", "faces", "describe", "assemble", "story", "plan", "title")}
+
+
+def test_a_film_with_a_description_makes_itself(lib, footage):
+    e, log = lib.create_event("Trip"), []
+    lib.add_sources(e["id"], [str(footage)])
+    runner = Runner(lib, steps_that_write(lib, log), keep_awake=False)
+    c = client(lib, runner)
+    quiet = c.post("/projects", json={"title": "No words", "events": [e["id"]], "auto": True}).json()
+    assert not quiet["auto"] and not runner.jobs(), "it asks what the film is about first"
+    assert c.post(f"/projects/{quiet['id']}/make").status_code == 409
+    p = c.post("/projects", json={"title": "Film", "events": [e["id"]], "brief": "The dogs by the lake", "auto": True}).json()
+    assert p["auto"] and [j["kind"] for j in runner.jobs()] == ["analyze"] and (p["min_minutes"], p["max_minutes"]) == (0, 0)
+    runner.run_until_idle()
+    p = lib.project(p["id"])
+    assert p["has_plan"] and not p["auto"] and [j["kind"] for j in runner.jobs()] == ["analyze", "story", "plan", "title"]
+    assert not lib.project(quiet["id"])["has_story"], "the other film from this footage waits for its person"
+
+
+def test_a_film_that_makes_itself_stops_when_told_or_when_a_step_fails(lib):
+    e, log = fake_workspace(lib, "Trip"), []
+    stages = steps_that_write(lib, log)
+
+    def fails(cfg, t, lb, o=None):
+        raise RuntimeError("no")
+    runner = Runner(lib, {**stages, "story": fails}, keep_awake=False)
+    p = lib.create_project("Film", [e["id"]], "The dogs", 0, 0)
+    runner.make(p["id"])
+    runner.run_until_idle()
+    assert [j["state"] for j in runner.jobs() if j["kind"] == "story"] == ["failed"], "tried once"
+    assert lib.project(p["id"])["auto"], "so the app can offer another try"
+    runner.stages["story"] = stages["story"]
+    runner.make(p["id"])
+    runner.cancel(next(j["id"] for j in runner.jobs(active_only=True)))
+    assert not lib.project(p["id"])["auto"]
+    runner.run_until_idle()
+    assert not lib.project(p["id"])["has_story"]
+    runner.make(p["id"])
+    assert not runner.stop_making(p["id"])["auto"] and not runner.jobs(active_only=True)
+    runner.make(p["id"])
+    runner.run_until_idle()
+    assert lib.project(p["id"])["has_plan"]
+
+
 def test_api_projects(lib):
     e = fake_workspace(lib, "Trip")
     runner = Runner(lib, {k: (lambda cfg, t, lb, o=None: {}) for k in ("assemble", "story")}, keep_awake=False)
@@ -502,7 +567,7 @@ def test_api_projects(lib):
     assert c.get(f"/projects/{pid}/story").json() is None
     assert c.post(f"/projects/{pid}/plan").status_code == 409  # no story yet
     assert c.post(f"/projects/{pid}/story").json()["kind"] == "story"
-    assert c.patch(f"/projects/{pid}", json={"min_minutes": 3}).json()["min_minutes"] == 3
+    assert c.patch(f"/projects/{pid}", json={"min_minutes": 3, "max_minutes": 5}).json()["min_minutes"] == 3
     assert [p["id"] for p in c.get("/projects").json()] == [pid]
     assert c.put(f"/projects/{pid}/story/answers", json={"answers": {}}).status_code == 409
     assert [t["id"] for t in c.get(f"/projects/{pid}/takes").json()] == ["T001", "T002"]
