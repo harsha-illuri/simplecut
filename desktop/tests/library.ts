@@ -14,6 +14,8 @@ export class Library {
   errors: string[] = []
   /** Where to look for a newer version; nowhere unless a test says so. */
   updates = ''
+  /** Where Ollama and LM Studio would answer; nowhere unless a test says so, whatever this computer has. */
+  apps: Record<string, string> = {}
   readonly root = mkdtempSync(join(tmpdir(), 'simplecut-app-'))
   readonly library = join(this.root, 'library')
 
@@ -28,7 +30,7 @@ export class Library {
     const packed = process.env.SIMPLECUT_APP  // the program inside an installable app, which finds the engine by itself
     this.app = await _electron.launch({ ...(packed ? { executablePath: packed, args: [] } : { args: ['.'] }), cwd: desktop, colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1',
       SIMPLECUT_USER_DATA: join(this.root, 'user'), ...(packed ? {} : { SIMPLECUT_ENGINE_DIR: repo }), SIMPLECUT_LIBRARY: this.library, SIMPLECUT_PORT: String(20000 + Math.floor(Math.random() * 29000)),
-      SIMPLECUT_CONFIG: join(this.root, 'no-local.toml'), SIMPLECUT_ENDPOINT: 'a-machine-that-is-gone', SIMPLECUT_OPENVERSE_FAKE: '1', SIMPLECUT_UPDATES: this.updates, SIMPLECUT_MODELS_FAKE: '1', SIMPLECUT_MEMORY_FAKE: '32', SIMPLECUT_MODELS: join(this.root, 'models'), SIMPLECUT_UITEST_FOOTAGE: join(repo, 'tests/fixtures/media/trip') } as Record<string, string> })
+      SIMPLECUT_CONFIG: join(this.root, 'no-local.toml'), SIMPLECUT_ENDPOINT: 'a-machine-that-is-gone', SIMPLECUT_OPENVERSE_FAKE: '1', SIMPLECUT_UPDATES: this.updates, SIMPLECUT_MODELS_FAKE: '1', SIMPLECUT_LOCAL_APPS: JSON.stringify(this.apps), SIMPLECUT_MEMORY_FAKE: '32', SIMPLECUT_MODELS: join(this.root, 'models'), SIMPLECUT_UITEST_FOOTAGE: join(repo, 'tests/fixtures/media/trip') } as Record<string, string> })
     this.page = await this.app.firstWindow()
     this.watch(this.page)
     if (!welcome) {

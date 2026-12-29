@@ -38,6 +38,7 @@ granted); the Host check defeats DNS rebinding.
     POST   /jobs/{id}/pause | resume | cancel
     GET    /jobs/stream                 server-sent events: the active jobs whenever anything changes
     GET    /settings   PATCH /settings  everything in Settings except machines
+    GET    /apps                       Ollama and LM Studio on this computer; POST /apps/{id} puts one to work
     GET    /machines [?fresh]           each machine's status, and the one work goes to
     POST   /machines {name, url, model, remote?}   PATCH /machines/{id}   DELETE /machines/{id}
     PUT    /machines/order {ids}        PUT /machines/{id}/key {key}: held in memory, never written
@@ -84,7 +85,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from engine import __version__, color, openings, steady, titles
+from engine import __version__, apps, color, openings, steady, titles
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.music import MusicError
@@ -320,6 +321,16 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.get("/machines", dependencies=deps)
     def machines(fresh: bool = False):
         return lib.machines.list(fresh)
+
+    @app.get("/apps", dependencies=deps)
+    def local_apps():
+        """Ollama and LM Studio on this computer, and the model of theirs that suits SimpleCut best."""
+        have = {apps.at(m["url"]) for m in lib.settings.machines()}
+        return [{**a, "added": a["url"] in have} for a in apps.find()]
+
+    @app.post("/apps/{app_id}", status_code=201, dependencies=deps)
+    def use_app(app_id: Literal["ollama", "lmstudio"]):
+        return call(apps.connect, lib.settings, app_id)
 
     @app.post("/machines", status_code=201, dependencies=deps)
     def add_machine(body: NewMachine):
@@ -644,6 +655,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.get("/projects/{pid}/titles", dependencies=deps)
     def last_titles(pid: str):
         return call(lib.last_titles, pid)
+
+    @app.post("/projects/{pid}/chapters", status_code=201, dependencies=deps)
+    def suggest_chapters(pid: str):
+        return call(runner.project_job, "chapters", pid)
+
+    @app.get("/projects/{pid}/chapters", dependencies=deps)
+    def last_chapters(pid: str):
+        return call(lib.last_chapters, pid)
 
     @app.post("/projects/{pid}/songs", status_code=201, dependencies=deps)
     def suggest_songs(pid: str):

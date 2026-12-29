@@ -317,8 +317,8 @@ def run_describe(cfg: Config, ctx: Context, endpoint_name: str | None = None, *,
     return out
 
 
-def load_catalog(run_dir: Path, usable_only: bool = True) -> list[dict]:
-    recs = [json.loads(l) for l in read_text(run_dir / "catalog.jsonl").splitlines() if l.strip()]
+def load_catalog(run_dir: Path, usable_only: bool = True, name: str = "catalog.jsonl") -> list[dict]:
+    recs = [json.loads(l) for l in read_text(run_dir / name).splitlines() if l.strip()]
     if usable_only:
         recs = [r for r in recs if r.get("desc") and r["desc"]["usable"]]
     return recs

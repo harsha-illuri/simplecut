@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Button, Icon, Notice, Panel, Picture, PictureButton } from '../components'
-import { isActive } from '../../shared/jobs'
-import type { ClipTitle, Job, Project, TitleOffer, TitleOffers } from '../../shared/types'
+import { errorText, isActive } from '../../shared/jobs'
+import type { ChapterOffers, ClipTitle, Job, Plan, Project, TitleOffer, TitleOffers } from '../../shared/types'
 import { act, refresh, useData, useProjectJob, useSettings } from '../app/api'
 import { signal } from '../app/signal'
 import { bytes, capital } from '../app/words'
@@ -27,13 +27,26 @@ export function TitleTile({ title: t, painting, selected, disabled, onClick, ...
     <Picture src={titlePicture(t)} />{coming && <span className="title-wait"><Icon name="suggest" size={16} />Painting…</span>}{selected && <span className="title-chosen"><Icon name="check" size={16} /></span>}</PictureButton>
 }
 
-/** What the picture AI adds, for someone who doesn't have it: there's room for it here, and it can be had with one press. */
+/** A card for every chapter, with words and a picture of its own. They go into the film at once with ready-made pictures, and
+ *  get their painted ones together when the last is done. */
+export function ChapterCards({ project: p, plan, busy }: { project: Project; plan: Plan; busy: boolean }) {
+  const ai = useBuiltin(), thinking = isActive(useProjectJob(p, 'chapters')), job = useProjectJob(p, 'chapters'), painting = isActive(useProjectJob(p, 'paint'))
+  const made = useData<ChapterOffers | null>(`projects/${p.id}/chapters`, { every: painting || thinking ? 1500 : undefined })?.cards ?? [], left = painting ? made.filter((c) => c.paint).length : 0
+  if (plan.chapters.length < 2) return null
+  return <>{left > 0 ? <p className="note quiet" role="status" data-testid="cardsNote">Painting {made.length - left + 1} of {made.length} chapter cards. They change together when the last is done.</p>
+    : thinking ? <p className="note quiet" role="status" data-testid="cardsNote">Thinking of a card for each chapter…</p>
+      : <p className="note muted">Your AI can give every chapter a card with its own words and picture{ai?.painter.downloaded ? ', painted from what’s in it' : ''}.</p>}
+    {job?.state === 'failed' && <Notice kind="error">No cards came back: {errorText(job)}.</Notice>}
+    <div className="row"><Button size="sm" icon="suggest" disabled={busy || thinking || left > 0} data-testid="chapterCards" onClick={() => act('POST', `projects/${p.id}/chapters`)}>{made.length ? 'Make the cards again' : 'Make a card for each chapter'}</Button></div></>
+}
+
+/** What the Titles AI adds, for someone who doesn't have it: there's room for it here, and it can be had with one press. */
 export function PaintOffer({ project: p }: { project: Project }) {
   const ai = useBuiltin(), job = usePainterJob(), allowed = useSettings()?.allow_downloads !== false
   if (!ai?.painter.fits || ai.painter.downloaded) return null
-  if (job) return <div className="paint-offer" data-testid="paintOffer"><p className="note muted">SimpleCut will paint titles for this film when the picture AI is here.</p><Downloading job={job} /></div>
+  if (job) return <div className="paint-offer" data-testid="paintOffer"><p className="note muted">SimpleCut will paint titles for this film when the Titles AI is here.</p><Downloading job={job} /></div>
   return <div className="paint-offer" data-testid="paintOffer"><p className="type-control-label">Pictures painted for this film</p>
-    <p className="note muted">Get the picture AI, and SimpleCut paints titles from what’s in your film. It runs on this computer, like the rest.</p>
+    <p className="note muted">Get the Titles AI, and SimpleCut paints titles from what’s in your film. It runs on this computer, like the rest.</p>
     {ai.painter.problem && <p className="note muted">{capital(ai.painter.problem)}</p>}
     <div className="row"><Button size="sm" icon="import" disabled={!allowed} title={allowed ? undefined : 'Downloads are turned off in Settings › Privacy'} data-testid="getPainter" onClick={() => download({ painter: true, film: p.id })}>Download {bytes(ai.painter.bytes - ai.painter.here)}</Button></div></div>
 }

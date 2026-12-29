@@ -2,7 +2,7 @@ import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import type { EngineState } from '../../main/engine'
 import type { Reply } from '../../main/engine'
 import { isActive } from '../../shared/jobs'
-import type { AppSettings, EventSummary, FootageEvent, Job, MachineList, Person, Project, Track } from '../../shared/types'
+import type { LocalApp, AppSettings, EventSummary, FootageEvent, Job, MachineList, Person, Project, Track } from '../../shared/types'
 import { signal } from './signal'
 
 /**
@@ -122,6 +122,8 @@ export const usePeople = (): Person[] => useData<Person[]>('people') ?? []
 export const useTracks = (): Track[] => useData<Track[]>('music') ?? []
 export const useSettings = (): AppSettings | undefined => useData<AppSettings>('settings')
 export const useSummary = (event?: string): EventSummary => useData<EventSummary>(event ? `events/${event}/summary` : null) ?? {}
+/** Ollama and LM Studio on this computer. Asked again every so often while someone may be opening one. */
+export const useLocalApps = (every?: number): LocalApp[] | undefined => useData<LocalApp[]>('apps', { quiet: true, every })
 export const useMachines = (): MachineList | undefined => useData<MachineList>('machines', { slow: true, quiet: true, every: 60_000 })
 
 // MARK: pictures

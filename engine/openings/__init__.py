@@ -101,6 +101,8 @@ def simpler(key: str) -> dict:
     at most two of its pieces, peeking in from the edges. A piece that would reach the words is moved out until it doesn't."""
     import cv2
     t, small = themes()[key], 16
+    if key in _own and not t["parts"]:  # a painting that stayed whole: its words go where it was left empty
+        return {**t, "rest": 0.5, "air": None}
     W, H = ART_W // small, ART_H // small
     words = slice(int(H * 0.3), int(H * 0.72)), slice(int(W * 0.17), int(W * 0.83))
     found = []

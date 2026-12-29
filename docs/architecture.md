@@ -47,8 +47,13 @@ Each clip in `plan.json` can carry `color`, `frame`, `speed`, `steady` and `titl
   painted once and shipped as pictures. The engine moves them and streams the frames: to a small video for the player, and to
   ffmpeg at the film's own size for the export. The words come out on a beat. `engine/wording.py` suggests words, from the
   same descriptions the plan uses.
+- **AI apps already here** (`engine/apps.py`). Ollama and LM Studio are asked on 127.0.0.1 for their models. One is offered when it
+  sees pictures, fits in memory and belongs to a family known to fill in SimpleCut's forms. Models Ollama runs on its makers'
+  servers are left out everywhere.
+- **Chapter cards** come from one request for all chapters (`run_chapters` in `engine/wording.py`). They go into the film at once
+  with ready-made pictures. The painted ones replace them together, as one change that can be undone.
 - **Painted titles** (`engine/painter.py`). After a cut, a job asks the AI for three titles, and what to paint for each when the
-  picture AI is there. stable-diffusion.cpp paints one picture per process, so its memory is free again after each. `engine/openings/pieces.py`
+  Titles AI is there. stable-diffusion.cpp paints one picture per process, so its memory is free again after each. `engine/openings/pieces.py`
   cuts the picture into pieces that move, or leaves it whole when it has no plain background. A painted title is a theme like the
   others, kept in the library's `titles` folder. Painting goes ahead of an analysis and stops for anything someone waits for.
 - **Steadying** (`engine/steady.py`) is vid.stab, through ffmpeg. The player shows a steadied copy of those few seconds.

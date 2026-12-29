@@ -395,7 +395,7 @@ test('suggested titles from an AI that has to start up first: it says so, and th
   })
 })
 
-test('titles to open the film with: thought of beside the storyboard, painted once the picture AI is here, and one press to use', async () => {
+test('titles to open the film with: thought of beside the storyboard, painted once the Titles AI is here, and one press to use', async () => {
   const names = ['Salt and sand', 'Down by the water', 'One long day']
   const paint = (i: number) => ({ things: `A red bucket at the bottom left, ${i} shells at the bottom right.`, background: 'deep blue', style: 'paper', letters: 'bold', air: 'none' })
   await withAI((asked) => ({ titles: names.map((title, i) => ({ title, note: '', picture: 'beach', ...(JSON.stringify(asked).includes('"letters"') ? { paint: paint(i) } : {}) })) }), async () => {
@@ -427,6 +427,37 @@ test('titles to open the film with: thought of beside the storyboard, painted on
     await expect(id('titleTheme')).toContainText('Salt and sand')
     await lib.page.waitForTimeout(1500)
     await shot('own-title')
+  })
+})
+
+test('a card of its own for each chapter: there at once, painted together later, and all off again', async () => {
+  const names = ['First light', 'The long way home']
+  await withAI((asked) => { const paint = JSON.stringify(asked).includes('"letters"')
+    return { ...(paint ? { style: 'paper', letters: 'playful' } : {}), cards: names.map((title, chapter) => ({ chapter, title, note: '', picture: 'beach', ...(paint ? { paint: { things: 'A red bucket at the bottom left, a shell at the right.', background: 'deep blue' } } : {}) })) } }, async () => {
+    await lib.openCut()
+    await expect(id('chapterCards')).toHaveText('Make a card for each chapter')
+    await id('chapterCards').click()
+    await expect(id('chapterNames-card')).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 })
+    await expect(id('cardTheme')).toContainText('Beach')
+    await id('ideasSuggest').scrollIntoViewIfNeeded()
+    await id('getPainter').click()
+    await expect(id('paintOffer')).toHaveCount(0, { timeout: 40_000 })
+    await id('chapterCards').click()
+    await expect(id('cardsNote')).toContainText('Painting', { timeout: 30_000 })
+    await id('chapterCards').scrollIntoViewIfNeeded()
+    await shot('cards-painting')
+    await expect(id('cardTheme')).toContainText('One each', { timeout: 60_000 })
+    await expect(id('cardsNote')).toHaveCount(0)
+    await id('cardTheme').scrollIntoViewIfNeeded()
+    await shot('cards-painted')
+    await id('clip-T001.01').dblclick()
+    await id('lane-opening-1.0').click()
+    await expect(id('titleText')).toHaveValue('The long way home')
+    await lib.page.waitForTimeout(1500)
+    await shot('cards-timeline')
+    await tab('title')
+    await id('chapterNames-off').click()
+    await expect(id('lane-opening-1.0')).toHaveCount(0)
   })
 })
 

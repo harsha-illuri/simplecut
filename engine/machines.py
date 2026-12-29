@@ -15,6 +15,7 @@ import httpx
 
 from spike.config import NonLocalEndpointError, check_endpoint
 
+from engine.apps import ROOM, at, elsewhere, room
 from engine.settings import BUILTIN
 
 CACHE_S = 30.0
@@ -48,6 +49,7 @@ def probe(url: str, *, remote: bool = False, key: str | None = None, timeout: fl
                     return {"answers": False, "models": [], "error": "auth" if code in (401, 403) else "http",
                             "detail": f"HTTP {code}", "seconds": round(time.monotonic() - t0, 2)}
                 models = [m.get("name") for m in r2.json().get("models", []) if m.get("name")]
+            models = [m for m in models if not elsewhere(m)]  # "this Mac" wouldn't be true of them
     except (httpx.HTTPError, ValueError) as e:
         return {"answers": False, "models": [], "error": "unreachable", "detail": type(e).__name__,
                 "seconds": round(time.monotonic() - t0, 2)}
@@ -151,7 +153,9 @@ class Machines:
                     return self._call(out, replace(self.settings.endpoint(m), url=run.url, api_key=run.key))
             except LlamaError as e:
                 return {**out, "error": "model_failed", "detail": str(e)}
-        return self._call(out, self.settings.endpoint(m))
+        out = self._call(out, self.settings.endpoint(m))
+        got = room(at(m["url"]), m["model"], self.transport) if out["seconds_per_shot"] and m["where"] != "outside" else None
+        return {**out, "room": got, "short": got is not None and got < ROOM // 2}
 
     def _call(self, out: dict, endpoint) -> dict:
         from spike.llm import LocalModel, ModelError, image_part

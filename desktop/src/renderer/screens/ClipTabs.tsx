@@ -7,7 +7,7 @@ import { alone, lookOf } from '../app/film'
 import { chapterTitle } from '../app/words'
 import { begins, CARD_READS, OPENING_READS, type Pos, type Shared } from './Cut'
 import { TakeLut } from './Luts'
-import { PaintOffer, titlePicture, useOffers } from './Titles'
+import { ChapterCards, PaintOffer, titlePicture, useOffers } from './Titles'
 
 /** What can be done to one clip's picture: its color, its framing and speed, and words over it. Dragging a slider shows
  * at once in the film; letting go saves it. */
@@ -129,16 +129,18 @@ export function ThemeSheet({ value, plain, onChoose, onClose }: { value?: string
 }
 
 /** Every chapter's name at once: over its first clip, or on a card before it. Beside the storyboard, and with a clip's title. */
-export function ChapterNames({ plan, edit, busy, label = 'Chapter names' }: Pick<Shared, 'plan' | 'edit' | 'busy'> & { label?: string }) {
+export function ChapterNames({ project, plan, edit, busy, label = 'Chapter names' }: Pick<Shared, 'project' | 'plan' | 'edit' | 'busy'> & { label?: string }) {
   const themes = useThemes(), [choosing, setChoosing] = useState(false)
   // the film's own opening stands in for its first chapter's name
   const firsts = plan.chapters.flatMap((c, i) => c.slots[0] && !(i === 0 && c.slots[0].title?.place === 'opening') ? [c.slots[0].title] : [])
   const opening = plan.chapters[0]?.slots[0]?.title, cards = firsts.filter((t) => t?.place === 'card'), theme = cards[0]?.theme ?? (opening?.place === 'opening' ? opening.theme : undefined)
+  const several = new Set(cards.map((t) => t?.theme)).size > 1
   const names = !firsts.length || !firsts.every(Boolean) ? 'off' : cards.length ? 'card' : 'corner'
   const show = (to: string) => { if (to === 'off') void edit({ op: 'titles', on: false }); else if (to === 'card' && !theme) setChoosing(true); else void edit({ op: 'titles', on: true, place: to as 'corner' | 'card', ...(to === 'card' && { theme }) }) }
   return <><div className="field"><span className="label">{label}</span><SegmentedControl label={label} value={names} options={[{ value: 'off', label: 'Off' }, { value: 'corner', label: 'On clips' }, { value: 'card', label: 'Cards' }]} data-testid="chapterNames" onChange={show} /></div>
-    {names === 'card' && <div className="row nowrap"><span className="pic theme-now"><Picture src={themePicture(theme)} /></span><span className="grow clip-text soft" data-testid="cardTheme">{named(themes, theme)}</span><Button size="sm" disabled={busy} data-testid="cardThemeChange" onClick={() => setChoosing(true)}>Change</Button></div>}
-    {choosing && <ThemeSheet value={theme} plain={false} onClose={() => setChoosing(false)} onChoose={(t) => { setChoosing(false); if (t) void edit({ op: 'titles', on: true, place: 'card', theme: t }) }} />}</>
+    {names === 'card' && <div className="row nowrap"><span className="pic theme-now"><Picture src={themePicture(theme)} /></span><span className="grow clip-text soft" data-testid="cardTheme">{several ? 'One each' : named(themes, theme)}</span><Button size="sm" disabled={busy} data-testid="cardThemeChange" onClick={() => setChoosing(true)}>Change</Button></div>}
+    <ChapterCards project={project} plan={plan} busy={busy} />
+    {choosing && <ThemeSheet value={several ? undefined : theme} plain={false} onClose={() => setChoosing(false)} onChoose={(t) => { setChoosing(false); if (t) void edit({ op: 'titles', on: true, place: 'card', theme: t }) }} />}</>
 }
 
 /** An AI on another machine may have to load first, and that takes longer than the answer. */
@@ -192,7 +194,7 @@ export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels)
       {apart ? <p className="note quiet">{opening ? '' : 'The simple version, for a chapter. '}Plays before this clip and adds {t.seconds} s to the film.</p> : t.seconds > at.length && <Notice>The clip is {at.length.toFixed(1)} s long, so the title ends with it.</Notice>}
       <span className="grow" /><Button wide variant="danger" icon="trash" disabled={busy} data-testid="titleRemove" onClick={() => void edit({ op: 'title', ...pos, text: '' }, pos)}>Remove the title</Button></>
       : <div className="row"><Button size="sm" icon="title" disabled={busy} data-testid="titleOpening" onClick={() => setChoosing('opening')}>See all {themes.length || ''} titles…</Button><p className="note quiet">Or type above: the words fade in over this clip.</p></div>}
-    <ChapterNames plan={plan} edit={edit} busy={busy} label="Names of all chapters" />
+    <ChapterNames project={p} plan={plan} edit={edit} busy={busy} label="Names of all chapters" />
     {choosing && <ThemeSheet value={t?.theme} plain={choosing === 'over'} onChoose={choose} onClose={() => setChoosing(null)} />}
   </>
 }

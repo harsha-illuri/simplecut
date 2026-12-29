@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Button, Checkbox, Icon, IconButton, menuButton, More, NavItem, Notice, OptionRows, Panel, SegmentedControl, Select, SettingRow, ShareBar, ShareKey, Sheet, Slider, Status, Stepper, Tag, TextField, type Dot } from '../components'
 import type { IconName } from '../design/icons'
 import type { Appearance } from '../../main/appearance'
-import type { AppSettings, Machine, MachineCheck, MachineList, MachineTest, MusicFolder, OnlineStatus, Privacy, SettingsPane, Storage } from '../../shared/types'
-import { act, ask, engine, queries, refresh, refreshSlow, say, useData, useMachines, usePeople, useSettings } from '../app/api'
+import type { AppSettings, LocalApp, Machine, MachineCheck, MachineList, MachineTest, MusicFolder, OnlineStatus, Privacy, SettingsPane, Storage } from '../../shared/types'
+import { act, ask, engine, queries, refresh, refreshSlow, say, useData, useLocalApps, useMachines, usePeople, useSettings } from '../app/api'
 import { confirm } from '../app/state'
 import { updates } from '../app/Updates'
 import { BuiltinPanel, useBuiltin } from './BuiltinAI'
@@ -72,6 +72,8 @@ const machines = async () => { try { queries.setQueryData(['slow', 'machines'], 
 function Machines() {
   const builtin = useBuiltin(), all = useMachines()?.machines ?? [], [sheet, setSheet] = useState<Machine | 'new' | null>(null), [tests, setTests] = useState<Record<string, MachineTest | 'testing' | undefined>>({}), [dragged, setDragged] = useState<string | null>(null)
   useEffect(() => { const t = setInterval(() => void refreshSlow('machines'), 20_000); return () => clearInterval(t) }, [])
+  const apps = (useLocalApps() ?? []).filter((a) => a.state === 'ready' && !a.added), [adding, setAdding] = useState<string | null>(null)
+  const add = async (a: LocalApp) => { setAdding(a.id); if (await act('POST', `apps/${a.id}`)) { await machines(); await refresh((p) => p === 'apps') } setAdding(null) }
   const move = async (id: string, to: number) => {
     const ids = all.map((m) => m.id).filter((x) => x !== id)
     ids.splice(Math.max(0, to), 0, id)
@@ -99,6 +101,7 @@ function Machines() {
           <IconButton size="sm" variant="ghost" icon="more" label={`More for ${m.name}`} data-testid={`machineMenu-${m.name}`} {...menuButton(m.name, [...(m.id === 'builtin' ? [] : [{ label: 'Edit…', onSelect: () => setSheet(m) }]), { label: 'Move up', disabled: i === 0, onSelect: () => move(m.id, i - 1) }, { label: 'Move down', disabled: i === all.length - 1, onSelect: () => move(m.id, i + 1) }, null, { label: 'Remove…', danger: true, onSelect: () => remove(m) }])} /></div>
         {t && t !== 'testing' && <TestResult machine={m} test={t} />}</div> })}
     <div className="setting"><p className="grow note muted">Drag to change the order. If machine 1 doesn't answer, work moves to the next one and the sidebar says so.</p><Button size="sm" icon="plus" data-testid="addMachine" onClick={() => setSheet('new')}>Add machine…</Button></div>
+    {apps.map((a) => <SettingRow key={a.id} icon="laptop" title={`${a.name} is on this ${here.computer}`} value={`${a.model} suits SimpleCut`} data-testid={`found-${a.id}`}><Button size="sm" disabled={!!adding} onClick={() => void add(a)}>{adding === a.id ? 'Adding…' : 'Add'}</Button></SettingRow>)}
   </Group><BuiltinPanel /><Engine />
   {sheet && <MachineSheet machine={sheet === 'new' ? null : sheet} onClose={() => setSheet(null)} onSaved={() => { if (sheet !== 'new') setTests((t) => ({ ...t, [sheet.id]: undefined })) }} />}</>
 }
@@ -111,6 +114,7 @@ function Engine() {
 function TestResult({ machine: m, test: t }: { machine: Machine; test: MachineTest }) {
   if (t.seconds_per_shot !== null) {
     const hours = t.seconds_per_shot * 900 / 3600  // a 2-hour trip has about 900 shots to describe
+    if (t.short) return <Notice kind="warning">It works, but it reads too little at once to plan a film. In that app's settings, set the context length to 65,536.</Notice>
     return <Notice kind="success">Tested just now: answered, model installed, {t.seconds_per_shot.toFixed(1)} s per shot. A 2-hour trip takes about {hours < 1 ? `${Math.round(hours * 60)} min` : `${hours.toFixed(1)} h`} to describe.</Notice>
   }
   return <Notice kind="warning">{!t.answers ? t.error === 'auth' ? `${address(m)} answered but refused the request. Check its API key.` : `Nothing answered at ${address(m)}. Is the computer on, and is its AI app running?`
@@ -120,7 +124,7 @@ function TestResult({ machine: m, test: t }: { machine: Machine; test: MachineTe
 const readExtra = (text: string): object | null | undefined => { if (!text.trim()) return null; try { const v: unknown = JSON.parse(text); return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined } catch { return undefined } }
 
 /** Add or edit a machine. The address is checked as it's typed; the model menu fills from the server's list. */
-function MachineSheet({ machine: m, onClose, onSaved }: { machine: Machine | null; onClose: () => void; onSaved: () => void }) {
+export function MachineSheet({ machine: m, onClose, onSaved }: { machine: Machine | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(m?.name ?? ''), [url, setUrl] = useState(m?.url ?? ''), [model, setModel] = useState(m?.model ?? ''), [key, setKey] = useState(''), [timeout_s, setTimeout_] = useState(m?.timeout_s ?? 600), [extraText, setExtra] = useState('')
   const [check, setCheck] = useState<MachineCheck | 'checking' | null>(null), [busy, setBusy] = useState(false)
   const typed = url.trim(), known = check !== 'checking' ? check : null, outside = known?.where === 'outside', extra = readExtra(extraText)
@@ -221,7 +225,7 @@ async function forgetFaces(f?: Privacy['faces']) {
 }
 
 /** What each download is for, in words. */
-const DOWNLOADS: Record<string, string> = { faces: 'Recognizing faces', sound: 'Hearing laughter, music and other sounds', speech: 'Understanding speech', beats: "Finding a song's beat", llama: 'Running the built-in AI (llama.cpp)', shots: 'Finding where shots begin and end' }
+const DOWNLOADS: Record<string, string> = { faces: 'Recognizing faces', sound: 'Hearing laughter, music and other sounds', speech: 'Understanding speech', beats: "Finding a song's beat", llama: 'Running the built-in AI (llama.cpp)', painter: 'Titles AI: painting title pictures', shots: 'Finding where shots begin and end' }
 
 function PrivacyPane({ s }: { s: AppSettings }) {
   const app = updates.use()
@@ -274,7 +278,7 @@ function Films({ s, go }: { s: AppSettings; go: (p: SettingsPane) => void }) {
     <SettingRow title="Lower the music when people talk"><SegmentedControl label="Lower the music when people talk" value={f.duck} options={[{ value: 'off', label: 'Off' }, { value: 'a_little', label: 'A little' }, { value: 'a_lot', label: 'A lot' }]} onChange={(duck) => film({ duck })} /></SettingRow>
     <SettingRow title="Blend between songs" detail="When a film uses a song per chapter."><Stepper label="Blend between songs" value={f.crossfade_s} min={0.5} max={6} step={0.5} format={(v) => `${v.toFixed(1)} s`} onChange={(v) => film({ crossfade_s: v })} /></SettingRow>
     <Switch title="End on the song's ending" detail="The last song starts late enough that its real ending closes the film." on={f.end_on_music} set={(on) => film({ end_on_music: on })} /></Group>
-  <Group title="Titles"><Switch title="Think of titles after every cut" detail="Your AI offers three titles beside the storyboard. With the picture AI, it paints a picture for each." on={f.titles} set={(on) => film({ titles: on })} id="titlesAfterCut" /></Group>
+  <Group title="Titles"><Switch title="Think of titles after every cut" detail="Your AI offers three titles beside the storyboard. The Titles AI paints a picture for each." on={f.titles} set={(on) => film({ titles: on })} id="titlesAfterCut" /></Group>
   <Group title="Picture"><Switch title="Even out color" detail="Gently corrects each clip's light and color, so shots from different cameras sit well together. You can change every clip." on={f.auto_color} set={(on) => film({ auto_color: on })} /></Group>
   <Group title="Export"><SettingRow title="Saved to" value={short(s.export_folder)} detail="Each file is named after its film."><Button size="sm" onClick={() => go('library')}>Change in Library</Button></SettingRow></Group></>
 }

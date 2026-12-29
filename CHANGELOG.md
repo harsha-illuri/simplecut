@@ -9,11 +9,16 @@ who use the app.
   going up, fireworks over a city. There are more than 70, for holidays, birthdays, weddings, trips and seasons. The pieces
   move, the words come out on a beat, and your film begins
 - **Or just the lettering.** Any theme's typeface also works over your video
-- **Titles made for your film.** After every cut, SimpleCut offers three titles beside the storyboard. Get the picture AI
+- **Titles made for your film.** After every cut, SimpleCut offers three titles beside the storyboard. Get the Titles AI
   (6.4 GB, optional), and it paints a picture for each one from what's in your film, on your own computer. It needs macOS 26 or a
   Windows PC, with 16 GB of memory. You can turn this off in Settings
 - **Choose your AI when you start.** The introduction lists what SimpleCut needs and what's optional, and downloads it all
   while you look around
+- **Already have Ollama or LM Studio?** SimpleCut finds them, picks a model that suits it, and there's much less to download.
+  If you have neither, it downloads its own AI and looks after it. Another address goes under Advanced
+- **A card for each chapter.** Your AI writes a few words for every chapter and picks a picture that suits it. With the Titles AI,
+  each one is painted from what's in the chapter, in the style of your film's opening. Under "Chapter names" beside the storyboard
+- Models that Ollama runs on its own servers are no longer listed as if they were on your computer
 - **Suggest.** SimpleCut knows what's in your film. Ask for words, and it gives you three ideas with a theme for each
 - **Chapter cards.** A simple version of the same picture can introduce every chapter. Under "Chapter names" beside the
   storyboard, choose Cards

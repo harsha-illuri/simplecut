@@ -10,12 +10,13 @@ export function doing(job: Job, name: string): string {
     case 'render': return `exporting ${n}`
     case 'change': return `changing the cut of ${n}`
     case 'title': return `thinking of titles for ${n}`
+    case 'chapters': return `thinking of chapter cards for ${n}`
     case 'paint': return `painting titles for ${n}`
     case 'songs': return `thinking of music for ${n}`
     case 'previews': return `making previews for ${n}`
     case 'music': return 'reading new music'
     case 'copy': return `copying the videos of ${n}`
-    case 'download': return isPainter(job) ? 'downloading the picture AI' : 'downloading AI models'
+    case 'download': return isPainter(job) ? 'downloading the Titles AI' : 'downloading AI models'
     case 'runtime': return 'getting the built-in AI ready'
     default: return 'working'
   }
@@ -35,6 +36,7 @@ export function fraction(job: Job): number {
 /** What went wrong, without the Python error's type name. */
 export function errorText(job: Job): string {
   const words = job.error?.includes(': ') ? job.error.slice(job.error.indexOf(': ') + 2) : job.error ?? ''
+  if (/^no valid reply/i.test(words)) return 'The AI’s answers couldn’t be used'
   return words && words[0]!.toUpperCase() + words.slice(1)
 }
 

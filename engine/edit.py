@@ -36,6 +36,7 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
               takes them away
   titles      on[, place][, theme]        every chapter's name, over its first clip (place "corner") or on a card before it
               ("card", in the film's opening theme unless `theme` says another)
+  cards       cards [{chapter, name, text, note, theme[, was]}]   a card with its own words and picture for each chapter
   undo
 
 Marked clips carry "marker": [ids] and are locked; Shorter and the change box leave locked clips alone. Swap and
@@ -800,16 +801,42 @@ class Cut:
             name = {"text": wording.chapter(ch["name"])[:wording.MOST]}
             if sl and on:
                 t = sl.get("title")
-                if t and not (t["text"] == name["text"] and t["place"] in ("corner", "card")):
+                if t and t["place"] != "card" and not (t["text"] == name["text"] and t["place"] == "corner"):
                     continue
+                if t and t["place"] == "card":  # its words may be the AI's, or changed by hand
+                    name = {"text": t["text"]}
                 try:
                     sl["title"] = wording.clean({**name, "note": (t or {}).get("note", ""), "place": place, "theme": theme if place == "card" else (t or {}).get("theme")})
                 except ValueError as e:
                     raise EditError(str(e)) from None
             elif not on:
+                if sl and sl.get("title", {}).get("place") == "card":
+                    sl.pop("title")
                 for x in ch["slots"]:
                     if x.get("title", {}).get("text") == name["text"]:
                         x.pop("title")
+
+    def cards(self, cards: list[dict]) -> None:
+        """A card for each chapter, with its own words and picture. One that names the picture it replaces (`was`) only
+        changes that, where it's still there. A chapter that was renamed or moved meanwhile, and a title someone put over
+        a first clip or opened the film with, stay as they are."""
+        done = 0
+        for c in cards:
+            ch = self.plan["chapters"][c["chapter"]] if 0 <= c["chapter"] < len(self.plan["chapters"]) else None
+            if not ch or not ch["slots"] or ch["name"] != c["name"]:
+                continue
+            sl = ch["slots"][0]
+            t = sl.get("title") or {}
+            try:
+                if c.get("was"):
+                    if t.get("place") == "card" and t.get("theme") == c["was"]:
+                        sl["title"], done = wording.clean({**t, "theme": c["theme"]}), done + 1
+                elif not t or t["place"] in ("corner", "card"):
+                    sl["title"], done = wording.clean({"text": c["text"], "note": c.get("note", ""), "place": "card", "theme": c["theme"]}), done + 1
+            except ValueError as e:
+                raise EditError(str(e)) from None
+        if not done:
+            raise EditError("no chapter has a card to change")
 
     # --- saving ---------------------------------------------------------------------
 
@@ -929,7 +956,7 @@ def undo(project_dir: Path) -> dict:
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",
        "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color",
-       "recording", "put_back", "frame", "speed", "steady", "title", "titles"}
+       "recording", "put_back", "frame", "speed", "steady", "title", "titles", "cards"}
 
 
 def apply(project_dir: Path, spec: Spec, op: dict) -> dict:

@@ -121,7 +121,7 @@ VISION = (
 # into a picture, what makes that 4K, and the program that runs them (engine/painter.py). Its maker publishes no stable
 # releases, so one build is pinned here and changes with SimpleCut.
 _SD = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-"
-PAINTER = Model("painter", "Title pictures (Z-Image Turbo)", "huggingface.co", "Apache-2.0, BSD-3-Clause, MIT", (
+PAINTER = Model("painter", "Titles AI (Z-Image Turbo)", "huggingface.co", "Apache-2.0, BSD-3-Clause, MIT", (
     *_hf("leejet/Z-Image-Turbo-GGUF", "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
          ("z_image_turbo-Q4_0.gguf", 3683370944, "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5")),
     *_hf("unsloth/Qwen3-4B-Instruct-2507-GGUF", "a06e946bb6b655725eafa393f4a9745d460374c9",

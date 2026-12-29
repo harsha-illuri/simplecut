@@ -53,13 +53,14 @@ JOB_KINDS = {
     "previews": ("project", ("previews",)),
     "change": ("project", ("change",)),
     "title": ("project", ("title",)),  # words and pictures for a title, to choose from; asked for by itself after a cut
-    "paint": ("project", ("paint",)),  # pictures for those titles, when the painter is here. Steps aside for the person
+    "chapters": ("project", ("chapters",)),  # a card with its own words and picture for each chapter
+    "paint": ("project", ("paint",)),  # pictures for those titles and cards, when the painter is here. Steps aside for the person
     "songs": ("project", ("songs",)),  # words to search for music with
     "music": ("library", ("music",)),
     "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
     "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
 }
-PROMPT = ("story", "plan", "render", "previews", "change", "title", "songs")  # someone is waiting for these
+PROMPT = ("story", "plan", "render", "previews", "change", "title", "chapters", "songs")  # someone is waiting for these
 ASIDE = ("copy", "download")  # each has its own worker
 
 
@@ -178,11 +179,24 @@ def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None =
                        int(options.get("chapter", 0)), int(options.get("index", 0)), paint=painter.ready(cfg.models_dir))
 
 
+def stage_chapters(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine import painter
+    from engine.wording import run_chapters
+    cards = run_chapters(cfg, lib.project_dir(project["id"]), project, lib.project_spec(project["id"]), paint=painter.ready(cfg.models_dir))
+    lib.edit_plan(project["id"], {"op": "cards", "cards": cards})
+    return {"cards": len(cards)}
+
+
 def stage_paint(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
     from engine import painter
     from engine.wording import run_paint
     lib.llama.make_room(painter.models.PAINTER.memory // 2)
     out = run_paint(cfg, lib.project_dir(project["id"]), lib.root / "titles")
+    if cards := out.pop("cards"):  # all at once, so the film never has half of them, and one undo takes them back
+        try:
+            lib.edit_plan(project["id"], {"op": "cards", "cards": cards})
+        except LibraryError:
+            logs.info("chapter cards: the film changed meanwhile, so it keeps the ones it has")
     painter.tidy(lib.root)
     return out
 
@@ -335,9 +349,9 @@ DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
                                       "ingest": stage_ingest, "shots": stage_shots, "audio": stage_audio,
                                       "describe": stage_describe, "assemble": stage_assemble,
                                       "story": stage_story, "plan": stage_plan, "render": stage_render,
-                                      "change": stage_change, "title": stage_title, "paint": stage_paint, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
+                                      "change": stage_change, "title": stage_title, "chapters": stage_chapters, "paint": stage_paint, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
                                       "previews": stage_previews}
-MODEL_STAGES = ("describe", "story", "plan", "change", "title", "songs")  # stages that call the AI machine
+MODEL_STAGES = ("describe", "story", "plan", "change", "title", "chapters", "songs")  # stages that call the AI machine
 
 
 def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> float:
@@ -392,7 +406,7 @@ class Runner:
             raise LibraryError("analyse the project's events first")
         if kind == "plan" and not (self.lib.project_dir(project_id) / "story.toml").exists():
             raise LibraryError("set up the story first")
-        if kind in ("change", "title") and not (self.lib.project_dir(project_id) / "plan.json").exists():
+        if kind in ("change", "title", "chapters") and not (self.lib.project_dir(project_id) / "plan.json").exists():
             raise LibraryError("make the cut first")
         if kind == "render":
             missing = [m for m in self.lib.project_markers(project_id) if m["state"] == "missing"]
@@ -824,6 +838,8 @@ class Runner:
         try:
             if job["kind"] == "plan" and self.lib.settings.get("film", "titles") and (self.lib.project_dir(job["target"]) / "plan.json").exists():
                 self.queue("title", job["target"], options={"chapter": 0, "index": 0})
+            elif job["kind"] == "chapters" and painter.ready(d):
+                self.queue("paint", job["target"])  # one that stepped aside for this finds the new cards too
             elif job["kind"] == "title" and painter.ready(d):
                 for old in self.jobs(active_only=True):  # pictures for titles that were replaced
                     if old["kind"] == "paint" and old["target"] == job["target"]:

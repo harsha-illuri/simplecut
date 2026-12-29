@@ -86,6 +86,7 @@ test('the introduction', async () => {
   await next.click(); await next.click(); await next.click(); await next.click(); await at('ai')
   await expect(next).toHaveText('Set up later')
   await expect(id('pickModel').getByRole('radio', { checked: true })).toContainText('Suggested for this')
+  await expect(id('appsNote')).toContainText('Couldn’t find Ollama or LM Studio')
   await expect(id('chooseAI')).toContainText('Required')
   const size = await id('downloadAI').textContent()
   await id('pickPainter').click()  // the optional part: less to download without it
@@ -104,6 +105,44 @@ test('the introduction', async () => {
   await expect(id('createFirstEvent')).toBeVisible()
   await lib.app.evaluate(({ Menu }) => { Menu.getApplicationMenu()!.items.flatMap((i) => i.submenu?.items ?? []).find((i) => i.label === 'Welcome to SimpleCut')!.click() })
   await at('welcome')
+})
+
+test('the introduction finds Ollama: nothing big to download, and another address is under Advanced', async () => {
+  const made: string[] = []
+  const ollama = createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => { body += d })
+    req.on('end', () => {
+      const say = (x: object) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)) }, model = { name: 'qwen3.5:9b', size: 6_600_000_000, capabilities: ['completion', 'vision'] }
+      if (req.url === '/api/tags') say({ models: [model] })
+      else if (req.url === '/v1/models') say({ data: [model, ...made.map((name) => ({ name }))].map((m) => ({ id: m.name })) })
+      else if (req.url === '/api/ps') say({ models: [{ name: made[0] ?? model.name, context_length: made.length ? 65536 : 4096 }] })
+      else if (req.url === '/api/create') { made.push((JSON.parse(body) as { model: string }).model); say({ status: 'success' }) }
+      else if (req.url === '/v1/chat/completions') say({ choices: [{ message: { role: 'assistant', content: '{"what": "colour bars"}' } }], usage: { prompt_tokens: 9, completion_tokens: 9 } })
+      else say({})
+    })
+  })
+  await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', r))
+  try {
+    lib.apps = { ollama: `http://127.0.0.1:${(ollama.address() as AddressInfo).port}` }
+    const page = await lib.launch({ welcome: true }), next = id('tourNext')
+    await expect(next).toBeVisible({ timeout: 60_000 })
+    for (let i = 0; i < 5; i++) await next.click()
+    await expect(id('appsNote')).toContainText('Found Ollama')
+    await expect(id('pickModel').getByRole('radio', { checked: true })).toContainText('qwen3.5:9b')
+    await expect(id('downloadAI')).toContainText('Use Ollama and download')
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ollama.png` })
+    await page.getByText('Advanced', { exact: true }).click()
+    await id('otherComputer').click()
+    await expect(id('machineAddress')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await id('downloadAI').click()
+    await expect(id('trial')).toContainText('Ollama works', { timeout: 30_000 })
+    expect(made).toEqual(['simplecut-qwen3.5:9b'])
+    await expect(id('chooseAI')).toContainText('The AI is ready', { timeout: 60_000 })
+    await expect(next).toHaveText('Next')
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-ollama-works.png` })
+  } finally { ollama.closeAllConnections(); ollama.close() }
 })
 
 test('the cut plays', async () => {

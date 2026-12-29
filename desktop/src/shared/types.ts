@@ -51,6 +51,7 @@ export interface ClipTitle { text: string; note?: string; place: 'middle' | 'cor
 export interface TitleTheme { key: string; name: string; group: string; style: 'painted' | 'paper' }
 /** `paint`: its own picture is still to be painted, and `theme` is a ready-made one until then. */
 export interface TitleOffer { text: string; note: string; theme: string; paint?: object }
+export interface ChapterOffers { cards: { chapter: number; text: string; paint?: object }[]; at: number }
 export interface TitleOffers { chapter: number; index: number; at: number; titles: TitleOffer[] }
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
 export interface RecordingEdits { color?: ClipColor; frame?: Framing }
@@ -131,7 +132,9 @@ export interface BuiltinAI {
 }
 export interface MachineList { machines: Machine[]; active: string | null }
 export interface MachineCheck { url: string; where: string | null; encrypted: boolean; answers: boolean; models: string[]; error: string | null }
-export interface MachineTest { id: string; answers: boolean; model_installed: boolean; error: string | null; detail: string | null; seconds_per_shot: number | null }
+/** Ollama or LM Studio on this computer: "closed" is installed but not answering, "no_model" has none that suits. */
+export interface LocalApp { id: string; name: string; state: 'ready' | 'no_model' | 'closed'; model: string | null; size: number; added: boolean }
+export interface MachineTest { /** It reads too little at once to plan a film. */ short?: boolean; id: string; answers: boolean; model_installed: boolean; error: string | null; detail: string | null; seconds_per_shot: number | null }
 export interface Storage {
   total: number; kinds: { footage?: number; previews: number; analysis: number; films: number; models: number; faces: number }
   events: { id: string; name: string; bytes: number; previews: number; missing_sources: string[] }[]; free: number; low: boolean

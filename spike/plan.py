@@ -971,9 +971,10 @@ def widen_edges(cfg: Config, plan: dict, by_id: dict[str, dict], spec: Spec, mod
 
 
 def run_plan(cfg: Config, brief: str, spec: Spec, *, baseline: bool = False, endpoint: str | None = None,
-             rounds: int = 4, model: LocalModel | None = None, out_name: str = "plan.json") -> dict:
+             rounds: int = 4, model: LocalModel | None = None, out_name: str = "plan.json",
+             catalog_name: str = "catalog.jsonl") -> dict:
     run_dir = cfg.run_dir
-    catalog = load_catalog(run_dir)
+    catalog = load_catalog(run_dir, name=catalog_name)
     sounds = load_audio(run_dir)
     for r in catalog:
         if r["id"] in sounds:
@@ -1017,6 +1018,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--rounds", type=int, default=4,
                    help="model calls per chapter: a first pass, then batches of more clips (default 4)")
     p.add_argument("--baseline", action="store_true", help="no model: rank by brief_fit (comparison cut)")
+    p.add_argument("--catalog", default="catalog.jsonl", help="descriptions to plan from, in the run folder, to compare models")
     p.add_argument("--out", default=None, help="output name in the run folder (default plan.json, "
                                                 "plan-baseline.json with --baseline)")
     a = p.parse_args(argv)
@@ -1031,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out = a.out or ("plan-baseline.json" if a.baseline else "plan.json")
     try:
-        plan = run_plan(cfg, brief, spec, baseline=a.baseline, endpoint=a.endpoint, rounds=a.rounds, out_name=out)
+        plan = run_plan(cfg, brief, spec, baseline=a.baseline, endpoint=a.endpoint, rounds=a.rounds, out_name=out, catalog_name=a.catalog)
     except ModelError as e:
         logs.warn("planner failed: %s", e)
         return 1

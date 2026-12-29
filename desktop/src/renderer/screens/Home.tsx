@@ -23,7 +23,7 @@ export function Home() {
   </div>
 }
 
-const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', paint: 'Painting titles', songs: 'Thinking of music', previews: 'Making previews' }
+const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', chapters: 'Thinking of chapter cards', paint: 'Painting titles', songs: 'Thinking of music', previews: 'Making previews' }
 
 function Film({ project: p }: { project: Project }) {
   const events = useEvents(), job = useJobs().find((j) => j.target === p.id)

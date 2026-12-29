@@ -78,6 +78,10 @@ that come with SimpleCut.
 On a MacBook with an M5 Pro, looking at one shot takes about 4 to 5 seconds. An hour of footage is several hundred shots,
 so start it and do something else.
 
+Do you have Ollama or LM Studio on this computer? SimpleCut looks for them when you start, and uses a model that suits it instead
+of downloading one: Qwen3.5 9B or larger, Qwen3.6, Qwen3-VL 8B or Gemma 4 12B or larger. If Ollama lets that model read too little at once,
+SimpleCut adds an entry of its own to Ollama, called `simplecut-…`. It shares the model you have and takes no space.
+
 You can also use another computer that runs an OpenAI-compatible server with a vision model (llama.cpp, Ollama, LM
 Studio): add it in **Settings › Machines**. If it's outside your home network, SimpleCut shows what would be sent there and
 asks you first.

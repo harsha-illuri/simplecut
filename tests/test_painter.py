@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from engine import openings, painter, titles, wording
+from engine import edit, openings, painter, titles, wording
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.openings import pieces
@@ -123,10 +123,46 @@ def test_pictures_come_one_by_one_and_a_failure_keeps_the_ready_made_one(own, mo
     f = tmp_path / "titles.json"
     f.write_text(json.dumps({"chapter": 0, "index": 0, "at": 1, "titles": [{"text": t, "note": "", "theme": "beach", "paint": SCENE} for t in "abc"]}), encoding="utf-8")
     painted(monkeypatch, plain(), painter.PaintError("no"), plain((60, 160, 90)))
-    assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own) == {"painted": 2, "failed": 1}
+    assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own) == {"painted": 2, "failed": 1, "cards": []}
     got = json.loads(f.read_text(encoding="utf-8"))["titles"]
     assert [t["theme"].startswith("own-") for t in got] == [True, False, True] and not any("paint" in t for t in got)
     assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own)["painted"] == 0
+
+
+def cards(paint=True, titles=("First light", "Down by the water")) -> dict:
+    out = {"cards": [{"chapter": i, "title": t, "note": "", "picture": "beach", **({"paint": {k: SCENE[k] for k in ("things", "background")}} if paint else {})} for i, t in enumerate(titles)]}
+    return {**out, "style": "paper", "letters": "playful"} if paint else out
+
+
+def test_every_chapter_gets_a_card_of_its_own(own, monkeypatch, tmp_path):
+    d, spec = workspace(tmp_path)
+    logs.setup(None)
+    model, film = StubModel(cards()), {"title": "Island trip"}
+    made = wording.run_chapters(Config(), d, film, spec, paint=True, model=model)
+    assert "Chapter 0" in model.messages[1]["content"] and "Arrival" in model.messages[1]["content"]
+    assert made[1]["paint"]["style"] == "paper" and made[1]["paint"]["letters"] == "playful"
+    p = edit.apply(d, spec, {"op": "cards", "cards": made})
+    firsts = lambda p: [c["slots"][0].get("title", {}) for c in p["chapters"]]  # noqa: E731
+    assert [(t["text"], t["place"], t["theme"]) for t in firsts(p)] == [("First light", "card", "beach"), ("Down by the water", "card", "beach")]
+    painted(monkeypatch, plain(), plain((60, 160, 90)))
+    out = wording.run_paint(Config(models_dir=tmp_path), d, own)
+    assert out["painted"] == 2 and len(out["cards"]) == 2
+    edit.apply(d, spec, {"op": "title", "chapter": 1, "index": 0, "text": "Mine", "place": "corner"})  # changed by hand while it painted
+    p = edit.apply(d, spec, {"op": "cards", "cards": out["cards"]})
+    assert firsts(p)[0]["theme"].startswith("own-") and firsts(p)[1]["text"] == "Mine"
+    p = edit.apply(d, spec, {"op": "titles", "on": True, "place": "card", "theme": "snow" if "snow" in openings.built_in() else "mountains"})
+    assert firsts(p)[0]["text"] == "First light", "one picture for all keeps each card's words"
+    assert "title" not in edit.apply(d, spec, {"op": "titles", "on": False})["chapters"][0]["slots"][0]
+
+
+def test_chapter_cards_match_an_opening_that_was_painted(own, monkeypatch, tmp_path):
+    d, spec = workspace(tmp_path)
+    painted(monkeypatch, landscape())
+    key = painter.make(tmp_path, own, {**SCENE, "letters": "elegant"}, "The hills")
+    edit.apply(d, spec, {"op": "title", "chapter": 0, "index": 0, "text": "Our trip", "place": "opening", "theme": key})
+    made = wording.run_chapters(Config(), d, {"title": "t"}, spec, paint=True, model=StubModel({"cards": cards()["cards"][1:]}))
+    assert [(c["chapter"], c["paint"]["style"], c["paint"]["letters"]) for c in made] == [(1, "painted", "elegant")]
+    assert openings.simpler(key)["box"] == openings.themes()[key]["box"], "a painting that stayed whole keeps its own room for words"
 
 
 def test_it_waits_for_the_cards_memory(monkeypatch):
@@ -182,7 +218,7 @@ def film(tmp_path, monkeypatch):
                 (lib.project_dir(target["id"]) / "plan.json").write_text('{"chapters": []}', encoding="utf-8")
             return {}
         return run
-    r = Runner(lib, {n: stage(n) for n in ("assemble", "plan", "title", "paint", "change", "shots", "ingest", "audio", "faces", "describe")}, keep_awake=False)
+    r = Runner(lib, {n: stage(n) for n in ("assemble", "plan", "title", "chapters", "paint", "change", "shots", "ingest", "audio", "faces", "describe")}, keep_awake=False)
     monkeypatch.setattr(r, "must_wait", lambda stage: False)
     e = lib.create_event("Trip")
     p = lib.create_project("Norway", [e["id"]], "The van")
@@ -204,6 +240,13 @@ def test_a_cut_is_followed_by_titles_and_their_pictures(film, monkeypatch):
     film.runner.queue("plan", film.id)
     film.runner.run_until_idle()
     assert film.ran == ["assemble", "plan"]
+
+
+def test_chapter_cards_are_painted_after_they_are_written(film):
+    (film.lib.project_dir(film.id) / "plan.json").write_text('{"chapters": []}', encoding="utf-8")
+    film.runner.queue("chapters", film.id)
+    film.runner.run_until_idle()
+    assert film.ran == ["chapters", "paint"]
 
 
 def test_painting_steps_aside_for_the_person(film):

@@ -638,6 +638,12 @@ class Library:
         f = self.project_dir(project_id) / "titles.json"
         return json.loads(read_text(f)) if f.exists() else None
 
+    def last_chapters(self, project_id: str) -> dict | None:
+        """The cards the AI last made for the film's chapters, and which still wait for their picture."""
+        self.project(project_id)
+        f = self.project_dir(project_id) / "chapters.json"
+        return json.loads(read_text(f)) if f.exists() else None
+
     def plan_candidates(self, project_id: str, chapter: int, index: int) -> list[dict]:
         from engine.edit import candidates
         self.project(project_id)
