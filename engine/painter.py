@@ -116,8 +116,8 @@ def _run(exe: Path, args: list[str], tick: Callable[[], None]) -> None:
             raise PaintError(f"the painter stopped (code {p.returncode})")
 
 
-def wait_for_room(tick: Callable[[], None]) -> None:
-    """Until an NVIDIA card has the memory to paint. Others don't say (0), and a Mac shares its own."""
+def wait_for_room(tick: Callable[..., None]) -> None:
+    """Until an NVIDIA card has the memory to paint. Others don't say (0), and a Mac shares its own. `tick` hears that it's waiting."""
     t0, told = time.monotonic(), False
     while 0 < nvidia_free() < CARD_ROOM:
         if time.monotonic() - t0 > WAIT_S:
@@ -125,7 +125,7 @@ def wait_for_room(tick: Callable[[], None]) -> None:
         if not told:
             logs.info("title pictures: waiting for the graphics card's memory")
             told = True
-        tick()
+        tick("waits")
         time.sleep(1)
 
 
@@ -133,7 +133,7 @@ def words(scene: dict) -> str:
     return " ".join((STYLES[scene["style"]], scene["things"].strip().rstrip(".") + ".", ALWAYS.format(scene["background"].strip())))
 
 
-def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[[], None] = lambda: None) -> None:
+def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[..., None] = lambda *_: None) -> None:
     """The painted picture as a file, at 4K or a little more."""
     if _pretend():
         from engine import models_fake
@@ -157,7 +157,7 @@ def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[[],
         replace_file(small, out)
 
 
-def make(models_dir: Path, folder: Path, scene: dict, name: str, tick: Callable[[], None] = lambda: None) -> str:
+def make(models_dir: Path, folder: Path, scene: dict, name: str, tick: Callable[..., None] = lambda *_: None) -> str:
     """Paint a picture for a title into the library's folder of its own pictures. Returns its key."""
     import cv2
     import numpy as np

@@ -195,17 +195,17 @@ def test_it_waits_for_the_cards_memory(monkeypatch):
     monkeypatch.setattr(painter, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
     monkeypatch.setattr(painter, "nvidia_free", lambda: free.pop(0) * 10**9 if len(free) > 1 else free[0] * 10**9)
     asked = []
-    painter.wait_for_room(lambda: asked.append(1))
-    assert len(asked) == 3, "as soon as there's room"
+    painter.wait_for_room(asked.append)
+    assert asked == ["waits"] * 3, "as soon as there's room"
     free[:] = [0]
-    painter.wait_for_room(lambda: asked.append(1))
+    painter.wait_for_room(asked.append)
     assert len(asked) == 3, "a Mac, or a card that doesn't say"
     free[:] = [2]
     with pytest.raises(painter.NoRoom):
-        painter.wait_for_room(lambda: None)
+        painter.wait_for_room(lambda _: None)
     assert painter.WAIT_S < now[0] < painter.WAIT_S + 10
 
-    def stop():
+    def stop(_):
         raise logs.Stopped()
     with pytest.raises(logs.Stopped):
         painter.wait_for_room(stop)
@@ -347,3 +347,15 @@ def test_white_pictures_from_nvidia_cards_are_avoided_on_windows(tmp_path):
     out = tmp_path / "env.txt"
     painter._run(Path(sys.executable), ["-c", f"import os; open({str(out)!r}, 'w').write(os.environ.get('GGML_VK_DISABLE_COOPMAT2', ''))"], lambda: None)
     assert out.read_text() == ("1" if WINDOWS else "")
+
+
+def test_the_app_hears_when_painting_waits_for_the_graphics_card(tmp_path):
+    """And the count of pictures stays as it was."""
+    from engine.jobs import Runner
+    runner = Runner(Library(tmp_path / "lib"), {}, keep_awake=False)
+    stage = {"name": "paint", "state": "running", "done": None, "total": None}
+    runner._current = {"id": 1, "kind": "paint", "target": "x", "stages": [stage]}
+    runner._someone_waits = lambda: False
+    for step, args in (("paint", (0, 4)), ("waits", (None, None)), ("waits", (None, None)), ("paint", (None, None))):
+        runner._hook(step, *args)
+        assert (stage["step"], stage["done"], stage["total"]) == (step, 0, 4)

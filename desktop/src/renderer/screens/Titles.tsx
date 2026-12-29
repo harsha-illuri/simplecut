@@ -9,13 +9,17 @@ import { Downloading, download, useBuiltin, usePainterJob } from './BuiltinAI'
 
 /** Titles the AI thinks of, with a picture each: after every cut without being asked, and for one clip when asked. */
 
+/** Whether the painter waits for memory that another program holds: the AI that thought of the words keeps it for a few minutes. */
+const waitsForCard = (paint?: Job) => isActive(paint) && !!paint?.stages.some((s) => s.state === 'running' && s.step === 'waits')
+const WAITS = 'Waiting for the graphics card to be free. This can take a few minutes.'
+
 /** What the AI last offered for a film. While pictures are being painted they come in one by one. */
-export function useOffers(p: Project): { offers?: TitleOffers | null; thinking?: Job; painting: boolean } {
+export function useOffers(p: Project): { offers?: TitleOffers | null; thinking?: Job; painting: boolean; waits: boolean } {
   const thinking = useProjectJob(p, 'title'), paint = useProjectJob(p, 'paint'), painting = isActive(paint)
   const offers = useData<TitleOffers | null>(`projects/${p.id}/titles`, { every: painting || isActive(thinking) ? 1500 : undefined })
   const painted = offers?.titles.map((t) => t.theme).join()
   useEffect(() => { void refresh((path) => path === 'titles/themes') }, [painted])  // a new picture has a name there
-  return { offers, thinking, painting }
+  return { offers, thinking, painting, waits: waitsForCard(paint) }
 }
 
 /** A title as it will look, in its picture. */
@@ -30,10 +34,10 @@ export function TitleTile({ title: t, painting, selected, disabled, onClick, ...
 /** A card for every chapter, with words and a picture of its own. They go into the film at once with ready-made pictures, and
  *  get their painted ones together when the last is done. */
 export function ChapterCards({ project: p, plan, busy }: { project: Project; plan: Plan; busy: boolean }) {
-  const ai = useBuiltin(), thinking = isActive(useProjectJob(p, 'chapters')), job = useProjectJob(p, 'chapters'), painting = isActive(useProjectJob(p, 'paint'))
+  const ai = useBuiltin(), thinking = isActive(useProjectJob(p, 'chapters')), job = useProjectJob(p, 'chapters'), paint = useProjectJob(p, 'paint'), painting = isActive(paint)
   const made = useData<ChapterOffers | null>(`projects/${p.id}/chapters`, { every: painting || thinking ? 1500 : undefined })?.cards ?? [], left = painting ? made.filter((c) => c.paint).length : 0
   if (plan.chapters.length < 2) return null
-  return <>{left > 0 ? <p className="note quiet" role="status" data-testid="cardsNote">Painting {made.length - left + 1} of {made.length} chapter cards. They change together when the last is done.</p>
+  return <>{left > 0 ? <p className="note quiet" role="status" data-testid="cardsNote">{waitsForCard(paint) ? WAITS : `Painting ${made.length - left + 1} of ${made.length} chapter cards. They change together when the last is done.`}</p>
     : thinking ? <p className="note quiet" role="status" data-testid="cardsNote">Thinking of a card for each chapter…</p>
       : <p className="note muted">Your AI can give every chapter a card with its own words and picture{ai?.painter.downloaded ? ', painted from what’s in it' : ''}.</p>}
     {job?.state === 'failed' && <Notice kind="error">No cards came back: {errorText(job)}.</Notice>}
@@ -57,7 +61,7 @@ const putAway = (film: string, at: number) => { const all = Object.fromEntries([
 
 /** Beside the storyboard: titles to open the film with. Choosing another one changes it; "Not now" puts them away until the next cut. */
 export function TitleIdeas({ project: p, title, busy, onUse }: { project: Project; title?: ClipTitle; busy: boolean; onUse: (t: TitleOffer) => Promise<void> }) {
-  const { offers, thinking, painting } = useOffers(p), hidden = away.use()[p.id], asking = isActive(thinking)
+  const { offers, thinking, painting, waits } = useOffers(p), hidden = away.use()[p.id], asking = isActive(thinking)
   const mine = offers && offers.chapter === 0 && offers.index === 0 ? offers : null, ideas = mine?.titles ?? [], opening = title?.place === 'opening'
   const chosen = (t: TitleOffer) => opening && title.text === t.text && title.theme === t.theme
   if (asking && !ideas.length) return <Panel title="Titles for this film" icon="title" data-testid="titleIdeas"><p className="note quiet" role="status">Thinking of titles from what’s in your film…</p></Panel>
@@ -67,7 +71,7 @@ export function TitleIdeas({ project: p, title, busy, onUse }: { project: Projec
     <div className="row"><Button size="sm" icon="suggest" data-testid="ideasSuggest" onClick={() => act('POST', `projects/${p.id}/titles`, { chapter: 0, index: 0 })}>Suggest titles</Button></div><PaintOffer project={p} /></Panel>
   const left = painting ? ideas.filter((t) => t.paint).length : 0
   return <Panel title="Titles for this film" icon="title" data-testid="titleIdeas">
-    <p className="note quiet" role="status" data-testid="titleIdeasNote">{left ? `Painting ${ideas.length - left + 1} of ${ideas.length}. You can go on editing.` : opening ? 'Choose another one any time.' : 'Choose one to open the film with.'}</p>
+    <p className="note quiet" role="status" data-testid="titleIdeasNote">{left && waits ? WAITS : left ? `Painting ${ideas.length - left + 1} of ${ideas.length}. You can go on editing.` : opening ? 'Choose another one any time.' : 'Choose one to open the film with.'}</p>
     <div className="title-tiles">{ideas.map((t, i) => <TitleTile key={i} title={t} painting={painting} selected={chosen(t)} disabled={busy} data-testid={`openWith-${i}`} onClick={() => { if (!chosen(t)) void onUse(t) }} />)}</div>
     <PaintOffer project={p} />
     <div className="row"><Button size="sm" icon="suggest" disabled={asking || painting} data-testid="ideasAgain" onClick={() => act('POST', `projects/${p.id}/titles`, { chapter: 0, index: 0 })}>{asking ? 'Thinking…' : 'Think again'}</Button>

@@ -857,9 +857,12 @@ class Runner:
         if job["kind"] == "paint" and self._someone_waits():
             self._stop_job[job["id"]] = "queued"  # it goes on with this picture afterwards
             raise logs.Stopped()
-        if done is None:
-            return
         running = next((s for s in job["stages"] if s["state"] == "running"), None)
+        if done is None:
+            if job["kind"] == "paint" and running is not None and running.get("step") != stage:  # painting, or waiting for the graphics card
+                running["step"] = stage
+                self._save(force=True)
+            return
         if running is not None:
             running.update(done=done, total=total, step=stage)
         self._save()

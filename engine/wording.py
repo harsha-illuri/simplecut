@@ -213,7 +213,7 @@ def run_paint(cfg: Config, project_dir: Path, folder: Path) -> dict:
         try:
             if no_room:  # it has waited long enough
                 raise no_room
-            theme = painter.make(cfg.models_dir, folder, t["paint"], t["text"], lambda: logs.progress("paint"))
+            theme = painter.make(cfg.models_dir, folder, t["paint"], t["text"], lambda step="paint": logs.progress(step))
             if kind == "cards":
                 t["was"] = t["theme"]
             t["theme"] = theme

@@ -9,7 +9,7 @@ export interface EventSummary {
   strong?: number; unusable?: number; per_day?: Record<string, number>; used_by?: { id: string; title: string }[]; poster?: Poster | null; people?: string[]; new_people?: number
 }
 
-export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null }
+export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null; step?: string }
 export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null; options?: { models?: string[] } }
 
 export interface Segment {
