@@ -269,3 +269,8 @@ def test_a_cut_listens_again_to_events_analysed_before_voices_were_kept(tmp_path
     lib = SimpleNamespace(event_dir=lambda e: tmp_path, takes_of=lambda e: [{"id": "T001", "proxy": str(proxy)}],
                           event_config=lambda e: None, event=lambda e: {}, assemble=lambda p: {"events": 1})
     assert jobs.stage_assemble(None, {"id": "p", "events": ["e"]}, lib) == {"events": 1} and len(heard) == listens
+
+
+def test_a_moment_that_touches_the_window_before_starts_inside_its_own():
+    m = mo._moment(shot([]), 7.96, 14.0, [])
+    assert (m["shot"], m["in"], m["out"], m["start"]) == ("T001.02", 0.0, 6.0, 8.0)

@@ -168,6 +168,18 @@ CHAPTER_SCHEMA: dict = {
     },
 }
 
+FOUND_SCHEMA: dict = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["found"],
+    "properties": {"found": {"type": "array", "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["item", "clip"],
+        "properties": {"item": {"type": "integer"}, "clip": {"type": ["string", "null"]}},
+    }}},
+}
+
 SYSTEM_PROMPT = """You are the editor of a film made from someone's own videos. You plan it
 from a catalogue of moments; you never see the footage itself. You work in
 steps: first an outline of the chapters, then one chapter at a time.
@@ -879,6 +891,23 @@ def plan_with_model(model: LocalModel, brief: str, spec: Spec, catalog: list[dic
             if sl and 1 <= c["item"] <= len(spec.must_include):
                 items_done.setdefault(c["item"], sl["shot"])
         out_chapters.append({"name": ch["name"], "slots": filled})
+
+    # A smaller model often picks a must-include and forgets to say so, so ask once about those left over.
+    missing = [(i, m) for i, m in enumerate(spec.must_include, 1) if i not in items_done]
+    in_film = {sl["shot"]: "; ".join(r["desc"]["summary"] for r in catalog if overlaps(
+        (r["take"], r["start"], r["end"]), span_of(sl, by_id))) for ch in out_chapters for sl in ch["slots"]}
+    if missing and in_film:
+        try:
+            reply = ask([{"role": "system", "content": "You check a finished film against a list of moments its maker asked for. "
+                          "Go only by what each clip's description says."},
+                         {"role": "user", "content": "The clips in the film:\n" + "\n".join(f"{k}: {v}" for k, v in in_film.items())
+                          + "\n\nFor each of these items, give the id of the clip that clearly shows it, or null if none does:\n"
+                          + "\n".join(f"{i}. {m.split(" (shots")[0]}" for i, m in missing)}], FOUND_SCHEMA, "found", 1000)
+            for f in reply.data["found"]:
+                if f["clip"] in in_film and f["item"] in dict(missing):
+                    items_done.setdefault(f["item"], f["clip"])
+        except ModelError as e:
+            logs.warn("  the check for must-include items failed (%s)", type(e).__name__)
 
     plan = {"title": title, "chapters": out_chapters,
             "must_include_coverage": [{"item": i, "shot": sh} for i, sh in sorted(items_done.items())]}

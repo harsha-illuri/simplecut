@@ -250,6 +250,7 @@ def _moment(run: list[dict], a: float, b: float, take_units: list[Unit]) -> dict
     shown = [(min(b, r["end"]) - max(a, r["start"]), r) for r in run]
     shown = [(s, r) for s, r in shown if s > EPS] or [max(shown, key=lambda p: p[0])]
     first, main = shown[0][1], max(shown, key=lambda p: p[0])[1]
+    a = max(a, first["start"])  # a sliver of the window before isn't a start before this one
     # a window the moment only touches doesn't get to describe it
     told = [r for s, r in shown if s >= min(1.5, 0.4 * (b - a))] or [main]
     people, names, summaries = [], [], []

@@ -150,6 +150,27 @@ def test_model_plans_outline_then_each_chapter():
     assert "T001.01a" in second and "1. first sand" in second and "last chapter" in second
 
 
+@pytest.mark.parametrize("answer, covered_by", [("T002.01", [{"item": 1, "shot": "T002.01"}]), (None, []), ("T009.09", [])])
+def test_a_wanted_moment_the_model_forgot_to_name_is_looked_for_once(answer, covered_by):
+    seen = []
+
+    def respond(payload, i):
+        name = schema_name(payload)
+        if name == "outline":
+            return json.dumps(OUTLINE)
+        if name == "found":
+            seen.append(payload["messages"][-1]["content"])
+            return json.dumps({"found": [{"item": 1, "clip": answer}, {"item": 7, "clip": "T002.01"}]})
+        return json.dumps({"slots": [[pick("T001.01a"), pick("T001.02a")], [pick("T002.01a"), pick("T002.02a")]][i - 1],
+                           "must_include_coverage": []})
+
+    with FakeLlama(respond) as fake:
+        plan, check, _ = plan_with_model(LocalModel(Endpoint(name="f", url=fake.url)), "b", SPEC, list(CAT.values()))
+    assert len(seen) == 1 and "T002.01: " in seen[0] and "1. first sand" in seen[0]
+    assert plan["must_include_coverage"] == covered_by
+    assert ("must_include" in check.kinds) == (not covered_by)  # only a clip that's in the film counts
+
+
 def test_short_chapter_gets_feedback_then_code_tops_it_up():
     spec = Spec(min_minutes=0.1, max_minutes=0.2, chapters=[{"name": "Arrival"}])
     seen = []
