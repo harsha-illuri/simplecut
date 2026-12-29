@@ -50,8 +50,12 @@ def rank(name: str, size: int, memory: int) -> tuple | None:
 
 
 def _ollama(http: httpx.Client, base: str) -> list[dict]:
-    out = []
-    for m in http.get(f"{base}/api/tags").raise_for_status().json().get("models") or []:
+    out, all_ = [], http.get(f"{base}/api/tags").raise_for_status().json().get("models") or []
+    names = {m["name"] for m in all_}
+    for m in all_:
+        made_from = (m.get("details") or {}).get("parent_model") or ""
+        if made_from != m["name"] and {made_from, f"{made_from}:latest"} & names:
+            continue  # another program's entry of the same model, with settings of its own: often less room to read
         can = m.get("capabilities")
         if can is None:  # older versions say it one model at a time
             can = http.post(f"{base}/api/show", json={"model": m["name"]}).json().get("capabilities") or []

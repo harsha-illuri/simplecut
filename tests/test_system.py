@@ -90,12 +90,12 @@ def test_names_a_file_can_have():
 
 
 @windows
-@pytest.mark.parametrize("ram, card, best", [(16, 8188, "little"), (32, 16303, "little"), (64, 24564, "large"), (48, 6144, None), (8, 16303, None), (64, 128, None)])
-def test_a_pcs_graphics_memory_decides(monkeypatch, ram, card, best):
+@pytest.mark.parametrize("ram, card, fit", [(16, 8188, 1), (32, 16303, 1), (64, 24564, 2), (48, 6144, 0), (8, 16303, 0), (64, 128, 0)])
+def test_a_pcs_graphics_memory_decides(monkeypatch, ram, card, fit):
     monkeypatch.setattr(system, "memory", lambda: ram * 2**30)
     monkeypatch.setattr(system, "graphics_memory", lambda: card * 2**20)
-    got = llama.suggested()
-    assert (got and {models.VISION[0].id: "little", models.VISION[1].id: "large"}[got.id]) == best
+    assert sum(llama.memory() >= m.memory for m in models.VISION) == fit
+    assert llama.suggested() == (models.VISION[0] if fit else None), "the smaller one first, wherever it fits"
 
 
 def test_this_computer_can_be_asked():

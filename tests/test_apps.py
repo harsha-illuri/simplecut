@@ -69,6 +69,13 @@ def test_the_best_model_that_sees_and_fits_is_offered(monkeypatch):
     assert apps.find(ask(Fake(MODELS[:2])))[0]["state"] == "no_model"
 
 
+def test_another_programs_entry_of_the_same_model_is_passed_over():
+    entry = ("doodad-qwen3.5-9b-24k:latest", 6 * GB + 16, SEES, {"details": {"parent_model": "qwen3.5:9b"}})
+    a, = apps.find(ask(Fake([entry, *MODELS])))
+    assert (a["model"], a["models"]) == ("qwen3.5:9b", ["qwen3.5:9b", "qwen3.6:35b"])
+    assert apps.find(ask(Fake([entry])))[0]["model"] == entry[0], "it's the only one left of that model"
+
+
 def test_an_app_that_is_closed_or_missing(monkeypatch):
     nobody = httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("no")))
     assert apps.find(nobody) == []
