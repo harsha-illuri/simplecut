@@ -1,6 +1,7 @@
 """Opening titles: their pictures, their words, their place in the film, and the titles the AI offers."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -98,6 +99,16 @@ def test_the_preview_is_a_video_of_the_right_length(tmp_path):
     v = next(s for s in ff.probe(f)["streams"] if s["codec_type"] == "video")
     assert (v["width"], v["height"], int(v["nb_frames"])) == (1280, 720, 45) and v["color_space"] == "bt709"
     assert openings.preview({"theme": KEY, "text": "Our trip", "note": ""}, 45, tmp_path) == f
+
+
+@pytest.mark.slow
+def test_asking_twice_at_once_for_a_preview_makes_one_whole_video(tmp_path, monkeypatch):
+    made, feed = [], ff.feed
+    monkeypatch.setattr(ff, "feed", lambda *a, **k: (made.append(1), feed(*a, **k)))
+    with ThreadPoolExecutor(4) as pool:
+        got = set(pool.map(lambda _: openings.preview({"theme": KEY, "text": "Our trip", "note": ""}, 20, tmp_path), range(4)))
+    assert len(got) == 1 and len(made) == 1 and list(tmp_path.glob("opening-*")) == list(got)
+    assert ff.probe(got.pop())["streams"][0]["nb_frames"] == "20"
 
 
 def test_an_edit_and_the_ai_offer(tmp_path):

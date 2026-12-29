@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import re
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -161,7 +162,7 @@ def picture(title: dict, w: int, h: int, folder: Path) -> Path:
     out = folder / f"title-{hashlib.sha1(key.encode()).hexdigest()[:16]}.png"
     if not out.exists():
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(".tmp")
+        tmp = out.with_suffix(f".{threading.get_ident()}.tmp")  # two may ask at once
         tmp.write_bytes(draw(title, w, h))
         replace_file(tmp, out)
     return out

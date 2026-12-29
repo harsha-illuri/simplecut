@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import zlib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +39,8 @@ SECONDS = (3, 20)
 USUAL_S = 5
 CARD_SECONDS, CARD_USUAL_S = (2, 10), 3  # a chapter's card, the simple version of an opening
 CARD_BOX = (0.2, 0.3, 0.6, 0.4)
-VERSION = 3
+VERSION = 4
+_making = threading.Lock()  # the player can ask for the same preview twice at once
 KEEP = 120  # previews; an older one is made again in a second
 OWN_GROUP = "Made for you"  # pictures painted for this person's films (engine/painter.py), kept in their library
 GROUPS = ("Holidays", "Life events", "Trips", "Seasons")
@@ -491,7 +493,7 @@ def still(key: str, text: str, note: str, card: bool, out: Path) -> Path:
     f = out / f"title-{name}.jpg"
     if not f.exists():
         out.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_suffix(".tmp.jpg")
+        tmp = f.with_suffix(f".{threading.get_ident()}.tmp.jpg")
         picture = Opening(key, text, note, 1280, 720, USUAL_S, card).frame(3.2)
         Image.fromarray(cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA)[..., ::-1]).save(tmp, quality=88)
         replace_file(tmp, f)
@@ -505,13 +507,14 @@ def preview(title: dict, count: int, folder: Path) -> Path:
     card = title.get("place") == "card"
     key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]], card], sort_keys=True)
     out = folder / f"opening-{hashlib.sha1(key.encode()).hexdigest()[:16]}.mp4"
-    if not out.exists():
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(".tmp.mp4")
-        ff.feed(frames(title["theme"], title["text"], title["note"], card, 1280, 720, count), 1280, 720, FPS,
-                "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
-        replace_file(tmp, out)
-        for old in sorted(folder.glob("opening-*.mp4"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
-            old.unlink(missing_ok=True)
+    with _making:
+        if not out.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".tmp.mp4")
+            ff.feed(frames(title["theme"], title["text"], title["note"], card, 1280, 720, count), 1280, 720, FPS,
+                    "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
+            replace_file(tmp, out)
+            for old in sorted(folder.glob("opening-*.mp4"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
+                old.unlink(missing_ok=True)
     return out
