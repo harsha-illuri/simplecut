@@ -31,7 +31,8 @@ flowchart LR
    happens, who and where, how it feels, the best part, and whether it's usable.
 5. **Story and plan** (`spike/story.py`, `spike/plan.py`). The model reads the descriptions and what you asked for,
    suggests chapters, and picks shots for them. It never sees the videos here, only words. What you asked for outranks
-   everything else in the prompts. A film is as long as it needs to be unless you choose a length or write one.
+   everything else in the prompts, and what it asks for outright is kept to by code (`spike/wishes.py`): shots of what to leave
+   out are gone before the planning, what the film is about counts for more, and the film opens and ends as asked. A film is as long as it needs to be unless you choose a length or write one.
 6. **Cut and export** (`engine/timeline.py`, `spike/render.py`). Cuts move to the nearest beat (Beat This), the music dips
    under speech, and ffmpeg cuts the film from your original files. A film can also go out with only its own sound.
 

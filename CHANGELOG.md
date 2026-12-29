@@ -29,7 +29,8 @@ who use the app.
   search for anything yourself. Only words from a fixed list go to Openverse, never what your film is about
 - **As long as it needs.** A new length for films: every scene that matters is in, and repeats stay out
 - **Say what the film is about, and it makes itself.** SimpleCut goes through the footage, plans the story, makes the cut and opens
-  it. Your description counts for more than before. You can still answer the questions first
+  it. Your description counts for more than before: what you ask to leave out stays
+  out, what the film is about comes first, and it opens and ends where you say. You can still answer the questions first
 - **No music? No problem.** A film can be exported with only its own sound
 - **Smaller download.** SimpleCut suggests Qwen3.5 9B on every computer now: it's good for most films, and quicker. Qwen3.6 35B is
   there if you want it and your computer can run it

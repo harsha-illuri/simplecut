@@ -8,8 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class FakeLlama:
-    def __init__(self, respond, models: tuple[str, ...] = ("fake-model",)):
-        """respond(payload, call_index) -> reply text. GET /v1/models lists `models`."""
+    def __init__(self, respond, models: tuple[str, ...] = ("fake-model",), wishes: bool = False):
+        """respond(payload, call_index) -> reply text. GET /v1/models lists `models`.
+        Questions about the description's wishes get "none" and aren't counted, unless `wishes` is set."""
         self.respond = respond
         self.models = list(models)
         self.requests: list[dict] = []
@@ -34,10 +35,14 @@ class FakeLlama:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                with outer._lock:
-                    outer.requests.append(body)
-                    i = len(outer.requests) - 1
-                text = outer.respond(body, i)
+                asks = (body.get("response_format") or {}).get("json_schema", {}).get("name")
+                if asks == "wishes" and not wishes:
+                    text = json.dumps({"leave_out": [], "about": [], "open_on": [], "end_on": []})
+                else:
+                    with outer._lock:
+                        outer.requests.append(body)
+                        i = len(outer.requests) - 1
+                    text = outer.respond(body, i)
                 out = json.dumps({
                     "choices": [{"message": {"role": "assistant", "content": text}}],
                     "usage": {"prompt_tokens": 1200, "completion_tokens": 150},

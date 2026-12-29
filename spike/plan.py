@@ -49,6 +49,7 @@ from spike.files import read_text, write_text
 from spike import logs, moments as mo
 from spike.config import Config, load_config
 from spike.describe import load_catalog
+from spike import wishes as asked
 from spike.audio import load_audio
 from spike.ingest import load_takes
 from spike.shots import load_segments
@@ -979,9 +980,9 @@ def resolve(plan: dict, catalog: dict[str, dict], run_dir: Path) -> dict:
     return plan
 
 
-def trim_to_length(plan: dict, by_id: dict[str, dict], spec: Spec) -> int:
+def trim_to_length(plan: dict, by_id: dict[str, dict], spec: Spec, held: set[str] = frozenset()) -> int:
     """Drop the weakest clips, whole, while the film runs past its longest allowed length."""
-    keep = {c["shot"] for c in plan.get("must_include_coverage", [])}
+    keep = {c["shot"] for c in plan.get("must_include_coverage", [])} | held
     dropped = 0
     while True:
         slots = [(sl, ch) for ch in plan["chapters"] for sl in ch["slots"]]
@@ -995,10 +996,10 @@ def trim_to_length(plan: dict, by_id: dict[str, dict], spec: Spec) -> int:
         dropped += 1
 
 
-def widen_edges(cfg: Config, plan: dict, by_id: dict[str, dict], spec: Spec, model: LocalModel) -> None:
+def widen_edges(cfg: Config, plan: dict, by_id: dict[str, dict], spec: Spec, model: LocalModel, held: set[str] = frozenset()) -> None:
     from spike.edges import finish_actions
     s = finish_actions(cfg, plan, by_id, model)
-    dropped = trim_to_length(plan, by_id, spec)
+    dropped = trim_to_length(plan, by_id, spec, held)
     logs.info("  edges: looked at %d clips (%d seen before), %d let run longer by %.0fs in all, %d not checked; "
               "%d clips dropped for length", s["looked"], s["cached"], s["widened"], s["seconds"], s["failed"], dropped)
 
@@ -1014,17 +1015,24 @@ def run_plan(cfg: Config, brief: str, spec: Spec, *, baseline: bool = False, end
             r["audio"] = sounds[r["id"]]
     if (run_dir / "shots.jsonl").exists():
         link_windows(catalog, {sg.id: sg.shot_index for sg in load_segments(run_dir, include_junk=True)})
-    by_id = {r["id"]: r for r in catalog}
     t0 = time.monotonic()
+    wishes: dict = {}
+    if not baseline:
+        ep = cfg.endpoint(endpoint)
+        model = model or LocalModel(ep)
+        wishes = asked.read_wishes(model, brief, catalog, run_dir)
+        catalog = asked.apply(catalog, wishes)
+    by_id = {r["id"]: r for r in catalog}
     if baseline:
         plan, used_rounds, model_name = plan_baseline(spec, catalog), 0, "baseline"
         check = validate(plan, by_id, spec)
     else:
-        ep = cfg.endpoint(endpoint)
-        model = model or LocalModel(ep)
-        plan, check, used_rounds = plan_with_model(model, brief, spec, catalog, rounds)
+        plan, check, used_rounds = plan_with_model(model, asked.brief_with(brief, wishes, catalog), spec, catalog, rounds)
         model_name = ep.model
-        widen_edges(cfg, plan, by_id, spec, model)
+        held = asked.place_ends(plan, by_id, spec, wishes)
+        if spec.auto_length and (gone := asked.keep_about(plan, by_id, wishes, held)):
+            logs.info("  %d clips dropped that weren't about what the film is about", gone)
+        widen_edges(cfg, plan, by_id, spec, model, held)
         check = validate(plan, by_id, spec)
     plan = resolve(plan, by_id, run_dir)
     plan["meta"] = {

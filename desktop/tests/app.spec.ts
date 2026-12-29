@@ -36,7 +36,7 @@ test('an event, then a film from it', async () => {
   await id('section-projects').click()
   await id('newProject').click()
   await id('projectTitle').fill('Fixture film')
-  await id('pick-Fixture trip').click()
+  await expect(id('pick-Fixture trip')).toBeChecked()  // the only footage there is, analyzed or not
   await id('createProject').click()
   await id('page-media').click()
   await expect(lib.page.getByText('Fixture trip').first()).toBeVisible()

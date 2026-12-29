@@ -51,13 +51,13 @@ async function start(title: string, events: string[], brief: string, low: number
 export const BRIEF_HELP = 'These words matter most. The AI goes by them when it plans the story and picks the moments, so say who and what the film is about, and what to leave out.'
 const next = (brief: string, notReady: boolean) => !brief.trim() ? BRIEF_HELP : `SimpleCut does the rest: ${notReady ? 'it goes through the footage, ' : 'it '}plans the story and makes a first cut. You can change all of it afterwards.`
 
-/** The length and events a new film starts with: the first event that's ready, and what Settings › New films says. */
+/** The length and events a new film starts with: the first event that's ready, or else the first, and what Settings › New films says. */
 function useStart(events: FootageEvent[]) {
   const film = useSettings()?.film
   const [picked, setPicked] = useState<string[] | null>(null)
   const [length, setLength] = useState<[number, number] | null>(null)
-  const ready = events.find((e) => e.analysis === 'ready')
-  const chosen = (picked ?? (ready ? [ready.id] : [])).filter((id) => events.some((e) => e.id === id))
+  const first = events.find((e) => e.analysis === 'ready') ?? events[0]
+  const chosen = (picked ?? (first ? [first.id] : [])).filter((id) => events.some((e) => e.id === id))
   const [low, high] = length ?? ((film?.auto_length ?? true) ? [0, 0] : null) ?? [film?.min_minutes ?? 7, Math.max(film?.max_minutes ?? 10, film?.min_minutes ?? 7)]
   const toggle = (id: string, on: boolean) => setPicked(events.map((e) => e.id).filter((x) => x === id ? on : chosen.includes(x)))
   return { chosen, toggle, low, high, setLength, notReady: chosen.length > 0 && events.some((e) => chosen.includes(e.id) && e.analysis !== 'ready') }

@@ -39,6 +39,7 @@ from spike.config import Config, load_config
 from spike.describe import load_catalog
 from spike.llm import LocalModel, ModelError
 from spike.shots import load_segments
+from spike import wishes as asked
 from spike.plan import Spec, link_windows, lively, sound_text, worth_showing
 
 DIGEST_MAX_PER_DAY = 40
@@ -99,7 +100,8 @@ Propose the film's story spec:
   3 minutes of footage always gets its own chapter (or two, if it holds two
   big events); only days with little footage are merged with a neighbour.
   Give each its shooting days (YYYY-MM-DD, from the digest) and a short hint
-  naming what happens in it. Every day with footage belongs to a chapter.
+  naming what happens in it. Never name a chapter after something the brief
+  leaves out. Every day with footage belongs to a chapter.
 - must_haves: 5 to 8 moments the people in it would hate to lose, found in the
   digest (a first, a meeting, a celebration, a ride, a striking sight). Look
   for one on every day with a lot of footage, not only the biggest day. Name
@@ -191,9 +193,17 @@ def check_proposal(p: dict, catalog: list[dict]) -> tuple[dict, list[str]]:
     mins = day_minutes(catalog)
     days = sorted(mins)
     seen: set[str] = set()
-    chapters = []
+    chapters: list[dict] = []
+    shared: list[str] = []
     for c in p["chapters"]:
         good = [d for d in c["days"] if d in days and d not in seen]
+        home = next((x for x in chapters if set(c["days"]) & set(x["days"])), None)
+        if home and not good:  # a day is one chapter: what happens in it stays in the hint
+            home["hint"] = "; ".join(h for h in (home["hint"], c["hint"]) if h)[:300]
+            if home["name"] not in shared:
+                shared.append(home["name"])
+            notes.append(f"“{c['name']}” is on the same day as “{home['name']}”, so they are one chapter.")
+            continue
         if len(good) < len(c["days"]):
             notes.append(f"“{c['name']}” now covers only days with footage that no other chapter uses.")
         if not good:
@@ -211,6 +221,9 @@ def check_proposal(p: dict, catalog: list[dict]) -> tuple[dict, list[str]]:
         else:
             notes.append(f"{_day_name(d)} had no chapter, so it got one of its own.")
             chapters.append({"name": _day_name(d), "days": [d], "hint": ""})
+    if len(chapters) == 1 and shared and p["title"].strip():  # the first scene's name doesn't fit the whole day
+        notes = [n.replace(f"“{chapters[0]['name']}”", f"“{p['title'].strip()[:60]}”") for n in notes]
+        chapters[0]["name"] = p["title"].strip()[:60]
     chapters.sort(key=lambda c: c["days"][0])  # trip order
     must = []
     for m in p["must_haves"]:
@@ -361,11 +374,14 @@ def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: 
     as it needs."""
     run_dir = cfg.run_dir
     catalog = heard(run_dir)
-    text = digest(catalog)
     model = model or LocalModel(cfg.endpoint(endpoint))
     t0 = time.monotonic()
+    wishes = asked.read_wishes(model, brief, catalog, run_dir)
+    said = asked.notes(wishes, catalog)
+    catalog = asked.apply(catalog, wishes)
+    text = digest(catalog)
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"Brief:\n{brief.strip()}\n\nDigest:\n{text}\n\nPropose the spec as JSON."}]
+                {"role": "user", "content": f"Brief:\n{asked.brief_with(brief, wishes, catalog)}\n\nDigest:\n{text}\n\nPropose the spec as JSON."}]
     reply = model.chat_json(messages, PROPOSAL_SCHEMA, max_tokens=4000, temperature=0.3, schema_name="story")
     data, repaired = reply.data, 0
     fix = problems(data, catalog)
@@ -380,11 +396,12 @@ def run_story(cfg: Config, brief: str, *, endpoint: str | None = None, answers: 
     elif not LENGTH.search(brief):  # models like to name a length nobody asked for
         data["minutes"] = {"min": 0, "max": 0}
     proposal, notes = check_proposal(data, catalog)
-    notes = [f"model fixed on feedback: {repaired} problems"] * bool(repaired) + notes + problems(proposal, catalog)
+    proposal["must_haves"] = asked.first_about(proposal["must_haves"], wishes, catalog)
+    notes = said + [f"model fixed on feedback: {repaired} problems"] * bool(repaired) + notes + problems(proposal, catalog)
     proposal["worth"] = {d: round(s, 1) for d, s in worth_showing(catalog).items()}
     lo, hi = (proposal["minutes"]["min"], proposal["minutes"]["max"]) if proposal["minutes"]["max"] else enough(proposal, list(range(len(proposal["chapters"]))))
     ceiling = place_share_ceiling(catalog, (lo + hi) / 2)
-    qs = questions(proposal, ceiling, prefer_balance)
+    qs = questions(proposal, ceiling, "mostly people" if asked.few_places(catalog, wishes) else prefer_balance)
     spec = apply_answers(proposal, qs, answers or {}, ceiling)
     write_text(run_dir / "story-proposal.json", json.dumps(
         {"proposal": proposal, "questions": qs, "answers": answers or {}, "notes": notes,

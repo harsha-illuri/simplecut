@@ -435,6 +435,7 @@ test('a film with a description makes itself: the story, then the cut, which ope
   await withAI((request) => {
     const name = (request as unknown as { response_format?: { json_schema: { name: string } } }).response_format?.json_schema.name ?? '', all = JSON.stringify(request.messages)
     asked.push(name)
+    if (name === 'wishes') return { leave_out: [], about: [], open_on: [], end_on: [] }
     if (name === 'story') { expect(all).toContain('The run on the beach'); return { title: 'The beach', chapters: [{ name: 'The beach', days, hint: '' }], must_haves: [], tone: 'calm', shape: 'chronological', minutes: { min: 7, max: 10 } } }
     if (name === 'outline') return { title: 'The beach', chapters: [{ name: 'The beach', days, seconds: 20, place_seconds: 0, idea: '' }] }
     if (name === 'chapter') return { slots: [...new Set(all.match(/T00\d\.\d\d[a-z]/g))].slice(0, 3).map((moment) => ({ role: 'interaction', moment, reason: 'the run', alternates: [] })), must_include_coverage: [] }
@@ -448,7 +449,7 @@ test('a film with a description makes itself: the story, then the cut, which ope
     await expect(id('making')).toContainText('Plan the story')
     await shot('making')
     await expect(id('timeline')).toBeVisible({ timeout: 60_000 })  // nobody pressed anything
-    expect(asked.slice(0, 3)).toEqual(['story', 'outline', 'chapter'])
+    expect(asked.slice(0, 4)).toEqual(['wishes', 'story', 'outline', 'chapter'])
     await id('page-story').click()
     await expect(id('storyTotals')).toContainText('as long as it needs')  // not the length the model made up
   })
