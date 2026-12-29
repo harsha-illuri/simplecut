@@ -71,6 +71,10 @@ SimpleCut suggests a model that suits your computer and downloads it for you. Yo
 
 On a PC with a recent NVIDIA card, 2.1 GB more makes the rest of the analysis use the card too.
 
+**Titles painted for your film** are optional: 6.4 GB more, for a Mac with macOS 26 and 16 GB of memory, or a PC that runs the
+models above. Painting one takes a minute or two on an M5 Pro, while you go on editing. Without it, titles use the pictures
+that come with SimpleCut.
+
 On a MacBook with an M5 Pro, looking at one shot takes about 4 to 5 seconds. An hour of footage is several hundred shots,
 so start it and do something else.
 

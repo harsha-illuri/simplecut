@@ -44,7 +44,8 @@ granted); the Host check defeats DNS rebinding.
     POST   /machines/check {url}        for the Add machine sheet: where it is, does it answer, its models
     POST   /machines/{id}/test          answers, model, one timed call on a test pattern
     GET    /models                      the built-in AI: models to choose from, what's here, how a download is going
-    POST   /models/download {vision?}   get the helpers that are missing, and this vision model; then test and use it
+    POST   /models/download {vision?, painter?, film?}   get the helpers that are missing, and this vision model; then test
+                                        and use it. The painter comes on its own, then paints titles for `film`
     DELETE /models/{id}                 delete a downloaded vision model
     GET    /storage                     POST /storage/clear {what: previews | models, event?}
     GET    /luts   POST /luts {paths}   DELETE /luts/{id}     camera LUTs (engine/luts.py)
@@ -265,6 +266,8 @@ class Check(BaseModel):
 
 class Download(BaseModel):
     vision: str | None = None  # null: only the helpers
+    painter: bool = False  # and what paints title pictures
+    film: str | None = None  # the film to paint titles for once it's here
 
 
 class Clear(BaseModel):
@@ -357,7 +360,7 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
 
     @app.post("/models/download", status_code=201, dependencies=deps)
     def download_models(body: Download):
-        return call(runner.download, [body.vision] if body.vision else [])
+        return call(runner.download, ([body.vision] if body.vision else []) + (["painter"] if body.painter else []), body.film)
 
     @app.delete("/models/{mid}", dependencies=deps)
     def delete_model(mid: str):
@@ -532,7 +535,17 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     def title_theme(key: str):
         if key not in openings.themes():
             raise HTTPException(404)
-        return FileResponse(openings.ART / key / "thumb.webp", media_type="image/webp")
+        return FileResponse(openings.folder(key) / "thumb.webp", media_type="image/webp")
+
+    @app.get("/titles/still", dependencies=deps)
+    def title_still(theme: str, text: str = "", note: str = "", place: str = "opening"):
+        try:
+            t = titles.clean({"text": text or " ", "note": note, "place": place, "theme": theme})
+            if not t or place not in titles.ALONE:
+                raise HTTPException(404)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        return FileResponse(openings.still(theme, t["text"], t["note"], place == "card", lib.color_tables), media_type="image/jpeg")
 
     @app.get("/abilities", dependencies=deps)
     def abilities():

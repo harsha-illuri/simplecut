@@ -39,6 +39,10 @@ them. The Windows FFmpeg is made from [this commit](https://github.com/FFmpeg/FF
 | --- | --- | --- |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) | github.com | MIT |
 | Qwen3.5 9B, Qwen3.6 35B | huggingface.co/unsloth | Apache-2.0 |
+| [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), which paints titles (optional, like the next three) | github.com | MIT |
+| Z-Image Turbo, with its image decoder | huggingface.co | Apache-2.0 |
+| Qwen3 4B Instruct 2507, which reads the words for it | huggingface.co | Apache-2.0 |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) x4plus anime 6B, which enlarges the picture | github.com | BSD-3-Clause |
 | YuNet and SFace, for faces | OpenCV Zoo, github.com | MIT, Apache-2.0 |
 | AST, for sounds | huggingface.co/MIT | BSD-3-Clause |
 | Whisper small, for speech | huggingface.co/Systran | MIT |

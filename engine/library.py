@@ -94,6 +94,8 @@ class Library:
         self.markers = Markers(self)
         from engine.luts import Luts
         self.luts = Luts(self)
+        from engine import openings
+        openings.use(self.root / "titles")  # pictures painted for this library's films
         self.color_tables = self.root / "cache" / "color"  # engine/color.py makes them again when they're gone
 
     def free_to_remove(self) -> None:

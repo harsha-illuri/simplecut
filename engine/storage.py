@@ -37,9 +37,9 @@ def size(path: Path) -> int:
 def models(models_dir: Path) -> list[dict]:
     """The AI models SimpleCut downloads, where they come from, and whether they're here."""
     from spike import models as md
-    vision = [m for m in md.VISION if md.here(models_dir, m)]  # the others are offered in Machines, not listed here
+    vision = [m for m in (*md.VISION, md.PAINTER) if md.here(models_dir, m)]  # the others are offered in Machines, not listed here
     out = [{"id": m.id, "name": m.name, "host": m.host, "downloaded": md.folder(models_dir, m) is not None,
-            "bytes": md.here(models_dir, m), "vision": m in vision} for m in (*md.HELPERS, *vision)]
+            "bytes": md.here(models_dir, m), "vision": m in md.VISION} for m in (*md.HELPERS, *vision)]
     runtime = size(models_dir / "llama")
     if runtime:
         out.append({"id": "llama", "name": "llama.cpp", "host": "github.com", "downloaded": True, "bytes": runtime})
@@ -53,7 +53,7 @@ def remove_models(lib) -> int:
     from engine.settings import BUILTIN
     from spike import models as md
     lib.free_to_remove()
-    freed = lib.llama.remove() + sum(md.remove(lib.base.models_dir, m) for m in (*md.HELPERS, *md.VISION))
+    freed = lib.llama.remove() + sum(md.remove(lib.base.models_dir, m) for m in (*md.HELPERS, *md.VISION, md.PAINTER))
     if any(m["id"] == BUILTIN for m in lib.settings.machines()):
         lib.settings.remove_machine(BUILTIN)
     return freed

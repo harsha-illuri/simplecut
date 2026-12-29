@@ -13,6 +13,7 @@ import { frame } from './files'
  *   media://look/?exposure=20         a color table for the player, through the engine
  *   media://title/?text=Hello         a title as a see-through picture, through the engine
  *   media://theme/<name>              the picture of an opening title, to choose from
+ *   media://still/?theme=beach&text=Hi an opening title as it will look, to choose from
  *   media://cover/<song id>           a song's cover, through the engine
  */
 
@@ -56,6 +57,7 @@ export function serveMedia(engine: Maker): void {
     }
     if (url.host === 'look') return passes(`color/table${url.search}`, 'application/octet-stream')
     if (url.host === 'theme') return passes(`titles/themes/${encodeURIComponent(named)}`, 'image/webp')
+    if (url.host === 'still') return passes(`titles/still${url.search}`, 'image/jpeg')
     if (url.host === 'title') return passes(`titles/picture${url.search}`, 'image/png')
     const path = resolve(isAbsolute(named) ? named : `/${named}`)
     const type = TYPES[extname(path).toLowerCase()]

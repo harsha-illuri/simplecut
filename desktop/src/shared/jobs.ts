@@ -10,15 +10,19 @@ export function doing(job: Job, name: string): string {
     case 'render': return `exporting ${n}`
     case 'change': return `changing the cut of ${n}`
     case 'title': return `thinking of titles for ${n}`
+    case 'paint': return `painting titles for ${n}`
     case 'songs': return `thinking of music for ${n}`
     case 'previews': return `making previews for ${n}`
     case 'music': return 'reading new music'
     case 'copy': return `copying the videos of ${n}`
-    case 'download': return 'downloading AI models'
+    case 'download': return isPainter(job) ? 'downloading the picture AI' : 'downloading AI models'
     case 'runtime': return 'getting the built-in AI ready'
     default: return 'working'
   }
 }
+
+/** The download of what paints title pictures, which goes on beside everything else. */
+export const isPainter = (job: Job): boolean => job.options?.models?.[0] === 'painter'
 
 /** 0 to 1: finished stages count whole, the running one by its share. A stage that finished without counting
  *  anything was only a check (an export first looks for deleted previews), so it isn't part of the work. */

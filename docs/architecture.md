@@ -47,6 +47,10 @@ Each clip in `plan.json` can carry `color`, `frame`, `speed`, `steady` and `titl
   painted once and shipped as pictures. The engine moves them and streams the frames: to a small video for the player, and to
   ffmpeg at the film's own size for the export. The words come out on a beat. `engine/wording.py` suggests words, from the
   same descriptions the plan uses.
+- **Painted titles** (`engine/painter.py`). After a cut, a job asks the AI for three titles, and what to paint for each when the
+  picture AI is there. stable-diffusion.cpp paints one picture per process, so its memory is free again after each. `engine/openings/pieces.py`
+  cuts the picture into pieces that move, or leaves it whole when it has no plain background. A painted title is a theme like the
+  others, kept in the library's `titles` folder. Painting goes ahead of an analysis and stops for anything someone waits for.
 - **Steadying** (`engine/steady.py`) is vid.stab, through ffmpeg. The player shows a steadied copy of those few seconds.
 
 ## Why it's built this way

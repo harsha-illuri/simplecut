@@ -86,6 +86,12 @@ test('the introduction', async () => {
   await next.click(); await next.click(); await next.click(); await next.click(); await at('ai')
   await expect(next).toHaveText('Set up later')
   await expect(id('pickModel').getByRole('radio', { checked: true })).toContainText('Suggested for this')
+  await expect(id('chooseAI')).toContainText('Required')
+  const size = await id('downloadAI').textContent()
+  await id('pickPainter').click()  // the optional part: less to download without it
+  await expect(id('downloadAI')).not.toHaveText(size!)
+  await id('pickPainter').click()
+  await expect(id('downloadAI')).toHaveText(size!)
   await id('downloadAI').click()
   await expect(next).toHaveText('Next')
   await expect(id('chooseAI')).toContainText('The AI is ready', { timeout: 60_000 })

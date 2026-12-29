@@ -15,6 +15,8 @@ steps for adding a theme or painting one again, on a Mac with 64 GB of memory.
    uv run python tools/openings/cut.py pictures-4k [theme ...]
    ```
 
+   The cutting itself is in [`engine/openings/pieces.py`](../../engine/openings/pieces.py), which the app also uses for titles it
+   paints for a film.
 4. Look at the result in the app. If a piece moves oddly or the words sit badly, correct that theme in `TUNE` and cut again.
 
 The models: [Qwen-Image-2512](https://huggingface.co/Qwen/Qwen-Image-2512) with the

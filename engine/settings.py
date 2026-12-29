@@ -41,7 +41,7 @@ DEFAULTS: dict = {
     "debug_log": False,
     "faces": {"enabled": True, "matching": "balanced", "ask_children": True},
     "film": {"auto_length": False, "min_minutes": 7.0, "max_minutes": 10.0, "balance": "auto", "music_level": 0.3, "duck": "a_lot",
-             "crossfade_s": 2.0, "end_on_music": False, "auto_color": True},
+             "crossfade_s": 2.0, "end_on_music": False, "auto_color": True, "titles": True},
     "export": {"resolution": "1080p", "format": "h264", "bitrate": None},  # bitrate: Mbps; None: right for the size
     "music": {"folders": [], "licensed_only": False, "online": False},  # online: Find music online (openverse.py)
     "advanced": {"proxy_encoder": None, "shot_detector": None, "beat_tracker": None},  # None: the default

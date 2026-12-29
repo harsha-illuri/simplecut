@@ -2,6 +2,9 @@
 
 Small models like to make things up (a name, a year), so a title that says more than the film's own words is sent back. What
 it offers is kept in the project's titles.json for the app; nothing descriptive is logged.
+
+With the painter downloaded (engine/painter.py), the model also says what to paint for each title, and run_paint does it. Until
+a picture is done, or when it fails, the title has the ready-made one.
 """
 
 from __future__ import annotations
@@ -12,12 +15,12 @@ import time
 from datetime import date
 from pathlib import Path
 
-from engine import openings
+from engine import openings, painter
 from engine.edit import Cut
 from engine.titles import chapter as chapter_name
 from spike import logs
 from spike.config import Config
-from spike.files import write_text
+from spike.files import read_text, write_text
 from spike.llm import LocalModel
 from spike.plan import Spec
 
@@ -30,6 +33,22 @@ is a smaller line under the title: only a date, a place or a name that is in the
 title. Never add a fact, a name, a place or a year that is not in the description. For each, pick the picture that suits
 the film best; they may share one."""
 
+PAINT_PROMPT = """
+Also say how to paint a picture for each title, as `paint`. `things`: one or two sentences for an illustrator, with two to five simple
+objects, plants, animals or buildings that stand for what THIS film shows, and where each is: low along the bottom edge, in a bottom
+corner, or reaching in from the left or right edge. The middle stays empty for the words. Name their colors. Choose things the
+description mentions, not general ones. Never people, faces, hands, writing, logos or names of places. No wide landscapes, seas or skies: only
+separate things. `background`: one plain color in words, like "deep forest green". The three pictures must differ in things, color
+and style. `letters` and `air` (what drifts through the picture) suit the title; air is mostly "none"."""
+PEOPLE = re.compile(r"\b(people|persons?|m[ae]n|wom[ae]n|child(ren)?|kids?|bab(y|ies)|toddlers?|boys?|girls?|famil(y|ies)|couples?|crowds?|faces?|hands?|"
+                    r"figures?|silhouettes?|mothers?|fathers?|mom|dad|brides?|grooms?|friends?|dancers?|players?|swimmers?|surfers?|riders?)\b", re.I)
+
+
+def paintable(data: dict) -> list[str]:
+    """What the painter shouldn't be asked for: it would make up a person."""
+    return [f'title {i}: paint only things, plants, animals or buildings, not "{m[0]}"' for i, t in enumerate(data["titles"], 1)
+            if (m := PEOPLE.search(t["paint"]["things"]))]
+
 
 def facts(data: dict, about: str) -> list[str]:
     """What a title claims that the film's words don't say."""
@@ -40,6 +59,12 @@ def facts(data: dict, about: str) -> list[str]:
         if t["note"] and t["note"].lower() in t["title"].lower():
             out.append(f"title {i}: the note repeats the title")
     return out
+
+
+def plain_note(note: str) -> str:
+    """The note when it's what it should be, a date, a place or a name. Models like to write a second title there."""
+    small = [w for w in re.findall(r"[^\W_]+", note) if len(w) > 3 and w.islower()]
+    return "" if small else note.strip()
 
 
 def about(plan: dict, project: dict, spec: Spec, chapter: int, index: int, cut: Cut) -> str:
@@ -62,21 +87,51 @@ def about(plan: dict, project: dict, spec: Spec, chapter: int, index: int, cut: 
     return "\n".join(lines)
 
 
-def run_suggest(cfg: Config, project_dir: Path, project: dict, spec: Spec, chapter: int, index: int, *, model: LocalModel | None = None) -> dict:
+def run_suggest(cfg: Config, project_dir: Path, project: dict, spec: Spec, chapter: int, index: int, *, paint: bool = False, model: LocalModel | None = None) -> dict:
     cut = Cut.load(project_dir, spec)
     cut.slot(chapter, index)  # says so when it's gone
     film = about(cut.plan, project, spec, chapter, index, cut)
-    pictures = {k: f"{t['name']} ({t['style']})" for k, t in openings.themes().items()}
+    pictures = {k: f"{t['name']} ({t['style']})" for k, t in openings.built_in().items()}
     schema = {"type": "object", "required": ["titles"], "additionalProperties": False, "properties": {"titles": {
         "type": "array", "minItems": HOW_MANY, "maxItems": HOW_MANY, "items": {
             "type": "object", "required": ["title", "note", "picture"], "additionalProperties": False, "properties": {
                 "title": {"type": "string", "minLength": 2, "maxLength": LONGEST}, "note": {"type": "string", "maxLength": NOTE_LONGEST},
                 "picture": {"type": "string", "enum": list(pictures)}}}}}}
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+    if paint:
+        item = schema["properties"]["titles"]["items"]
+        item["required"].append("paint")
+        item["properties"]["paint"] = {"type": "object", "required": ["things", "background", "style", "letters", "air"], "additionalProperties": False, "properties": {
+            "things": {"type": "string", "minLength": 20, "maxLength": 420}, "background": {"type": "string", "minLength": 3, "maxLength": 40},
+            "style": {"type": "string", "enum": list(painter.STYLES)}, "letters": {"type": "string", "enum": list(painter.LETTERS)},
+            "air": {"type": "string", "enum": ["none", *openings.AIR]}}}
+    messages = [{"role": "system", "content": SYSTEM_PROMPT + (PAINT_PROMPT if paint else "")},
                 {"role": "user", "content": f"{film}\n\nPictures: {json.dumps(pictures)}"}]
     model, t0 = model or LocalModel(cfg.endpoint(None)), time.monotonic()
-    reply = model.chat_json(messages, schema, check=lambda d: facts(d, film), max_tokens=600, temperature=0.7, schema_name="titles")
-    out = [{"text": t["title"].strip(), "note": t["note"].strip(), "theme": t["picture"]} for t in reply.data["titles"]]
+    reply = model.chat_json(messages, schema, check=lambda d: facts(d, film) + (paintable(d) if paint else []), max_tokens=1500 if paint else 600, temperature=0.7, schema_name="titles")
+    out = [{"text": t["title"].strip(), "note": plain_note(t["note"]), "theme": t["picture"], **({"paint": t["paint"]} if paint else {})} for t in reply.data["titles"]]
     write_text(project_dir / "titles.json", json.dumps({"chapter": chapter, "index": index, "titles": out, "at": time.time()}, indent=1))
     logs.info("titles: %d offered, %.0fs", len(out), time.monotonic() - t0)
     return {"offered": len(out)}
+
+
+def run_paint(cfg: Config, project_dir: Path, folder: Path) -> dict:
+    """Paint the pictures the last offer still waits for, one after another. Each shows as soon as it's done."""
+    f = project_dir / "titles.json"
+    offer = json.loads(read_text(f)) if f.exists() else {"titles": []}
+    waiting = [i for i, t in enumerate(offer["titles"]) if "paint" in t]
+    done, failed, t0 = len(offer["titles"]) - len(waiting), 0, time.monotonic()
+    for i in waiting:
+        logs.progress("paint", done, len(offer["titles"]))
+        t = offer["titles"][i]
+        try:
+            t["theme"] = painter.make(cfg.models_dir, folder, t["paint"], t["text"], lambda: logs.progress("paint"))
+        except painter.PaintError as e:
+            logs.warn("a title picture failed: %s", e)
+            failed += 1
+        del t["paint"]
+        write_text(f, json.dumps(offer, indent=1))
+        done += 1
+    if failed and failed == len(waiting):
+        raise painter.PaintError("the pictures couldn't be painted. The titles have ready-made ones")
+    logs.info("title pictures: %d painted, %d failed, %.0fs", len(waiting) - failed, failed, time.monotonic() - t0)
+    return {"painted": len(waiting) - failed, "failed": failed}

@@ -24,7 +24,7 @@ import httpx
 
 from spike import logs
 from spike.config import DownloadBlocked, default_models_dir, downloads_allowed
-from spike.system import nvidia, replace_file
+from spike.system import WINDOWS, nvidia, replace_file
 
 Tick = Callable[[int], None]  # bytes that just arrived; may raise logs.Stopped
 CHUNK = 1 << 20
@@ -117,8 +117,26 @@ VISION = (
 )
 
 
+# Paints the pictures behind titles, for those who want it: the painter, what reads its instructions, what turns its answer
+# into a picture, what makes that 4K, and the program that runs them (engine/painter.py). Its maker publishes no stable
+# releases, so one build is pinned here and changes with SimpleCut.
+_SD = "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-"
+PAINTER = Model("painter", "Title pictures (Z-Image Turbo)", "huggingface.co", "Apache-2.0, BSD-3-Clause, MIT", (
+    *_hf("leejet/Z-Image-Turbo-GGUF", "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
+         ("z_image_turbo-Q4_0.gguf", 3683370944, "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5")),
+    *_hf("unsloth/Qwen3-4B-Instruct-2507-GGUF", "a06e946bb6b655725eafa393f4a9745d460374c9",
+         ("Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2497281120, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597")),
+    File("vae.safetensors", "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/resolve/f332072aa78be7aecdf3ee76d5c247082da564a6/vae/diffusion_pytorch_model.safetensors",
+         167666902, "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3"),
+    File("RealESRGAN_x4plus_anime_6B.pth", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
+         17938799, "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"),
+    File("program.zip", f"{_SD}win-vulkan-x64.zip", 23999917, "8deed846e8ca3d3aff009f64bbde37b23719b9484e8fd091382640bfecce694a") if WINDOWS else
+    File("program.zip", f"{_SD}Darwin-macOS-26.7.3-arm64.zip", 49982121, "102e391f5a3cebfba1c31aa78d00bf3f26a6f5fcb013e5100797234af396a904")),
+    memory=16 * 2**30)
+
+
 def by_id(model_id: str) -> Model:
-    m = next((m for m in (*HELPERS, *VISION) if m.id == model_id), None)
+    m = next((m for m in (*HELPERS, *VISION, PAINTER) if m.id == model_id), None)
     if m is None:
         raise KeyError(model_id)
     return m

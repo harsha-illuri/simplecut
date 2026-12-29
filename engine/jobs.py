@@ -52,12 +52,14 @@ JOB_KINDS = {
     "render": ("project", ("previews", "render")),
     "previews": ("project", ("previews",)),
     "change": ("project", ("change",)),
-    "title": ("project", ("title",)),  # words and pictures for a title, to choose from
+    "title": ("project", ("title",)),  # words and pictures for a title, to choose from; asked for by itself after a cut
+    "paint": ("project", ("paint",)),  # pictures for those titles, when the painter is here. Steps aside for the person
     "songs": ("project", ("songs",)),  # words to search for music with
     "music": ("library", ("music",)),
     "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
     "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
 }
+PROMPT = ("story", "plan", "render", "previews", "change", "title", "songs")  # someone is waiting for these
 ASIDE = ("copy", "download")  # each has its own worker
 
 
@@ -169,10 +171,20 @@ def stage_change(cfg: Config, project: dict, lib: Library, options: dict | None 
 
 
 def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine import painter
     from engine.wording import run_suggest
     options = options or {}
     return run_suggest(cfg, lib.project_dir(project["id"]), project, lib.project_spec(project["id"]),
-                       int(options.get("chapter", 0)), int(options.get("index", 0)))
+                       int(options.get("chapter", 0)), int(options.get("index", 0)), paint=painter.ready(cfg.models_dir))
+
+
+def stage_paint(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    from engine import painter
+    from engine.wording import run_paint
+    lib.llama.make_room(painter.models.PAINTER.memory // 2)
+    out = run_paint(cfg, lib.project_dir(project["id"]), lib.root / "titles")
+    painter.tidy(lib.root)
+    return out
 
 
 def stage_songs(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
@@ -323,7 +335,7 @@ DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
                                       "ingest": stage_ingest, "shots": stage_shots, "audio": stage_audio,
                                       "describe": stage_describe, "assemble": stage_assemble,
                                       "story": stage_story, "plan": stage_plan, "render": stage_render,
-                                      "change": stage_change, "title": stage_title, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
+                                      "change": stage_change, "title": stage_title, "paint": stage_paint, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
                                       "previews": stage_previews}
 MODEL_STAGES = ("describe", "story", "plan", "change", "title", "songs")  # stages that call the AI machine
 
@@ -416,13 +428,18 @@ class Runner:
         self._changed()
         return self.job(jid)
 
-    def download(self, ids: list[str]) -> dict | None:
+    def download(self, ids: list[str], film: str | None = None) -> dict | None:
         """Download models: the ones named and any helper that's missing. A vision model goes to work once it's here
-        and passes its test. None when everything is here already and nothing needs setting up."""
+        and passes its test. The painter comes after it, on its own, so nobody waits for it; it then paints titles for
+        `film`. None when everything is here already and nothing needs setting up."""
         from spike import models
-        from engine import llama
-        if unknown := set(ids) - {m.id for m in models.VISION}:
+        from engine import llama, painter
+        if unknown := set(ids) - {m.id for m in (*models.VISION, models.PAINTER)}:
             raise KeyError(unknown.pop())
+        paints = [m for m in (models.PAINTER,) if m.id in ids]
+        if paints and not painter.fits():
+            raise LibraryError(f"painting titles needs macOS {painter.OLDEST_MACOS} or later" if MAC and llama.supported() and not painter.supported()
+                               else f"painting titles needs {llama.needs(models.PAINTER)}")
         vision = [m for m in models.VISION if m.id in ids]
         if len(vision) > 1:
             raise LibraryError("download one model at a time")
@@ -433,20 +450,30 @@ class Runner:
                 raise LibraryError(f"{m.name} needs {llama.needs(m)}")
         if not self.lib.settings.get("allow_downloads"):
             raise LibraryError("downloads are turned off in Settings › Privacy")
-        if any(j["kind"] in ("download", "runtime") for j in self.jobs(active_only=True)):
+        d, active = self.lib.base.models_dir, self.jobs(active_only=True)
+        coming = {i for j in active if j["kind"] == "download" for i in j["options"]["models"]}
+        paints = [m for m in paints if not models.folder(d, m)]
+        only_paints = paints and not vision
+        if coming & {m.id for m in paints} or not only_paints and any(
+                j["kind"] == "runtime" or j["kind"] == "download" and j["options"]["models"] != [models.PAINTER.id] for j in active):
             raise LibraryError("a download is already under way")
-        d = self.lib.base.models_dir
-        want = [m for m in (*models.HELPERS, *vision) if not models.folder(d, m)]
-        need = sum(m.size - models.here(d, m) for m in want)
+        want = [m for m in (*models.HELPERS, *vision) if not models.folder(d, m) and m.id not in coming]
+        waiting = sum(m.size - models.here(d, m) for m in map(models.by_id, coming))
+        need = waiting + sum(m.size - models.here(d, m) for m in (*want, *paints))
         d.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(d).free < need + SPARE:
             raise LibraryError(f"there isn't enough space: this needs {round((need + SPARE) / 1e9)} GB free")
         if MAC and not d.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()):
             # no backups of what can be downloaded again; it can take ten seconds, so nobody waits for it
             threading.Thread(target=subprocess.run, args=(["tmutil", "addexclusion", str(d)],), kwargs={"capture_output": True}, daemon=True).start()
+        first = None
         if want:
-            return self.queue("download", "library", "now", {"models": [m.id for m in want], "vision": vision[0].id if vision else None})
-        return self.queue("runtime", "library", "now", {"model": vision[0].id}) if vision else None
+            first = self.queue("download", "library", "now", {"models": [m.id for m in want], "vision": vision[0].id if vision else None}, again=True)
+        elif vision:
+            first = self.queue("runtime", "library", "now", {"model": vision[0].id})
+        if paints:
+            job = self.queue("download", "library", "now", {"models": [models.PAINTER.id], "vision": None, "film": film}, again=True)
+        return first or (job if paints else None)
 
     def model_coming(self) -> bool:
         """Whether the first AI for this library is still being downloaded or set up."""
@@ -546,18 +573,20 @@ class Runner:
     def next_job(self) -> tuple[dict | None, float]:
         """The next runnable job, or None and how long until a scheduled one is due."""
         # an event's analysis waits until its videos are copied
-        rows = self.lib.q("select id, not_before from jobs j where state = 'queued' and kind not in ('copy', 'download') and not exists "
+        rows = self.lib.q("select id, kind, not_before from jobs j where state = 'queued' and kind not in ('copy', 'download') and not exists "
                           "(select 1 from jobs c where c.target = j.target and c.kind = 'copy' and "
                           "c.state in ('queued', 'running', 'paused')) order by id")
         now = time.time()
         if rows and self.lib.settings.get("power_only") and on_battery():
             return None, 60.0  # Settings > Overnight: only on power
-        for r in rows:
-            if r["not_before"] <= now:
-                job = self.job(r["id"])
-                if self.must_wait(next((s["name"] for s in job["stages"] if s["state"] != "done"), "")):
-                    continue  # finishing the download wakes this up
-                return job, 0.0
+        due = [r for r in rows if r["not_before"] <= now]
+        first = next((r for r in due if r["kind"] != "paint"), None)
+        due.sort(key=lambda r: (r["kind"] == "paint") == (first is not None and first["kind"] in PROMPT))
+        for r in due:
+            job = self.job(r["id"])
+            if self.must_wait(next((s["name"] for s in job["stages"] if s["state"] != "done"), "")):
+                continue  # finishing the download wakes this up
+            return job, 0.0
         return None, min((r["not_before"] - now for r in rows), default=3600.0)
 
     def loop(self) -> None:
@@ -690,6 +719,11 @@ class Runner:
         logs.info("job %d: %s %s", jid, job["kind"], state)
         if state == "done" and job["kind"] == "copy":
             self.copy(job["target"])  # videos added while the last one was finishing
+        if state == "done" and job["options"].get("film"):  # the painter came for this film
+            try:
+                self.project_job("title", job["options"]["film"], {"chapter": 0, "index": 0})
+            except (LibraryError, KeyError):
+                pass
         return self.job(jid)
 
     @contextmanager
@@ -765,6 +799,8 @@ class Runner:
             self.lib.x("update jobs set state = ?, error = ?, finished = ? where id = ?",
                        (state, error, time.time() if state in ("done", "failed", "cancelled") else None, jid))
             self._current = None
+            if state == "done":
+                self._then(job)
             self._changed()
         logs.info("job %d: %s", jid, state)
         return self.job(jid)
@@ -774,11 +810,36 @@ class Runner:
             if st["state"] == "running":
                 st["state"] = to
 
+    def _someone_waits(self) -> bool:
+        """Whether the job after this painting is one that somebody asked for (next_job's order). Painting takes minutes: it
+        goes ahead of an analysis, and after what someone waits for."""
+        rows = self.lib.q("select kind from jobs where state = 'queued' and kind not in ('copy', 'download', 'paint') and not_before <= ? "
+                          "order by id limit 1", (time.time(),))
+        return bool(rows) and rows[0]["kind"] in PROMPT
+
+    def _then(self, job: dict) -> None:
+        """What follows by itself: titles for a new cut, and their pictures."""
+        from engine import painter
+        d = self.lib.base.models_dir
+        try:
+            if job["kind"] == "plan" and self.lib.settings.get("film", "titles") and (self.lib.project_dir(job["target"]) / "plan.json").exists():
+                self.queue("title", job["target"], options={"chapter": 0, "index": 0})
+            elif job["kind"] == "title" and painter.ready(d):
+                for old in self.jobs(active_only=True):  # pictures for titles that were replaced
+                    if old["kind"] == "paint" and old["target"] == job["target"]:
+                        self.cancel(old["id"])
+                self.queue("paint", job["target"])
+        except (LibraryError, KeyError):
+            pass  # one is on its way already, or the film is gone
+
     def _hook(self, stage: str, done: int | None, total: int | None) -> None:
         job = self._current
         if job is None:
             return
         if job["id"] in self._stop_job:
+            raise logs.Stopped()
+        if job["kind"] == "paint" and self._someone_waits():
+            self._stop_job[job["id"]] = "queued"  # it goes on with this picture afterwards
             raise logs.Stopped()
         if done is None:
             return

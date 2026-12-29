@@ -61,10 +61,25 @@ class FakeLlama(real.Llama):
         return 1.0
 
 
+def draw(scene: dict, seed: int, out: Path, tick) -> None:
+    """A picture with the plain background and the things at its edges that the painter is asked for."""
+    import cv2
+    import numpy as np
+    for _ in range(8):
+        time.sleep(0.1)
+        tick()
+    rng = np.random.default_rng(seed)
+    im = np.full((928, 1664, 3), rng.integers(40, 120, 3), np.uint8)
+    for x in (120, 1540):
+        cv2.circle(im, (x, 780), 110, tuple(int(v) for v in rng.integers(150, 255, 3)), -1, cv2.LINE_AA)
+    cv2.imwrite(str(out), im)
+
+
 def llama(models_dir: Path) -> FakeLlama:
     if models.transport is None:
         models.transport = httpx.MockTransport(_serve)
         models.HELPERS = tuple(_small(m, MB) for m in models.HELPERS if not m.unpack)
+        models.PAINTER = _small(models.PAINTER, 3 * MB)
         models.VISION = tuple(_small(m, (4 + 2 * i) * MB) for i, m in enumerate(models.VISION))
         models._earlier = lambda model_id: None  # this computer's real models don't count
         gb = os.environ.get("SIMPLECUT_MEMORY_FAKE")

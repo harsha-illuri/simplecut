@@ -1,0 +1,223 @@
+"""Pictures painted for a film's own titles: cut into pieces or left whole, kept in the library, and never in anyone's way."""
+
+import json
+import time
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from engine import openings, painter, titles, wording
+from engine.jobs import Runner
+from engine.library import Library, LibraryError
+from engine.openings import pieces
+from spike import logs, models
+from spike.config import Config
+from tests.test_edit import StubModel, workspace
+
+SCENE = {"things": "A red camper van low at the left, a pine tree at the right edge.", "background": "misty grey", "style": "painted", "letters": "bold", "air": "none"}
+
+
+def plain(back=(150, 90, 60)) -> np.ndarray:
+    """What the painter is asked for: things at the edges of one plain color."""
+    im = np.full((928, 1664, 3), back, np.uint8)
+    cv2.circle(im, (200, 760), 130, (40, 60, 220), -1, cv2.LINE_AA)
+    cv2.rectangle(im, (1420, 520), (1560, 928), (60, 140, 40), -1)
+    return im
+
+
+def landscape() -> np.ndarray:
+    """What it sometimes makes: a sky that fades and hills, with nothing plain to cut from."""
+    y = np.linspace(0, 1, 928)[:, None, None]
+    im = np.repeat(np.uint8((1 - y) * (230, 200, 150) + y * (250, 240, 235)), 1664, 1)
+    x = np.arange(1664)
+    for base, high, color in ((560, 60, (215, 205, 190)), (640, 90, (190, 185, 165)), (780, 40, (120, 150, 110))):
+        top = base + high * np.sin(x / (170 + base / 5))
+        im[np.arange(928)[:, None] > top] = color
+    return im
+
+
+@pytest.fixture
+def own(tmp_path):
+    openings.use(tmp_path / "titles")
+    (tmp_path / "titles").mkdir()
+    yield tmp_path / "titles"
+    openings.use(tmp_path / "nothing")
+
+
+def painted(monkeypatch, *pictures):
+    todo = list(pictures)
+
+    def draw(models_dir, scene, seed, out, tick=lambda: None):
+        tick()
+        im = todo.pop(0) if len(todo) > 1 else todo[0]
+        if isinstance(im, Exception):
+            raise im
+        cv2.imwrite(str(out), im)
+    monkeypatch.setattr(painter, "draw", draw)
+
+
+def test_a_plain_picture_is_cut_and_a_landscape_stays_whole(own, monkeypatch, tmp_path):
+    painted(monkeypatch, plain(), landscape())
+    cut, whole = (painter.make(tmp_path, own, SCENE, n) for n in ("The van", "The hills"))
+    assert list(openings.themes())[:2] == [whole, cut] and openings.offered()[0]["group"] == openings.OWN_GROUP
+    assert len(openings.themes()[cut]["parts"]) == 2 and openings.themes()[whole]["parts"] == []
+    for key in (cut, whole):
+        t = titles.clean({"text": "Norway by van", "place": "opening", "theme": key})
+        assert titles.before({"title": t}) == 5
+        assert openings.Opening(key, "Norway by van", "June", 640, 360, 5).frame(3).shape == (360, 640, 3)
+        assert openings.Opening(key, "Ferry", "", 640, 360, 3, card=True).frame(2).std() > 3
+        assert openings.still(key, "Norway by van", "", False, tmp_path / "cache").exists()
+    openings.use(own)  # the next time SimpleCut starts
+    assert {cut, whole} <= set(openings.themes()) and not list(own.glob("new-*"))
+    assert cut not in openings.built_in()
+
+
+@pytest.mark.parametrize("back", [(20, 20, 20), (250, 250, 250), (128, 128, 128), (60, 120, 200), (170, 160, 60), (40, 40, 160)])
+def test_the_words_can_be_read_on_any_background(back):
+    color = pieces.ink(np.full((90, 160, 3), back, np.uint8))
+    a, b = (pieces._light(c) for c in ([v / 255 for v in back[::-1]], [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]))
+    assert (max(a, b) + 0.05) / (min(a, b) + 0.05) >= 4.4, color
+
+
+def test_an_empty_picture_is_not_kept(own, monkeypatch, tmp_path):
+    painted(monkeypatch, np.zeros((928, 1664, 3), np.uint8))
+    with pytest.raises(painter.PaintError):
+        painter.make(tmp_path, own, SCENE, "Nothing")
+    assert not list(own.iterdir())
+
+
+def offer(paint=SCENE, n=3) -> dict:
+    return {"titles": [{"title": f"Norway by van {'again ' * i}".strip(), "note": "", "picture": "road_trip", "paint": paint} for i in range(n)]}
+
+
+def test_the_ai_says_what_to_paint_but_never_people(tmp_path):
+    d, spec = workspace(tmp_path)
+    model = StubModel(offer())
+    assert wording.run_suggest(Config(), d, {"title": "Norway by van"}, spec, 0, 0, paint=True, model=model) == {"offered": 3}
+    assert "illustrator" in model.messages[0]["content"]
+    kept = json.loads((d / "titles.json").read_text(encoding="utf-8"))["titles"]
+    assert kept[0]["paint"] == SCENE and kept[0]["theme"] == "road_trip"
+    assert wording.paintable(offer()) == []
+    for things in ("Two children on a swing.", "A woman's hat beside a family of ducks.", "Hands holding a cup."):
+        assert len(wording.paintable(offer({**SCENE, "things": things}, 1))) == 1, things
+    words = painter.words(SCENE)
+    assert "red camper van" in words and "misty grey" in words and "no people" in words
+
+
+def test_pictures_come_one_by_one_and_a_failure_keeps_the_ready_made_one(own, monkeypatch, tmp_path):
+    logs.setup(None)
+    f = tmp_path / "titles.json"
+    f.write_text(json.dumps({"chapter": 0, "index": 0, "at": 1, "titles": [{"text": t, "note": "", "theme": "beach", "paint": SCENE} for t in "abc"]}), encoding="utf-8")
+    painted(monkeypatch, plain(), painter.PaintError("no"), plain((60, 160, 90)))
+    assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own) == {"painted": 2, "failed": 1}
+    got = json.loads(f.read_text(encoding="utf-8"))["titles"]
+    assert [t["theme"].startswith("own-") for t in got] == [True, False, True] and not any("paint" in t for t in got)
+    assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own)["painted"] == 0
+
+
+# --- by itself, and out of the way ----------------------------------------------------
+
+@pytest.fixture
+def film(tmp_path, monkeypatch):
+    """A library with one film, whose stages only say that they ran."""
+    logs.setup(None)
+    monkeypatch.setattr(painter, "ready", lambda d: True)
+    lib, ran = Library(tmp_path / "library", Config(models_dir=tmp_path / "models")), []
+
+    def stage(name):
+        def run(cfg, target, lib_, options=None):
+            ran.append(name)
+            if name == "plan":
+                (lib.project_dir(target["id"]) / "plan.json").write_text('{"chapters": []}', encoding="utf-8")
+            return {}
+        return run
+    r = Runner(lib, {n: stage(n) for n in ("assemble", "plan", "title", "paint", "change", "shots", "ingest", "audio", "faces", "describe")}, keep_awake=False)
+    monkeypatch.setattr(r, "must_wait", lambda stage: False)
+    e = lib.create_event("Trip")
+    p = lib.create_project("Norway", [e["id"]], "The van")
+    lib.project_dir(p["id"]).mkdir(parents=True, exist_ok=True)
+    return SimpleNamespace(lib=lib, runner=r, ran=ran, id=p["id"], event=e["id"])
+
+
+def test_a_cut_is_followed_by_titles_and_their_pictures(film, monkeypatch):
+    film.runner.queue("plan", film.id)
+    film.runner.run_until_idle()
+    assert film.ran == ["assemble", "plan", "title", "paint"]
+    monkeypatch.setattr(painter, "ready", lambda d: False)
+    film.ran.clear()
+    film.runner.queue("plan", film.id)
+    film.runner.run_until_idle()
+    assert film.ran == ["assemble", "plan", "title"]
+    film.lib.settings.update({"film": {"titles": False}})
+    film.ran.clear()
+    film.runner.queue("plan", film.id)
+    film.runner.run_until_idle()
+    assert film.ran == ["assemble", "plan"]
+
+
+def test_painting_steps_aside_for_the_person(film):
+    ran, r = film.ran, film.runner
+
+    def paint(cfg, target, lib, options=None):
+        ran.append("paint begins")
+        if ran.count("paint begins") == 1:
+            r.queue("change", film.id)  # someone asks for a change meanwhile
+        logs.progress("paint")
+        ran.append("painted")
+        return {}
+    r.stages["paint"] = paint
+    r.queue("paint", film.id)
+    r.run_until_idle()
+    assert ran == ["paint begins", "change", "paint begins", "painted"]
+    ran.clear()
+    r.queue("analyze", film.event)  # hours of work, and what's asked for after it waits as before
+    r.queue("paint", film.id)
+    r.run_until_idle()
+    assert ran[:3] == ["paint begins", "painted", "ingest"] and ran[-1] == "change"
+    assert all(j["state"] == "done" for j in r.jobs())
+
+
+def test_a_note_is_a_date_a_place_or_a_name():
+    assert [wording.plain_note(n) for n in ("June 20, 2026", "Lofoten and Bergen", "Sheep block the road", "")] == ["June 20, 2026", "Lofoten and Bergen", "", ""]
+
+
+# --- the download ---------------------------------------------------------------------
+
+def test_the_painter_is_optional_and_comes_after_the_ai(monkeypatch, tmp_path):
+    from engine import builtin, llama
+    logs.setup(None)
+    monkeypatch.setattr(llama, "memory", lambda: 64 * 2**30)
+    monkeypatch.setattr(llama, "supported", lambda: True)
+    monkeypatch.setattr(painter, "supported", lambda: True)
+    monkeypatch.setattr(models, "_earlier", lambda model_id: None)  # not the models this computer may have
+    lib = Library(tmp_path / "library", Config(models_dir=tmp_path / "models"))
+    r = Runner(lib, keep_awake=False)
+    r.download([models.VISION[0].id, "painter"])
+    first, second = r.jobs(active_only=True)
+    assert first["options"]["vision"] == models.VISION[0].id and "painter" not in first["options"]["models"] and second["options"]["models"] == ["painter"]
+    s = builtin.status(lib, r)
+    assert s["job"] == first["id"] and s["painter"]["job"] == second["id"] and s["painter"]["fits"] and not s["painter"]["downloaded"]
+    with pytest.raises(LibraryError, match="already"):
+        r.download(["painter"])
+    r.cancel(first["id"])
+    r.cancel(second["id"])
+    assert r.download(["painter"], "a film")["options"]["models"] != ["painter"], "the helpers every film needs come first"
+    monkeypatch.setattr(llama, "memory", lambda: 8 * 2**30)
+    with pytest.raises(LibraryError, match="painting titles needs"):
+        r.download(["painter"])
+
+
+def test_the_program_is_stopped_when_asked(tmp_path):
+    import sys
+    from pathlib import Path
+
+    def tick():
+        raise logs.Stopped()
+    t0 = time.monotonic()
+    with pytest.raises(logs.Stopped):
+        painter._run(Path(sys.executable), ["-c", "import time; time.sleep(30)"], tick)
+    assert time.monotonic() - t0 < 5
+    with pytest.raises(painter.PaintError):
+        painter._run(Path(sys.executable), ["-c", "raise SystemExit(3)"], lambda: None)

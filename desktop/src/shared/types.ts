@@ -10,7 +10,7 @@ export interface EventSummary {
 }
 
 export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null }
-export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null }
+export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null; options?: { models?: string[] } }
 
 export interface Segment {
   id: string; take: string; start: number; end: number; time: string | null; sound: string[]; speech: string[]; proxy: string | null; people: string[]
@@ -49,7 +49,9 @@ export interface Framing { zoom?: number; x?: number; y?: number; turn?: number 
  * that much longer. `theme` is that picture. */
 export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner' | 'card' | 'opening'; seconds: number; theme?: string }
 export interface TitleTheme { key: string; name: string; group: string; style: 'painted' | 'paper' }
-export interface TitleOffers { chapter: number; index: number; titles: { text: string; note: string; theme: string }[] }
+/** `paint`: its own picture is still to be painted, and `theme` is a ready-made one until then. */
+export interface TitleOffer { text: string; note: string; theme: string; paint?: object }
+export interface TitleOffers { chapter: number; index: number; at: number; titles: TitleOffer[] }
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
 export interface RecordingEdits { color?: ClipColor; frame?: Framing }
 export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
@@ -115,7 +117,7 @@ export interface AppSettings {
   notifications: { enabled: boolean; analysed: boolean; cut_ready: boolean; exported: boolean; failed: boolean }
   export_folder: string; export_folder_is_default: boolean; allow_downloads: boolean; debug_log: boolean
   faces: { enabled: boolean; matching: 'strict' | 'balanced' | 'loose'; ask_children: boolean }
-  film: { /** As long as it needs, instead of the two below. */ auto_length: boolean; min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean; auto_color: boolean }
+  film: { /** As long as it needs, instead of the two below. */ auto_length: boolean; min_minutes: number; max_minutes: number; balance: 'auto' | 'family' | 'even' | 'places'; music_level: number; duck: 'off' | 'a_little' | 'a_lot'; crossfade_s: number; end_on_music: boolean; titles: boolean; auto_color: boolean }
   music: { folders: string[]; licensed_only: boolean; online: boolean }
   advanced: Record<'proxy_encoder' | 'shot_detector' | 'beat_tracker', string | null>
   locked: string[]; effective: Record<string, string>; config_file: string | null
@@ -125,6 +127,7 @@ export interface BuiltinModel { id: string; name: string; note: string; bytes: n
 export interface BuiltinAI {
   supported: boolean; /** The memory is the graphics card's own (a PC); a Mac has one for everything. */ graphics: boolean; memory: number; suggested: string | null; using: string | null; vision: BuiltinModel[]; helpers: { id: string; bytes: number; here: number; downloaded: boolean }[]
   runtime: { release: string | null; build: string | null; looked: number | null }; job: number | null; problem: string | null; failed_job: number | null
+  /** What paints title pictures: optional, with a download of its own. */ painter: { bytes: number; here: number; downloaded: boolean; supported: boolean; fits: boolean; job: number | null; problem: string | null; failed_job: number | null }
 }
 export interface MachineList { machines: Machine[]; active: string | null }
 export interface MachineCheck { url: string; where: string | null; encrypted: boolean; answers: boolean; models: string[]; error: string | null }

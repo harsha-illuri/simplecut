@@ -16,7 +16,7 @@ from spike.files import write_text
 from engine import edit
 from engine.color import LOOKS, SLIDERS
 from engine.edit import Cut
-from engine.openings import themes
+from engine.openings import built_in as themes
 from spike import logs
 from spike.config import Config
 from spike.llm import LocalModel

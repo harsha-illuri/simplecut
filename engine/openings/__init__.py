@@ -40,13 +40,51 @@ CARD_SECONDS, CARD_USUAL_S = (2, 10), 3  # a chapter's card, the simple version 
 CARD_BOX = (0.2, 0.3, 0.6, 0.4)
 VERSION = 3
 KEEP = 120  # previews; an older one is made again in a second
+OWN_GROUP = "Made for you"  # pictures painted for this person's films (engine/painter.py), kept in their library
 GROUPS = ("Holidays", "Life events", "Trips", "Seasons")
 ART_W, ART_H = 3840, 2160
 
 
-@functools.cache
+_own: dict[str, dict] = {}
+_own_folder: Path | None = None
+
+
+def use(folder: Path) -> None:
+    """The library's own pictures, from now on. Newest first."""
+    global _own_folder
+    _own_folder = folder
+    _own.clear()
+    found = []
+    for f in folder.glob("own-*/about.json"):
+        try:
+            found.append((f.stat().st_mtime, f.parent.name, json.loads(read_text(f))))
+        except (OSError, ValueError):
+            continue  # half a picture: it was never offered
+    _own.update({k: t for _, k, t in sorted(found, key=lambda x: -x[0])})
+
+
+def add(key: str) -> None:
+    """A picture that was just painted into the library's folder."""
+    mine = {key: json.loads(read_text(_own_folder / key / "about.json")), **_own}
+    _own.clear()
+    _own.update(mine)
+
+
+def forget(key: str) -> None:
+    _own.pop(key, None)
+
+
+def folder(key: str) -> Path:
+    return _own_folder / key if key in _own else ART / key
+
+
 def themes() -> dict[str, dict]:
-    """Every opening there is, in the order they're offered."""
+    """Every opening there is, in the order they're offered: the person's own, then those that come with SimpleCut."""
+    return {**_own, **built_in()} if _own else built_in()
+
+
+@functools.cache
+def built_in() -> dict[str, dict]:
     out = {}
     for f in sorted(ART.glob("*/about.json")):
         out[f.parent.name] = json.loads(read_text(f))
@@ -70,7 +108,7 @@ def simpler(key: str) -> dict:
         if p["moves"] not in ("ground", "branch", "hang", "frame"):
             continue
         x, y, w, h = (round(p[k] / small) for k in "xywh")
-        shape = np.asarray(Image.open(ART / key / p["file"]).convert("RGBA").getchannel("A").resize((max(1, w), max(1, h))), np.float32) / 255
+        shape = np.asarray(Image.open(folder(key) / p["file"]).convert("RGBA").getchannel("A").resize((max(1, w), max(1, h))), np.float32) / 255
         near = 0.02 * W
         top, bottom, left, right = y < near, y + h > H - near, x < near, x + w > W - near
         # out through an edge it touches, unless that would pull it away from the opposite one, where it is cut off
@@ -237,13 +275,13 @@ class Opening:
         t = self.about = simpler(key) if card else themes()[key]
         self.card = card
         self.w, self.h, self.u, self.seconds = w, h, h / 720, seconds
-        folder, s = ART / key, w / ART_W
-        plate = np.asarray(Image.open(folder / "plate.webp").convert("RGB"))[..., ::-1]
+        files, s = folder(key), w / ART_W
+        plate = np.asarray(Image.open(files / "plate.webp").convert("RGB"))[..., ::-1]
         self.plate = cv2.resize(plate, (w, h), interpolation=cv2.INTER_AREA) if plate.shape[1] != w else plate.copy()
         rng = np.random.default_rng(zlib.crc32(key.encode()))
         self.parts = []
         for i, p in enumerate(t["parts"]):
-            pic = np.asarray(Image.open(folder / p["file"]).convert("RGBA"), np.float32)[..., [2, 1, 0, 3]].copy()
+            pic = np.asarray(Image.open(files / p["file"]).convert("RGBA"), np.float32)[..., [2, 1, 0, 3]].copy()
             pic[..., 3] /= 255
             pic[..., :3] *= pic[..., 3:]
             size = max(1, round(p["w"] * s)), max(1, round(p["h"] * s))
@@ -442,6 +480,22 @@ def frames(key: str, text: str, note: str, card: bool, w: int, h: int, count: in
             yield ahead.pop(0).result().tobytes()
             if (n := i + most * 2) < count:
                 ahead.append(pool.submit(o.frame, n / FPS))
+
+
+def still(key: str, text: str, note: str, card: bool, out: Path) -> Path:
+    """The picture with these words in it, small, for choosing between titles."""
+    import cv2
+    name = hashlib.sha1(json.dumps([VERSION, key, text, note, card, themes()[key]], sort_keys=True).encode()).hexdigest()[:16]
+    f = out / f"title-{name}.jpg"
+    if not f.exists():
+        out.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp.jpg")
+        picture = Opening(key, text, note, 1280, 720, USUAL_S, card).frame(3.2)
+        Image.fromarray(cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA)[..., ::-1]).save(tmp, quality=88)
+        replace_file(tmp, f)
+        for old in sorted(out.glob("title-*.jpg"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
+            old.unlink(missing_ok=True)
+    return f
 
 
 def preview(title: dict, count: int, folder: Path) -> Path:

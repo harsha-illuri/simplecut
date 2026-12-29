@@ -311,6 +311,11 @@ export function StatusRow({ name, state, dot = 'idle' }: { name: string; state: 
   return <span className="status-row"><span className={`dot dot-${dot}`} /><span className="grow clip-text">{name}</span>{' '}<span className="quiet">{state}</span></span>
 }
 
+/** A picture that is chosen with a press. */
+export function PictureButton({ children, className, chosen, ...rest }: Press & { children: ReactNode; chosen: boolean }) {
+  return <button type="button" {...rest} aria-pressed={chosen} className={cx('title-tile', className)}><span className="pic">{children}</span></button>
+}
+
 /** Something in a panel that opens more about it, such as its status rows. */
 export function PressRow({ children, className, ...rest }: Press & { children: ReactNode }) {
   return <button type="button" {...rest} className={cx('press-row', className)}>{children}</button>

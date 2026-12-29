@@ -1,5 +1,5 @@
 import { type DragEvent, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Face, Icon, LaneClip, MediaRow, Notice, OptionRows, Panel, Picture, SegmentedControl, Status, Tag } from '../components'
+import { Button, Checkbox, Face, Icon, LaneClip, MediaRow, Notice, OptionRows, Panel, Picture, SegmentedControl, Status, Tag } from '../components'
 import { Tour, type TourPage } from '../components/Tour'
 import type { IconName } from '../design/icons'
 import { useMachines, useSettings } from '../app/api'
@@ -17,7 +17,7 @@ import sunset from '../welcome/sunset.webp'
 import swim from '../welcome/swim.webp'
 import tent from '../welcome/tent.webp'
 import wave from '../welcome/wave.webp'
-import { download, Downloading, needs, Problem, useBuiltin, useBuiltinJob } from './BuiltinAI'
+import { download, Downloading, needs, Problem, useBuiltin, useBuiltinJob, usePainterJob } from './BuiltinAI'
 
 /** The first thing a new person sees: what SimpleCut does and what its words mean, one thing a page, then the AI and
  * their first videos. The pictures are stock photos (welcome/SOURCES.md) and the films are examples. */
@@ -106,34 +106,45 @@ function Private() {
   </div>
 }
 
+/** What to download, in one list: what every film needs, the AI that watches the footage, and what's extra. */
 function ChooseAI() {
-  const ai = useBuiltin(), job = useBuiltinJob(), others = useMachines()?.machines.filter((m) => m.id !== 'builtin') ?? [], allowed = useSettings()?.allow_downloads !== false
-  const [picked, pick] = useState<string | null>(null)
+  const ai = useBuiltin(), job = useBuiltinJob(), painting = usePainterJob(), others = useMachines()?.machines.filter((m) => m.id !== 'builtin') ?? [], allowed = useSettings()?.allow_downloads !== false
+  const [picked, pick] = useState<string | null>(null), [paint, setPaint] = useState<boolean | null>(null)
   if (!ai) return null
-  const fits = ai.vision.filter((m) => m.fits), choice = fits.find((m) => m.id === (picked ?? ai.using ?? ai.suggested))
-  const using = ai.vision.find((m) => m.id === ai.using && m.downloaded)
-  const left = [...ai.helpers, ...(choice ? [choice] : [])].reduce((n, x) => n + (x.downloaded ? 0 : x.bytes - x.here), 0)
-  return <Panel title={using && !job ? 'The AI is ready' : `AI for this ${here.computer}`} data-testid="chooseAI">
-    {!!others.length && <Notice kind="success">SimpleCut already uses {others[0]!.name}{others.length > 1 ? ` and ${others.length - 1} more` : ''}. You can add this one too, or skip it.</Notice>}
-    {!ai.supported ? <Notice>The built-in AI {needs}. Connect another computer instead.</Notice>
-      : !ai.suggested ? <Notice>This {here.computer} doesn't have enough {ai.graphics ? 'graphics ' : ''}memory for the built-in AI. Connect another computer instead.</Notice>
-        : job ? <Downloading job={job} />
-          : using ? <Status dot="ready">{using.name} runs on this {here.computer}</Status>
-            : <>
-              <OptionRows label="AI model" value={choice?.id ?? null} onChange={pick} data-testid="pickModel" options={fits.map((m) => ({ value: m.id, label: m.name, note: `${m.note} · ${bytes(m.bytes)}${m.id === ai.suggested ? ` · Suggested for this ${here.computer}` : ''}` }))} />
-              <Problem ai={ai} />
-              {!allowed && <Notice kind="warning" actions={<Button size="sm" onClick={() => openSettings('privacy')}>Privacy…</Button>}>Downloads are turned off.</Notice>}
-              <Button variant="primary" size="lg" icon="import" disabled={!choice || !allowed} data-testid="downloadAI" onClick={() => download(choice!.id)}>Download {bytes(left)}</Button></>}
-    {ai.suggested && !using && <p className="note quiet">{job ? 'This carries on while you look around or add videos.' : 'One download, and you can pause it. Change it later in Settings.'}</p>}
+  const fits = ai.vision.filter((m) => m.fits), using = ai.vision.find((m) => m.id === ai.using && m.downloaded), other = others[0]
+  const value = picked ?? ai.using ?? (other ? 'other' : ai.suggested), choice = using ? undefined : fits.find((m) => m.id === value)
+  const helpers = ai.helpers.filter((h) => !h.downloaded), paints = ai.painter.fits && !ai.painter.downloaded && !painting && (paint ?? true)
+  const left = [...helpers, ...(choice ? [choice] : []), ...(paints ? [ai.painter] : [])].reduce((n, x) => n + Math.max(0, x.bytes - x.here), 0)
+  const seen = !!using || !!other && value === 'other', needed = ai.helpers.reduce((n, h) => n + h.bytes, 0), all = seen && !helpers.length
+  const start = () => download({ vision: choice?.id ?? null, painter: paints })
+  return <Panel title={all && !job ? 'The AI is ready' : `AI for this ${here.computer}`} data-testid="chooseAI">
+    {!ai.supported && !other ? <Notice>The built-in AI {needs}. Connect another computer instead.</Notice>
+      : !ai.suggested && !other ? <Notice>This {here.computer} doesn't have enough {ai.graphics ? 'graphics ' : ''}memory for the built-in AI. Connect another computer instead.</Notice> : null}
+    {job ? <Downloading job={job} /> : <>
+      <div className="stack get-part"><div className="row between"><h3 className="type-control-label">Watches your footage</h3><Tag>Required</Tag></div>
+        {using ? <Status dot="ready">{using.name} runs on this {here.computer}</Status>
+          : <OptionRows label="AI that watches your footage" value={value} onChange={pick} data-testid="pickModel" options={[
+            ...(other ? [{ value: 'other', label: `Use ${other.name}`, note: `Already connected${others.length > 1 ? `, with ${others.length - 1} more` : ''} · Nothing to download` }] : []),
+            ...fits.map((m) => ({ value: m.id, label: m.name, note: `${m.note} · ${bytes(m.bytes)}${m.id === ai.suggested ? ` · Suggested for this ${here.computer}` : ''}` }))]} />}</div>
+      <div className="stack get-part"><div className="row between"><h3 className="type-control-label">Faces, speech, sounds and beats</h3><Tag>Required</Tag></div>
+        {helpers.length ? <p className="note muted">Small helpers for every film · {bytes(needed)}</p> : <Status dot="ready">Downloaded</Status>}</div></>}
+    {ai.painter.fits && <div className="stack get-part"><div className="row between"><h3 className="type-control-label">Paints titles</h3><Tag>Optional</Tag></div>
+      {ai.painter.downloaded ? <Status dot="ready">Downloaded</Status> : painting ? <Downloading job={painting} />
+        : <><Checkbox label={`Make title pictures from what’s in each film · ${bytes(ai.painter.bytes)}`} checked={paint ?? true} data-testid="pickPainter" onChange={setPaint} />
+          <p className="note quiet">Without it, titles use more than 70 ready-made pictures.</p></>}</div>}
+    {!job && <Problem ai={ai} />}
+    {!allowed && <Notice kind="warning" actions={<Button size="sm" onClick={() => openSettings('privacy')}>Privacy…</Button>}>Downloads are turned off.</Notice>}
+    {left > 0 && !(job && !paints) && <Button variant="primary" size="lg" icon="import" disabled={!allowed || !job && !seen && !choice} data-testid="downloadAI" onClick={start}>Download {bytes(left)}</Button>}
+    {(!all || paints || painting) && <p className="note quiet">{job || painting ? 'This carries on while you look around or add videos.' : 'You can pause it, and change all of this later in Settings.'}</p>}
     <div><Button variant="ghost" flush icon="computer" data-testid="otherComputer" onClick={() => openSettings('machines')}>Use another computer instead…</Button></div>
   </Panel>
 }
 
 export function Welcome() {
-  const [over, setOver] = useState(false), ai = useBuiltin(), job = useBuiltinJob()
+  const [over, setOver] = useState(false), ai = useBuiltin(), job = useBuiltinJob(), painting = usePainterJob()
   const done = () => { welcomed.set(true); welcome.set(false) }
   const add = (paths: string[]) => { done(); newEvent.set({ paths }) }
-  const setUp = !!job || !!ai?.vision.some((m) => m.id === ai.using && m.downloaded)
+  const setUp = !!job || !!painting || !!ai?.vision.some((m) => m.id === ai.using && m.downloaded)
   const drag = {
     onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true) }, onDragLeave: () => setOver(false),
     onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); const paths = [...e.dataTransfer.files].map(window.desktop.pathOf).filter(Boolean); if (paths.length) add(paths) },
@@ -149,8 +160,8 @@ export function Welcome() {
       body: <><p>SimpleCut finds the faces in your footage and asks you who they are.</p><p>It cuts on the beat and turns the music down when someone speaks.</p></> },
     { id: 'private', title: `Private, because the AI runs on this ${here.computer}`, picture: <Private />,
       body: <><p>Most AI video tools need you to upload your footage. SimpleCut brings the AI to your {here.computer} instead.</p><p>There’s no account and nothing to pay for each film. Once the AI is downloaded, you can make films offline.</p></> },
-    { id: 'ai', title: 'Get the AI that watches your footage', picture: <ChooseAI />, quiet: !setUp, next: setUp ? 'Next' : 'Set up later',
-      body: <><p>The suggested one suits this {here.computer}’s memory. It takes some disk space, and works for every film you make.</p><p>You can add videos while it downloads.</p></> },
+    { id: 'ai', title: 'Choose your AI', picture: <ChooseAI />, quiet: !setUp, next: setUp ? 'Next' : 'Set up later',
+      body: <><p>Everything runs on this {here.computer}, so SimpleCut needs to download it once. What’s suggested suits this {here.computer}’s memory.</p><p>You can add videos while it downloads.</p></> },
     { id: 'start', wide: true, title: <><span className="ghost">Your turn.</span>Add your first videos.</>, next: 'Look around first',
       picture: <div className={`drop tour-drop${over ? ' drop-over' : ''}`} data-testid="welcomeDrop"><Icon name="folder" size={40} /><p className="type-panel-title">Drop a folder or videos here</p>
         <Button variant="primary" size="lg" data-testid="welcomeAdd" onClick={() => add([])}>Create your first event</Button></div>,

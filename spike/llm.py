@@ -20,6 +20,8 @@ from spike import logs
 from spike.config import Endpoint, check_endpoint
 
 
+BUSY_S = 3.0  # before asking a machine that stumbled once more
+
 class ModelError(RuntimeError):
     """The model server failed or never produced valid output."""
 
@@ -96,6 +98,9 @@ class LocalModel:
     def _post(self, payload: dict) -> dict:
         try:
             r = self.http.post(f"{self.base}/v1/chat/completions", json=payload)
+            if r.status_code in (500, 502, 503):  # Ollama says so when a model couldn't load at once; the next try finds room
+                time.sleep(BUSY_S)
+                r = self.http.post(f"{self.base}/v1/chat/completions", json=payload)
         except httpx.HTTPError as e:
             raise ModelError(f"request failed: {type(e).__name__}") from None
         if r.status_code != 200:

@@ -11,6 +11,7 @@ import { confirm, cutTimeline, go, openRecordings, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
 import { ChapterNames, ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
+import { TitleIdeas } from './Titles'
 import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
 export interface Pos { chapter: number; index: number }
@@ -143,7 +144,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
             <Button variant="danger" icon="trash" disabled={busy || (at.clip.locked && !marked(at.clip))} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
       : <><div className="cut-board"><View /><div className="scroll stack board" data-testid="storyboard"><Notices {...shared} onBusy={setBusy} />
         {plan.chapters.map((c, i) => <Chapter key={i} {...shared} name={c.name} chapter={i} menu={menu} />)}</div><ChangeBox project={p} /></div>
-        <aside className="cut-rest side-scroll"><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
+        <aside className="cut-rest side-scroll"><OpenWith {...shared} /><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
   </main>
 }
 
@@ -252,6 +253,16 @@ function Balance({ project: p, plan, clips }: Shared) {
   return <Panel><SplitBar people={100 - places} />
     <p className="note quiet" data-testid="planSummary">{plural(clips.length, 'clip')} · {timecode(runtime)} · places {places}%</p>
     {aim && <div className="row between nowrap"><span className="muted">Asked for {aim.replace(/^./, (c) => c.toLowerCase())}</span><Button size="sm" title="Change the answer in the story, then cut again" onClick={() => go({ page: 'story' })}>Change</Button></div>}</Panel>
+}
+
+/** Titles the AI thought of for the start of the film. */
+function OpenWith({ project, plan, film, edit, busy }: Shared) {
+  const title = plan.chapters[0]?.slots[0]?.title, start = { chapter: 0, index: 0 }
+  if (!plan.chapters[0]?.slots.length) return null
+  return <TitleIdeas project={project} title={title} busy={busy} onUse={async ({ text, note, theme }) => {
+    await edit({ op: 'title', ...start, text, note, theme, place: 'opening', seconds: title?.place === 'opening' ? title.seconds : 5 }, start)
+    if (!film.moving) film.seek(OPENING_READS)
+  }} />
 }
 
 /** The way from the storyboard to the selected clip's color, frame and title. */

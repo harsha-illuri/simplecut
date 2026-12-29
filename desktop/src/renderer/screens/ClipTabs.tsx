@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, LookTile, menuButton, More, Notice, Picture, PressRow, SegmentedControl, Sheet, Slider, Stepper, TextField, ToggleButton } from '../components'
 import { errorText, isActive } from '../../shared/jobs'
-import type { ClipColor, ClipTitle, ColorSlider, Framing, Look, TitleOffers, TitleTheme } from '../../shared/types'
-import { act, frame, useData, useProjectJob } from '../app/api'
+import type { ClipColor, ClipTitle, ColorSlider, Framing, Look, TitleTheme } from '../../shared/types'
+import { act, frame, useData } from '../app/api'
 import { alone, lookOf } from '../app/film'
 import { chapterTitle } from '../app/words'
 import { begins, CARD_READS, OPENING_READS, type Pos, type Shared } from './Cut'
 import { TakeLut } from './Luts'
+import { PaintOffer, titlePicture, useOffers } from './Titles'
 
 /** What can be done to one clip's picture: its color, its framing and speed, and words over it. Dragging a slider shows
  * at once in the film; letting go saves it. */
@@ -115,7 +116,7 @@ export function ClipFrameTab({ at, film, edit, busy }: Panels) {
 /** The pictures a title can have, by theme. */
 export const useThemes = () => useData<TitleTheme[]>('titles/themes') ?? []
 export const themePicture = (key?: string) => key && `media://theme/${key}`
-export const named = (themes: TitleTheme[], key?: string) => { const t = themes.find((x) => x.key === key); return t && `${t.name}, ${t.style === 'paper' ? 'cut paper' : 'painted'}` }
+export const named = (themes: TitleTheme[], key?: string) => { const t = themes.find((x) => x.key === key); return t && (t.key.startsWith('own-') ? `Made for “${t.name}”` : `${t.name}, ${t.style === 'paper' ? 'cut paper' : 'painted'}`) }
 
 export function ThemeSheet({ value, plain, onChoose, onClose }: { value?: string; /** Words over a clip can do without. */ plain: boolean; onChoose: (key?: string) => void; onClose: () => void }) {
   const themes = useThemes(), groups = [...new Set(themes.map((t) => t.group))], [group, setGroup] = useState('all')
@@ -150,7 +151,7 @@ function Waiting({ since }: { since?: number | null }) {
 
 export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels) {
   const { clip, pos } = at, t = clip.title, [text, setText] = useState(t?.text ?? ''), [note, setNote] = useState(t?.note ?? ''), [choosing, setChoosing] = useState<'opening' | 'card' | 'over' | null>(null)
-  const themes = useThemes(), offers = useData<TitleOffers | null>(`projects/${p.id}/titles`), job = useProjectJob(p, 'title'), thinking = isActive(job)
+  const themes = useThemes(), { offers, thinking: job, painting } = useOffers(p), thinking = isActive(job)
   useEffect(() => { setText(t?.text ?? ''); setNote(t?.note ?? '') }, [t?.text, t?.note])
   const opened = plan.chapters[0]?.slots[0]?.title?.place === 'opening' ? plan.chapters[0].slots[0].title.theme : undefined  // cards match the film's opening
   const chapter = chapterTitle(plan.chapters[pos.chapter]!.name), first = pos.chapter + pos.index === 0, usual = first ? plan.title : chapter
@@ -181,8 +182,9 @@ export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels)
       {!text && <Button size="sm" disabled={busy} data-testid="titleChapter" onClick={() => void save({ text: chapter })}>Use “{chapter}”</Button>}</div>
     {thinking && <Waiting since={job?.started} />}
     {!!ideas.length && <div className="ideas" role="group" aria-label="Suggested titles">{ideas.map((x, i) => <PressRow key={`${i}${x.text}`} disabled={busy} data-testid={`titleIdea-${i}`} title="Use this title"
-      onClick={() => { setText(x.text); setNote(x.note); void save({ ...x, place: 'opening', seconds: opening ? t.seconds : SECONDS.opening }) }}>
-      <span className="pic idea-picture"><Picture src={themePicture(x.theme)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{x.note && <span className="note quiet clip-text">{x.note}</span>}</span></PressRow>)}</div>}
+      onClick={() => { setText(x.text); setNote(x.note); void save({ text: x.text, note: x.note, theme: x.theme, place: 'opening', seconds: opening ? t.seconds : SECONDS.opening }) }}>
+      <span className="pic idea-picture"><Picture src={titlePicture(x)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{(painting && x.paint || x.note) && <span className="note quiet clip-text">{painting && x.paint ? 'Painting its picture…' : x.note}</span>}</span></PressRow>)}</div>}
+    {!thinking && <PaintOffer project={p} />}
     {t ? <><div className="field"><span className="label">Where</span><SegmentedControl label="Where the title goes" value={t.place} options={[{ value: 'middle', label: 'Middle' }, { value: 'corner', label: 'Corner' }, { value: 'card', label: 'Card' }, { value: 'opening', label: 'Full' }]} data-testid="titlePlace" onChange={place} /></div>
       <div className="row nowrap"><span className="pic theme-now">{t.theme && <Picture src={themePicture(t.theme)} />}</span><span className="grow clip-text soft" data-testid="titleTheme">{named(themes, t.theme) ?? 'Plain lettering'}</span>
         <Button size="sm" disabled={busy} data-testid="titleChoose" onClick={() => setChoosing(apart ? t.place as 'opening' | 'card' : 'over')}>Change</Button></div>

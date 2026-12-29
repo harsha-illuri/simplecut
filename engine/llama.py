@@ -258,6 +258,12 @@ class Llama:
                     self._timer.daemon = True
                     self._timer.start()
 
+    def make_room(self, bytes_: int) -> None:
+        """Something else needs memory: an idle server stops now, unless there's plenty for both."""
+        with self._lock:
+            if self._running and self._users == 0 and memory() < models.by_id(self._running.model).memory + bytes_:
+                self._stop()
+
     def _idle(self) -> None:
         with self._lock:
             if self._users == 0:
