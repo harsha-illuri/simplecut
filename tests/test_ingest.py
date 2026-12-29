@@ -143,6 +143,28 @@ def test_a_stuck_ffmpeg_is_stopped():
         ff.ffmpeg("-re", "-f", "lavfi", "-i", "color=s=64x64:d=30", "-f", "null", "-", timeout=1)
 
 
+def test_stopping_begins_no_other_preview(media, cfg, monkeypatch):
+    from spike import logs
+    begun, stopped = [], []
+
+    def make(take, *_, **__):
+        begun.append(take.id)
+        stopped.append(True)  # someone presses Pause while the first one is made
+
+    def hook(stage, done, total):
+        if stopped:
+            raise logs.Stopped()
+
+    monkeypatch.setattr(ingest_mod, "make_proxy", make)
+    logs.set_progress_hook(hook)
+    try:
+        with pytest.raises(logs.Stopped):
+            ingest_mod.ingest(cfg, media["trip"])
+    finally:
+        logs.set_progress_hook(None)
+    assert len(begun) == 1
+
+
 def test_proxy_cache_is_reused(media, ingested, capsys):
     from spike import logs
     from spike.ingest import ingest

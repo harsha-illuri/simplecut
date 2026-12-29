@@ -441,8 +441,9 @@ class Runner:
         d.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(d).free < need + SPARE:
             raise LibraryError(f"there isn't enough space: this needs {round((need + SPARE) / 1e9)} GB free")
-        if MAC and not d.is_relative_to(tempfile.gettempdir()):
-            subprocess.run(["tmutil", "addexclusion", str(d)], capture_output=True)  # no backups of what can be downloaded again
+        if MAC and not d.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()):
+            # no backups of what can be downloaded again; it can take ten seconds, so nobody waits for it
+            threading.Thread(target=subprocess.run, args=(["tmutil", "addexclusion", str(d)],), kwargs={"capture_output": True}, daemon=True).start()
         if want:
             return self.queue("download", "library", "now", {"models": [m.id for m in want], "vision": vision[0].id if vision else None})
         return self.queue("runtime", "library", "now", {"model": vision[0].id}) if vision else None
@@ -524,6 +525,7 @@ class Runner:
 
     def start(self) -> None:
         self.recover()
+        self.lib.llama.sweep()  # one left by a crash gives its memory back now, not when an AI is next needed
         self._thread = threading.Thread(target=self.loop, name="simplecut-jobs", daemon=True)
         self._thread.start()
         self._aside = [threading.Thread(target=self.aside_loop, args=(kind,), name=f"simplecut-{kind}", daemon=True)

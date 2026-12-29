@@ -284,6 +284,33 @@ def test_offline_checks_change_nothing(lib, net):
     assert not r.look_for_update() and lib.llama.build == "b100" and not lib.llama.due()
 
 
+def test_the_ai_gives_its_memory_back_when_nobody_uses_it(lib, monkeypatch):
+    installed(lib)
+    lib.llama.stop()
+    monkeypatch.setattr(ll, "IDLE_S", 0.5)
+    with lib.llama.lease("little"):
+        server = lib.llama._proc
+        with lib.llama.lease("little"):
+            pass
+        time.sleep(1)
+        assert server.poll() is None, "one of two is done; the other still needs it"
+    with lib.llama.lease("little"):  # soon again: the same one, and the wait starts over
+        assert lib.llama._proc is server
+        time.sleep(1)
+        assert server.poll() is None
+    server.wait(10)
+    assert not (lib.llama.dir / "server.json").exists() or lib.llama._proc is None
+
+
+def test_starting_simplecut_stops_an_ai_left_by_a_crash(lib, monkeypatch):
+    swept = []
+    monkeypatch.setattr(lib.llama, "sweep", lambda: swept.append(True))
+    r = Runner(lib)
+    r.start()
+    r.stop()
+    assert swept
+
+
 def test_a_server_left_by_a_crash_is_stopped(lib):
     installed(lib)
     lib.llama.stop()

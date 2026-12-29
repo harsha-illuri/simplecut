@@ -19,9 +19,13 @@ who use the app.
   search for anything yourself. Only words from a fixed list go to Openverse, never what your film is about
 - **As long as it needs.** A new choice for the length of a film: every scene that matters is in, and repeats stay out
 - **SimpleCut for Windows.** The same app, for Windows PCs
+- Adding videos no longer keeps you waiting. The window closes right away, and the event says how many are being added
+- On a Windows PC with an NVIDIA card, previews are made on the card and take much less time
 - Searching for music with several words finds far more songs, and so do the shelves of music to browse
 - Fixed: the music could end before the film did, and "End on the music's ending" could miss the ending
 - Fixed: some AI models on Ollama only "thought" and never answered. They work now without extra options
+- Fixed: after a crash on a Mac, the built-in AI could keep its memory until it was next used
+- Fixed: on some Macs, downloading an AI took ten seconds to begin
 - Fixed: the Frame preview in Recordings cut off upright videos and showed a second picture behind them
 
 You find these in Cut: choose a clip, then Title under the film.

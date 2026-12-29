@@ -655,9 +655,14 @@ def ingest(cfg: Config, footage: Path, fps: int = 30, make_proxies: bool = True)
     logs.progress("proxies", cached, len(takes))
     if make_proxies and todo:
         card = Card(cfg)
+
+        def make(take: Take) -> None:
+            logs.progress("proxies")  # stopped while the last one was made: don't begin another
+            card.make(take, by_path, footage, run_dir / take.proxy, cfg, fps)
+
         pool = ThreadPoolExecutor(CARD_AT_ONCE if card.on else 1)
         try:
-            jobs = [pool.submit(card.make, t, by_path, footage, run_dir / t.proxy, cfg, fps) for t in todo]
+            jobs = [pool.submit(make, t) for t in todo]
             for job in as_completed(jobs):
                 job.result()
                 made += 1
