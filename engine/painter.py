@@ -21,13 +21,19 @@ from pathlib import Path
 from typing import Callable
 
 from spike import logs, models
-from spike.system import MAC, WINDOWS, replace_file
+from spike.system import MAC, WINDOWS, nvidia_free, replace_file
 
 from engine import llama, openings
 
 W, H, STEPS = 1664, 928, 8
 LONGEST_S = 900.0
 OLDEST_MACOS = 26  # what the program is made for
+# A PC's card has memory of its own, and Windows lets programs ask for more than there is: painting then takes many minutes
+# instead of seconds, for the other program too. So it paints in little memory (a second or two slower on an empty card) and waits
+# for that much: Ollama lets go of the model that thought of the titles five minutes after its last work.
+CARD_GB = 3
+CARD_ROOM = 5_000_000_000  # what painting in that takes, with what Windows and the driver add
+WAIT_S = 400.0
 KEEP = 60  # pictures no film uses, for choosing again
 
 STYLES = {
@@ -43,6 +49,10 @@ LETTERS = {"warm": "Fraunces", "playful": "Bricolage", "bold": "Anton", "classic
 
 class PaintError(RuntimeError):
     pass
+
+
+class NoRoom(PaintError):
+    """Another program has the graphics card's memory, and kept it."""
 
 
 def _pretend() -> bool:
@@ -87,6 +97,7 @@ def _run(exe: Path, args: list[str], tick: Callable[[], None]) -> None:
     env = dict(os.environ)
     if WINDOWS:  # Microsoft's C++ runtime comes with our Python (engine/llama.py)
         env["PATH"] = os.pathsep.join([sys.base_prefix, env.get("PATH", "")])
+        env["GGML_VK_DISABLE_COOPMAT2"] = "1"  # with it, most pictures came out all white on an RTX 5080; it's no faster
     with tempfile.TemporaryFile() as out:
         p, t0 = subprocess.Popen([str(exe), *args], stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=exe.parent), time.monotonic()
         try:
@@ -105,6 +116,19 @@ def _run(exe: Path, args: list[str], tick: Callable[[], None]) -> None:
             raise PaintError(f"the painter stopped (code {p.returncode})")
 
 
+def wait_for_room(tick: Callable[[], None]) -> None:
+    """Until an NVIDIA card has the memory to paint. Others don't say (0), and a Mac shares its own."""
+    t0, told = time.monotonic(), False
+    while 0 < nvidia_free() < CARD_ROOM:
+        if time.monotonic() - t0 > WAIT_S:
+            raise NoRoom("another program is using the graphics card's memory")
+        if not told:
+            logs.info("title pictures: waiting for the graphics card's memory")
+            told = True
+        tick()
+        time.sleep(1)
+
+
 def words(scene: dict) -> str:
     return " ".join((STYLES[scene["style"]], scene["things"].strip().rstrip(".") + ".", ALWAYS.format(scene["background"].strip())))
 
@@ -119,8 +143,10 @@ def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[[],
         raise PaintError("the painter isn't downloaded")
     exe, (paint, reads, picture, larger) = program(d), (str(d / f.name) for f in models.PAINTER.files[:4])
     small = out.with_name("small.png")
+    wait_for_room(tick)
     _run(exe, ["--diffusion-model", paint, "--llm", reads, "--vae", picture, "--diffusion-fa", "--cfg-scale", "1", "--steps", str(STEPS),
-               "-W", str(W), "-H", str(H), "--seed", str(seed), "--disable-image-metadata", "-p", words(scene), "-o", str(small)], tick)
+               "-W", str(W), "-H", str(H), "--seed", str(seed), "--disable-image-metadata", "-p", words(scene), "-o", str(small),
+               *(["--max-vram", str(CARD_GB)] if WINDOWS else [])], tick)
     if not small.exists():
         raise PaintError("the painter made no picture")
     try:
@@ -134,6 +160,7 @@ def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[[],
 def make(models_dir: Path, folder: Path, scene: dict, name: str, tick: Callable[[], None] = lambda: None) -> str:
     """Paint a picture for a title into the library's folder of its own pictures. Returns its key."""
     import cv2
+    import numpy as np
 
     from engine.openings import pieces
     seed = int.from_bytes(os.urandom(4), "big") >> 1
@@ -142,7 +169,7 @@ def make(models_dir: Path, folder: Path, scene: dict, name: str, tick: Callable[
     with tempfile.TemporaryDirectory(dir=folder, prefix="new-") as tmp:
         painted = Path(tmp) / "picture.png"
         draw(models_dir, scene, seed, painted, tick)
-        im = cv2.imread(str(painted))
+        im = cv2.imdecode(np.fromfile(painted, np.uint8), cv2.IMREAD_COLOR)  # not imread: on Windows it can't open a folder with accents in its name
         if im is None or float(im.std()) < 3:  # one color all over: a graphics driver's mistake, not a picture
             raise PaintError("the painter made an empty picture")
         tick()

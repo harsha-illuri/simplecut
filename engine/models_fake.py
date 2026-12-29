@@ -72,7 +72,7 @@ def draw(scene: dict, seed: int, out: Path, tick) -> None:
     im = np.full((928, 1664, 3), rng.integers(40, 120, 3), np.uint8)
     for x in (120, 1540):
         cv2.circle(im, (x, 780), 110, tuple(int(v) for v in rng.integers(150, 255, 3)), -1, cv2.LINE_AA)
-    cv2.imwrite(str(out), im)
+    cv2.imencode(".png", im)[1].tofile(out)  # not imwrite: accents (engine/painter.py)
 
 
 def llama(models_dir: Path) -> FakeLlama:

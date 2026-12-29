@@ -88,6 +88,18 @@ def test_an_empty_picture_is_not_kept(own, monkeypatch, tmp_path):
     assert not list(own.iterdir())
 
 
+def test_a_folder_may_be_named_in_any_language(monkeypatch, tmp_path):
+    monkeypatch.setattr(painter, "draw", lambda d, scene, seed, out, tick: cv2.imencode(".png", plain())[1].tofile(out))
+    folder = tmp_path / "Zoë's films 映画 Žluťoučký" / "titles"
+    openings.use(folder)
+    try:
+        key = painter.make(tmp_path, folder, SCENE, "The van")
+        assert len(openings.themes()[key]["parts"]) == 2 and openings.Opening(key, "Norway", "", 640, 360, 5).frame(3).std() > 3
+        assert openings.still(key, "Norway", "", False, folder / "cache").exists()
+    finally:
+        openings.use(tmp_path / "nothing")
+
+
 def offer(paint=SCENE, n=3) -> dict:
     return {"titles": [{"title": f"Norway by van {'again ' * i}".strip(), "note": "", "picture": "road_trip", "paint": paint} for i in range(n)]}
 
@@ -115,6 +127,43 @@ def test_pictures_come_one_by_one_and_a_failure_keeps_the_ready_made_one(own, mo
     got = json.loads(f.read_text(encoding="utf-8"))["titles"]
     assert [t["theme"].startswith("own-") for t in got] == [True, False, True] and not any("paint" in t for t in got)
     assert wording.run_paint(Config(models_dir=tmp_path), tmp_path, own)["painted"] == 0
+
+
+def test_it_waits_for_the_cards_memory(monkeypatch):
+    logs.setup(None)
+    now, free = [0.0], [2, 2, 2, 9]
+    monkeypatch.setattr(painter, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    monkeypatch.setattr(painter, "nvidia_free", lambda: free.pop(0) * 10**9 if len(free) > 1 else free[0] * 10**9)
+    asked = []
+    painter.wait_for_room(lambda: asked.append(1))
+    assert len(asked) == 3, "as soon as there's room"
+    free[:] = [0]
+    painter.wait_for_room(lambda: asked.append(1))
+    assert len(asked) == 3, "a Mac, or a card that doesn't say"
+    free[:] = [2]
+    with pytest.raises(painter.NoRoom):
+        painter.wait_for_room(lambda: None)
+    assert painter.WAIT_S < now[0] < painter.WAIT_S + 10
+
+    def stop():
+        raise logs.Stopped()
+    with pytest.raises(logs.Stopped):
+        painter.wait_for_room(stop)
+
+
+def test_a_card_that_stays_full_is_waited_for_once(own, monkeypatch, tmp_path):
+    logs.setup(None)
+    f, tried = tmp_path / "titles.json", []
+    f.write_text(json.dumps({"titles": [{"text": t, "note": "", "theme": "beach", "paint": SCENE} for t in "abc"]}), encoding="utf-8")
+
+    def full(*a, **k):
+        tried.append(1)
+        raise painter.NoRoom("another program is using the graphics card's memory")
+    monkeypatch.setattr(painter, "draw", full)
+    with pytest.raises(painter.PaintError, match="another program.*ready-made"):
+        wording.run_paint(Config(models_dir=tmp_path), tmp_path, own)
+    got = json.loads(f.read_text(encoding="utf-8"))["titles"]
+    assert len(tried) == 1 and [t["theme"] for t in got] == ["beach"] * 3 and not any("paint" in t for t in got)
 
 
 # --- by itself, and out of the way ----------------------------------------------------
@@ -221,3 +270,13 @@ def test_the_program_is_stopped_when_asked(tmp_path):
     assert time.monotonic() - t0 < 5
     with pytest.raises(painter.PaintError):
         painter._run(Path(sys.executable), ["-c", "raise SystemExit(3)"], lambda: None)
+
+
+def test_white_pictures_from_nvidia_cards_are_avoided_on_windows(tmp_path):
+    import sys
+    from pathlib import Path
+
+    from spike.system import WINDOWS
+    out = tmp_path / "env.txt"
+    painter._run(Path(sys.executable), ["-c", f"import os; open({str(out)!r}, 'w').write(os.environ.get('GGML_VK_DISABLE_COOPMAT2', ''))"], lambda: None)
+    assert out.read_text() == ("1" if WINDOWS else "")

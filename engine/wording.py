@@ -120,18 +120,22 @@ def run_paint(cfg: Config, project_dir: Path, folder: Path) -> dict:
     offer = json.loads(read_text(f)) if f.exists() else {"titles": []}
     waiting = [i for i, t in enumerate(offer["titles"]) if "paint" in t]
     done, failed, t0 = len(offer["titles"]) - len(waiting), 0, time.monotonic()
+    no_room = None
     for i in waiting:
         logs.progress("paint", done, len(offer["titles"]))
         t = offer["titles"][i]
         try:
+            if no_room:  # it has waited long enough
+                raise no_room
             t["theme"] = painter.make(cfg.models_dir, folder, t["paint"], t["text"], lambda: logs.progress("paint"))
         except painter.PaintError as e:
             logs.warn("a title picture failed: %s", e)
+            no_room = e if isinstance(e, painter.NoRoom) else None
             failed += 1
         del t["paint"]
         write_text(f, json.dumps(offer, indent=1))
         done += 1
     if failed and failed == len(waiting):
-        raise painter.PaintError("the pictures couldn't be painted. The titles have ready-made ones")
+        raise painter.PaintError(f"{no_room or "the pictures couldn't be painted"}. The titles have ready-made ones")
     logs.info("title pictures: %d painted, %d failed, %.0fs", len(waiting) - failed, failed, time.monotonic() - t0)
     return {"painted": len(waiting) - failed, "failed": failed}
