@@ -155,6 +155,30 @@ def test_every_chapter_gets_a_card_of_its_own(own, monkeypatch, tmp_path):
     assert "title" not in edit.apply(d, spec, {"op": "titles", "on": False})["chapters"][0]["slots"][0]
 
 
+def test_a_chapter_named_after_a_day_gets_better_words(tmp_path):
+    assert [n for n in ("Day 3", "May 9", "Saturday, May 9th", "Day Two", "2026-05-09", "Kayak day", "A day at the lake", "First light") if wording.only_a_day(n)] == \
+        ["Day 3", "May 9", "Saturday, May 9th", "Day Two", "2026-05-09"]
+    d, spec = workspace(tmp_path)
+
+    class Model:
+        def __init__(self, *titles):
+            self.titles, self.said = titles, []
+
+        def chat_json(self, messages, schema, *, check, max_attempts, **kw):
+            for title in self.titles[:max_attempts]:
+                data = cards(False, (title, "Down by the water"))
+                self.said.append(check(data))
+                if not self.said[-1]:
+                    return SimpleNamespace(data=data)
+            raise AssertionError("no card at all")
+    model = Model("Day 1", "First light")
+    assert wording.run_chapters(Config(), d, {"title": "t"}, spec, model=model)[0]["text"] == "First light"
+    assert "only says when" in model.said[0][0]
+    stubborn = Model(*["Day 1"] * 4)
+    assert wording.run_chapters(Config(), d, {"title": "t"}, spec, model=stubborn)[0]["text"] == "Day 1", "a plain card is better than none"
+    assert len(stubborn.said) == 3
+
+
 def test_chapter_cards_match_an_opening_that_was_painted(own, monkeypatch, tmp_path):
     d, spec = workspace(tmp_path)
     painted(monkeypatch, landscape())

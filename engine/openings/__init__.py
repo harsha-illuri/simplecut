@@ -39,7 +39,7 @@ SECONDS = (3, 20)
 USUAL_S = 5
 CARD_SECONDS, CARD_USUAL_S = (2, 10), 3  # a chapter's card, the simple version of an opening
 CARD_BOX = (0.2, 0.3, 0.6, 0.4)
-VERSION = 4
+VERSION = 5
 _making = threading.Lock()  # the player can ask for the same preview twice at once
 KEEP = 120  # previews; an older one is made again in a second
 OWN_GROUP = "Made for you"  # pictures painted for this person's films (engine/painter.py), kept in their library
@@ -315,8 +315,13 @@ class Opening:
                 small -= 1
             note_h = small * 2.6
         name = typeface(t["font"], text)
-        lines, size = fit(text, name, t.get("weight"), bw, bh - note_h, lead, track, (108 if self.card else 210) * u)
+        room = lambda: fit(text, name, t.get("weight"), bw, bh - note_h, lead, track, (108 if self.card else 210) * u)  # noqa: E731
+        lines, size = room()
         f = font(name, size, t.get("weight"))
+        if note and (deep := f.getbbox(lines[-1], anchor="ls")[3] + small * 1.4) > note_h:  # the tail of a large y would reach into the note
+            note_h = deep
+            lines, size = room()
+            f = font(name, size, t.get("weight"))
         tall = size * (0.85 + lead * (len(lines) - 1)) + note_h
         y, align = by + (bh - tall) * t.get("rest", 0.5), t.get("align", "center")
         self.middle = (bx + (bw / 2 if align == "center" else 0), y + tall / 2)

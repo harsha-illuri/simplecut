@@ -53,6 +53,15 @@ belong to one film: colors that go well together, but different things in each. 
 PEOPLE = re.compile(r"\b(people|persons?|m[ae]n|wom[ae]n|child(ren)?|kids?|bab(y|ies)|toddlers?|boys?|girls?|famil(y|ies)|couples?|crowds?|faces?|hands?|"
                     r"figures?|silhouettes?|mothers?|fathers?|mom|dad|brides?|grooms?|friends?|dancers?|players?|swimmers?|surfers?|riders?)\b", re.I)
 
+WHEN = set("""the of on and to day days chapter part one two three four five six seven eight nine ten first second third fourth fifth last
+    monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november
+    december jan feb mar apr jun jul aug sep sept oct nov dec""".split())
+
+
+def only_a_day(title: str) -> bool:
+    """Whether a title says when it was and nothing else: "Day 3", "May 9", "Saturday"."""
+    return all(w in WHEN or re.fullmatch(r"\d+(st|nd|rd|th)?", w) for w in re.findall(r"[^\W_]+", title.lower()))
+
 
 def paintable(data: dict) -> list[str]:
     """What the painter shouldn't be asked for: it would make up a person."""
@@ -151,6 +160,16 @@ def run_chapters(cfg: Config, project_dir: Path, project: dict, spec: Spec, *, p
             "picture": {"type": "string", "enum": list(pictures)}, **({"paint": _object(**THINGS)} if paint else {})}
     schema = _object(**(LOOK if paint and not look else {}), cards={"type": "array", "minItems": len(mine), "maxItems": len(mine), "items": _object(**card)})
 
+    asked = 0
+
+    def days(cards: list[dict]) -> list[str]:
+        """Small models keep "Day 3" even when told not to. One that still does the third time gets its way: a plain card is better than none."""
+        nonlocal asked
+        out = [f'chapter {c["chapter"]}: "{c["title"]}" only says when it was; name what the chapter shows' for c in cards
+               if only_a_day(c["title"]) and "\n- " in said[c["chapter"]]]
+        asked += bool(out)
+        return out if asked < 3 else []
+
     def check(d: dict) -> list[str]:
         cards = d["cards"]
         if [c["chapter"] for c in cards] != mine:
@@ -158,12 +177,12 @@ def run_chapters(cfg: Config, project_dir: Path, project: dict, spec: Spec, *, p
         out = [f"chapter {c['chapter']}: {x.split(': ', 1)[1]}" for c in cards for x in
                facts({"titles": [c]}, said[c["chapter"]]) + (paintable({"titles": [c]}) if paint else [])]
         titles = [c["title"].strip().lower() for c in cards]
-        return out + [f'two cards are called "{t}"' for t in dict.fromkeys(titles) if titles.count(t) > 1]
+        return out + days(cards) + [f'two cards are called "{t}"' for t in dict.fromkeys(titles) if titles.count(t) > 1]
     body = "\n\n".join(f"Chapter {i}\n{said[i].split(chr(10), 1)[1]}" for i in mine)
     messages = [{"role": "system", "content": CARDS_PROMPT + (CARDS_PAINT if paint else "")},
                 {"role": "user", "content": f"The film: {project['title']}. {project.get('brief') or ''}\n\n{body}\n\nPictures: {json.dumps(pictures)}"}]
     model, t0 = model or LocalModel(cfg.endpoint(None)), time.monotonic()
-    data = model.chat_json(messages, schema, check=check, max_tokens=300 + 350 * len(mine), temperature=0.6, schema_name="cards").data
+    data = model.chat_json(messages, schema, check=check, max_tokens=300 + 350 * len(mine), max_attempts=4, temperature=0.6, schema_name="cards").data
     look = look or {k: data[k] for k in LOOK} if paint else {}
     cards = [{"chapter": c["chapter"], "name": chapters[c["chapter"]]["name"], "text": c["title"].strip(), "note": plain_note(c["note"]), "theme": c["picture"],
               **({"paint": {**c["paint"], **look, "air": "none"}} if paint else {})} for c in data["cards"]]

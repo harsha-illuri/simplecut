@@ -73,6 +73,13 @@ def test_words_stay_in_their_room(text):
         assert max(openings.width(s, openings.font(name, size, t.get("weight")), track) for s in lines) <= w * 1.01, key
 
 
+def test_a_tail_in_the_title_stays_clear_of_the_note():
+    edge = lambda line, i: line["y"] + np.nonzero(line["pic"][..., 3].max(1) > 0.3)[0][i]  # noqa: E731
+    for key in openings.themes():
+        o = openings.Opening(key, "Day 3", "May 9, 2026", 640, 360, 5)
+        assert edge(o.note, 0) - edge(o.rows[-1], -1) > 5, key
+
+
 def test_an_opening_adds_its_seconds_and_ends_on_a_beat():
     clip = lambda **kw: Clip("s", "t", 0.0, 4.0, 0.0, 10.0, **kw)
     got = fit_to_beats([clip(before=5.0), clip()], np.arange(0, 60, 0.7))
