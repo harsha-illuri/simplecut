@@ -29,7 +29,7 @@ SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Insid
 
 `uv.lock` and `desktop/pnpm-lock.yaml` name every library and its exact version.
 
-**Source code.** Every release has the exact sources of FFmpeg, x264, zimg and vid.stab attached. `desktop/scripts/ffmpeg.sh` builds
+**Source code.** Every release has the exact sources of FFmpeg (for Mac and Windows), x264, zimg and vid.stab attached. `desktop/scripts/ffmpeg.sh` builds
 them. The Windows FFmpeg is made from [this commit](https://github.com/FFmpeg/FFmpeg/commit/38b88335f9); its maker's
 [scripts and library versions](https://www.gyan.dev/ffmpeg/builds/) say how. `desktop/scripts/engine.py` names the exact file and its checksum.
 

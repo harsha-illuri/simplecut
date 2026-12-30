@@ -117,10 +117,11 @@ test('the introduction', async () => {
 test('the introduction finds Ollama: nothing big to download, and another address is under Advanced', async () => {
   const made: string[] = []
   const ollama = createServer((req, res) => {
+    // the model is small enough to be offered on GitHub's Macs, which have 7 GB of memory
     let body = ''
     req.on('data', (d) => { body += d })
     req.on('end', () => {
-      const say = (x: object) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)) }, model = { name: 'qwen3.5:9b', size: 6_600_000_000, capabilities: ['completion', 'vision'] }
+      const say = (x: object) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(x)) }, model = { name: 'qwen3.5:9b', size: 5_100_000_000, capabilities: ['completion', 'vision'] }
       if (req.url === '/api/tags') say({ models: [model] })
       else if (req.url === '/v1/models') say({ data: [model, ...made.map((name) => ({ name }))].map((m) => ({ id: m.name })) })
       else if (req.url === '/api/ps') say({ models: [{ name: made[0] ?? model.name, context_length: made.length ? 65536 : 4096 }] })
