@@ -55,8 +55,9 @@ jobs:
         with: { package_json_file: desktop/package.json }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26 }
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile && pnpm exec electron --version  # fetches Electron, whose licenses go in the app
         working-directory: desktop
+        shell: bash
       - run: pnpm run dist
         working-directory: desktop
       - name: Add the files to the draft
