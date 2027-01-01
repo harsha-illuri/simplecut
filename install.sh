@@ -76,6 +76,19 @@ check_ffmpeg() {
   grep -w vidstabdetect <<<"$filters" >/dev/null || note "Your ffmpeg lacks vid.stab: SimpleCut can't steady shaky clips with it."
 }
 
+# What the app's window, the AI and Node need from the system. Most desktops have all of it.
+check_libraries() {
+  local lib there lacks='' sound=libasound2
+  there=$(PATH=$PATH:/sbin:/usr/sbin ldconfig -p)
+  for lib in libgtk-3.so.0 libnss3.so libasound.so.2 libgbm.so.1 libvulkan.so.1 libgomp.so.1 libatomic.so.1; do
+    [[ $there == *"$lib"* ]] || lacks+=" $lib"
+  done
+  [[ -n $lacks ]] || return 0
+  ! has apt-cache || ! apt-cache show libasound2t64 >/dev/null 2>&1 || sound=libasound2t64  # its name since Ubuntu 24.04 and Debian 13
+  missing "SimpleCut needs some libraries your system lacks:$lacks" \
+    "$(packages "gtk3 nss alsa-lib mesa vulkan-icd-loader gcc-libs" "libgtk-3-0 libnss3 $sound libgbm1 libvulkan1 libgomp1 libatomic1" "gtk3 nss alsa-lib mesa-libgbm vulkan-loader libgomp libatomic")"
+}
+
 check_computer() {
   [[ $(uname -s) == Linux ]] || stop "This script is for Linux. For a Mac or Windows, see $REPO."
   [[ $(uname -m) == x86_64 ]] || stop "SimpleCut needs a PC with an Intel or AMD processor (x86_64). This one is $(uname -m)."
@@ -83,6 +96,7 @@ check_computer() {
   local tool
   for tool in curl tar sha256sum; do has $tool || missing "This script needs $tool." "$(packages "curl tar" "curl tar" "curl tar")"; done
   check_ffmpeg
+  check_libraries
 }
 
 not_running() {
@@ -148,26 +162,14 @@ build_engine() (
     "${sync[@]}"
   else
     say "Getting the libraries, with PyTorch for the processor (a download of about 500 MB, 2 GB on disk)"
-    local torch
-    torch=$(sed -n '/^name = "torch"$/{n;s/version = "\(.*\)"/\1/p;}' uv.lock)
-    while read -r name; do sync+=(--no-install-package "$name"); done < <(sed -nE 's/^name = "(torch|triton|(nvidia|cuda)-.*)"$/\1/p' uv.lock)
+    local name processor=()
+    for name in torch torchaudio; do processor+=("$name==$(sed -n "/^name = \"$name\"\$/{n;s/version = \"\(.*\)\"/\1/p;}" uv.lock)+cpu"); done
+    while read -r name; do sync+=(--no-install-package "$name"); done < <(sed -nE 's/^name = "(torch|torchaudio|triton|(nvidia|cuda)-.*)"$/\1/p' uv.lock)
     "${sync[@]}"
-    uv pip install --quiet --no-deps --index-url https://download.pytorch.org/whl/cpu "torch==$torch+cpu"
+    uv pip install --quiet --no-deps --index-url https://download.pytorch.org/whl/cpu "${processor[@]}"
   fi
-  .venv/bin/python -c 'import engine.api, torch, cv2, transnetv2_pytorch, beat_this, faster_whisper, transformers' || stop "The libraries don't work here."
+  .venv/bin/python -c 'import engine.api, torch, torchaudio, cv2, transnetv2_pytorch, beat_this, faster_whisper, transformers' || stop "The libraries don't work here."
 )
-
-# What the app's window and the AI need from the system.
-check_libraries() {
-  local lib there lacks sound=libasound2
-  lacks=$(ldd node_modules/electron/dist/electron | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p' | sort -u | tr '\n' ' ')
-  there=$(PATH=$PATH:/sbin:/usr/sbin ldconfig -p)
-  for lib in libvulkan.so.1 libgomp.so.1; do [[ $there == *"$lib"* ]] || lacks+="$lib "; done
-  [[ -n $lacks ]] || return 0
-  ! has apt-cache || ! apt-cache show libasound2t64 >/dev/null 2>&1 || sound=libasound2t64  # its name since Ubuntu 24.04 and Debian 13
-  missing "Your system lacks some libraries for the app's window and its AI: $lacks" \
-    "$(packages "gtk3 nss alsa-lib mesa vulkan-icd-loader gcc-libs" "libgtk-3-0 libnss3 $sound libgbm1 libvulkan1 libgomp1" "gtk3 nss alsa-lib mesa-libgbm vulkan-loader libgomp")"
-}
 
 build_app() (
   cd "$1/desktop"
@@ -175,7 +177,9 @@ build_app() (
   XDG_DATA_HOME=$CACHE XDG_CACHE_HOME=$CACHE XDG_STATE_HOME=$CACHE pnpm install --frozen-lockfile --reporter=silent --store-dir "$CACHE/pnpm-store"
   node node_modules/electron/install.js
   XDG_DATA_HOME=$CACHE XDG_CACHE_HOME=$CACHE XDG_STATE_HOME=$CACHE pnpm build >build.log 2>&1 || { cat build.log >&2; stop "The app couldn't be built."; }
-  check_libraries
+  local lacks
+  lacks=$(ldd node_modules/electron/dist/electron | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p')
+  [[ -z $lacks ]] || stop "The app's window needs libraries your system lacks: $(sort -u <<<"$lacks" | tr '\n' ' ')"
 )
 
 # --- putting it in place ---------------------------------------------------------------------
