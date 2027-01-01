@@ -87,7 +87,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from engine import __version__, apps, color, openings, steady, titles
+from engine import __version__, apps, color, framing, openings, steady, titles
 from engine.jobs import Runner
 from engine.library import Library, LibraryError
 from engine.music import MusicError
@@ -101,6 +101,9 @@ def host_of(header: str) -> str:
     if header.startswith("["):
         return header.split("]")[0] + "]"
     return header.rsplit(":", 1)[0] if ":" in header else header
+
+
+Aspect = Literal["wide", "tall", "classic"]  # 16:9, 9:16 or 4:3
 
 
 class NewMarker(BaseModel):
@@ -155,6 +158,7 @@ class NewProject(BaseModel):
     brief: str = ""
     min_minutes: float = 0  # both 0: as long as it needs
     max_minutes: float = 0
+    aspect: Aspect = "wide"
     auto: bool = False  # analyze, plan the story and cut without being asked again
 
 
@@ -164,6 +168,7 @@ class ProjectChange(BaseModel):
     brief: str | None = None
     min_minutes: float | None = None
     max_minutes: float | None = None
+    aspect: Aspect | None = None
 
 
 class ClipPlace(BaseModel):
@@ -531,13 +536,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
         return {"path": str(color.cube(_color(request), lib.color_tables))}
 
     @app.get("/titles/picture", dependencies=deps)
-    def title_picture(text: str = "", note: str = "", place: str = "middle", theme: str = ""):
+    def title_picture(text: str = "", note: str = "", place: str = "middle", theme: str = "", aspect: Aspect = "wide"):
         try:
             title = titles.clean({"text": text, "note": note, "place": place, "theme": theme})
             if not title or place in titles.ALONE:
                 raise HTTPException(404)
-            lines = ",".join(map(str, titles.cuts(title, 1280, 720)))
-            return Response(titles.draw(title, 1280, 720), media_type="image/png", headers={"x-lines": lines})
+            w, h = framing.size(aspect)
+            lines = ",".join(map(str, titles.cuts(title, w, h)))
+            return Response(titles.draw(title, w, h), media_type="image/png", headers={"x-lines": lines})
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
 
@@ -552,14 +558,14 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
         return FileResponse(openings.folder(key) / "thumb.webp", media_type="image/webp")
 
     @app.get("/titles/still", dependencies=deps)
-    def title_still(theme: str, text: str = "", note: str = "", place: str = "opening"):
+    def title_still(theme: str, text: str = "", note: str = "", place: str = "opening", aspect: Aspect = "wide"):
         try:
             t = titles.clean({"text": text or " ", "note": note, "place": place, "theme": theme})
             if not t or place not in titles.ALONE:
                 raise HTTPException(404)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        return FileResponse(openings.still(theme, t["text"], t["note"], place == "card", lib.color_tables), media_type="image/jpeg")
+        return FileResponse(openings.still(theme, t["text"], t["note"], place == "card", lib.color_tables, aspect), media_type="image/jpeg")
 
     @app.get("/abilities", dependencies=deps)
     def abilities():
@@ -609,7 +615,7 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
 
     @app.post("/projects", status_code=201, dependencies=deps)
     def create_project(body: NewProject):
-        p = call(lib.create_project, body.title, body.events, body.brief, body.min_minutes, body.max_minutes)
+        p = call(lib.create_project, body.title, body.events, body.brief, body.min_minutes, body.max_minutes, body.aspect)
         return call(runner.make, p["id"]) if body.auto and body.brief.strip() else p
 
     @app.get("/projects/{pid}", dependencies=deps)
@@ -618,7 +624,11 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
 
     @app.patch("/projects/{pid}", dependencies=deps)
     def change_project(pid: str, body: ProjectChange):
-        return call(lib.update_project, pid, **body.model_dump())
+        was = call(lib.project, pid)["aspect"]
+        p = call(lib.update_project, pid, **body.model_dump())
+        if p["aspect"] != was and p["aspect"] != "wide" and p["has_plan"]:
+            call(runner.project_job, "frame", pid)
+        return p
 
     @app.delete("/projects/{pid}", status_code=204, dependencies=deps)
     def delete_project(pid: str):

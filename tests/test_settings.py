@@ -191,7 +191,7 @@ def test_privacy_lists_machines_models_and_debug_logs(lib):
     c = client(lib)
     p = c.get("/privacy").json()
     assert p["machines"][0]["where"] == "outside"
-    assert {m["id"] for m in p["models"]} - {"nvidia"} == {"faces", "sound", "speech", "beats", "shots"}
+    assert {m["id"] for m in p["models"]} - {"nvidia"} == {"faces", "sound", "speech", "beats", "shots", "things"}
     assert p["debug_logs"]["count"] == 1
     assert c.delete("/privacy/debug-logs").json() == {"deleted": 1}
     assert c.get("/privacy").json()["debug_logs"]["count"] == 0

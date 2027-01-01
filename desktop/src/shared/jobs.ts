@@ -13,6 +13,7 @@ export function doing(job: Job, name: string): string {
     case 'chapters': return `thinking of chapter cards for ${n}`
     case 'paint': return `painting titles for ${n}`
     case 'songs': return `thinking of music for ${n}`
+    case 'frame': return `framing the clips of ${n}`
     case 'previews': return `making previews for ${n}`
     case 'music': return 'reading new music'
     case 'copy': return `copying the videos of ${n}`

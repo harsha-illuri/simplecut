@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Button, Icon, Notice, Panel, Picture, PictureButton } from '../components'
+import type { Aspect } from '../../player/film'
 import { errorText, isActive } from '../../shared/jobs'
 import type { ChapterOffers, ClipTitle, Job, Plan, Project, TitleOffer, TitleOffers } from '../../shared/types'
 import { act, refresh, useData, useProjectJob, useSettings } from '../app/api'
@@ -23,12 +24,12 @@ export function useOffers(p: Project): { offers?: TitleOffers | null; thinking?:
 }
 
 /** A title as it will look, in its picture. */
-export const titlePicture = (t: { text: string; note?: string; theme?: string }) => t.theme && `media://still/?${new URLSearchParams({ theme: t.theme, text: t.text, note: t.note ?? '' })}`
+export const titlePicture = (t: { text: string; note?: string; theme?: string }, aspect: Aspect) => t.theme && `media://still/?${new URLSearchParams({ theme: t.theme, text: t.text, note: t.note ?? '', ...(aspect !== 'wide' && { aspect }) })}`
 
-export function TitleTile({ title: t, painting, selected, disabled, onClick, ...rest }: { title: TitleOffer; painting: boolean; selected: boolean; disabled: boolean; onClick: () => void; 'data-testid'?: string }) {
+export function TitleTile({ title: t, aspect, painting, selected, disabled, onClick, ...rest }: { title: TitleOffer; aspect: Aspect; painting: boolean; selected: boolean; disabled: boolean; onClick: () => void; 'data-testid'?: string }) {
   const coming = painting && !!t.paint
   return <PictureButton className={coming ? 'title-coming' : undefined} chosen={selected} disabled={disabled} title={coming ? 'Its picture is being painted. You can already use it with a ready-made one.' : 'Use this title'} aria-label={[t.text, t.note].filter(Boolean).join(', ')} {...rest} onClick={onClick}>
-    <Picture src={titlePicture(t)} />{coming && <span className="title-wait"><Icon name="suggest" size={16} />Painting…</span>}{selected && <span className="title-chosen"><Icon name="check" size={16} /></span>}</PictureButton>
+    <Picture src={titlePicture(t, aspect)} />{coming && <span className="title-wait"><Icon name="suggest" size={16} />Painting…</span>}{selected && <span className="title-chosen"><Icon name="check" size={16} /></span>}</PictureButton>
 }
 
 /** A card for every chapter, with words and a picture of its own. They go into the film at once with ready-made pictures, and
@@ -72,7 +73,7 @@ export function TitleIdeas({ project: p, title, busy, onUse }: { project: Projec
   const left = painting ? ideas.filter((t) => t.paint).length : 0
   return <Panel title="Titles for this film" icon="title" data-testid="titleIdeas">
     <p className="note quiet" role="status" data-testid="titleIdeasNote">{left && waits ? WAITS : left ? `Painting ${ideas.length - left + 1} of ${ideas.length}. You can go on editing.` : opening ? 'Choose another one any time.' : 'Choose one to open the film with.'}</p>
-    <div className="title-tiles">{ideas.map((t, i) => <TitleTile key={i} title={t} painting={painting} selected={chosen(t)} disabled={busy} data-testid={`openWith-${i}`} onClick={() => { if (!chosen(t)) void onUse(t) }} />)}</div>
+    <div className="title-tiles">{ideas.map((t, i) => <TitleTile key={i} title={t} aspect={p.aspect} painting={painting} selected={chosen(t)} disabled={busy} data-testid={`openWith-${i}`} onClick={() => { if (!chosen(t)) void onUse(t) }} />)}</div>
     <PaintOffer project={p} />
     <div className="row"><Button size="sm" icon="suggest" disabled={asking || painting} data-testid="ideasAgain" onClick={() => act('POST', `projects/${p.id}/titles`, { chapter: 0, index: 0 })}>{asking ? 'Thinking…' : 'Think again'}</Button>
       <Button size="sm" variant="ghost" data-testid="ideasAway" onClick={() => putAway(p.id, mine!.at)}>{opening ? 'Done' : 'Not now'}</Button></div>

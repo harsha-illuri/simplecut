@@ -1,3 +1,4 @@
+import type { Aspect } from '../../player/film'
 import type { EventKind, Marker, ProjectMusic, Track } from '../../shared/types'
 
 /** Times, lengths and names the way people read them. */
@@ -74,6 +75,9 @@ export function ago(unix: number): string {
 
 export const KINDS: { value: EventKind; label: string }[] = [{ value: 'trip', label: 'Trip' }, { value: 'party', label: 'Party' }, { value: 'everyday', label: 'Everyday' }, { value: 'other', label: 'Other' }]
 export const kindLabel = (k: EventKind): string => KINDS.find((x) => x.value === k)?.label ?? k
+
+/** The shapes a film can have. */
+export const SHAPES: { value: Aspect; label: string; note: string }[] = [{ value: 'wide', label: 'Wide', note: '16:9, for TVs and computers.' }, { value: 'tall', label: 'Tall', note: '9:16, for phones held upright.' }, { value: 'classic', label: '4:3', note: '4:3, for tablets and folding phones.' }]
 
 /** Why a part of a recording can't be used (codes from spike/shots.py and spike/describe.py). */
 const REASONS: Record<string, string> = {

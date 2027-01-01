@@ -232,6 +232,7 @@ class Spec:
     featured: list[str] = field(default_factory=list)
     tone: str = ""
     shape: str = ""
+    aspect: str = "wide"  # the film's frame (engine/framing.py); kept with the project
     notes: str = ""
     auto_length: bool = False  # as long as the good footage lasts: the minutes above are what that comes to
 

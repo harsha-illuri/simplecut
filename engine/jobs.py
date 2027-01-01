@@ -54,6 +54,7 @@ JOB_KINDS = {
     "render": ("project", ("previews", "render")),
     "previews": ("project", ("previews",)),
     "change": ("project", ("change",)),
+    "frame": ("project", ("frame",)),  # the film got another shape: what has to stay in the picture
     "title": ("project", ("title",)),  # words and pictures for a title, to choose from; asked for by itself after a cut
     "chapters": ("project", ("chapters",)),  # a card with its own words and picture for each chapter
     "paint": ("project", ("paint",)),  # pictures for those titles and cards, when the painter is here. Steps aside for the person
@@ -62,7 +63,7 @@ JOB_KINDS = {
     "download": ("library", ("download",)),  # AI models, beside the others too: they can take hours
     "runtime": ("library", ("runtime",)),  # install or update llama.cpp, test it, and put a model to work
 }
-PROMPT = ("story", "plan", "render", "previews", "change", "title", "chapters", "songs")  # someone is waiting for these
+PROMPT = ("story", "plan", "render", "previews", "change", "title", "chapters", "songs", "frame")  # someone is waiting for these
 ASIDE = ("copy", "download")  # each has its own worker
 
 
@@ -150,6 +151,7 @@ def stage_plan(cfg: Config, project: dict, lib: Library, options: dict | None = 
     auto = old.get("auto_color", lib.settings.get("film", "auto_color"))
     marked = place_in_new_cut(d, spec, skips, auto_color=auto, recordings=old.get("recordings"),
                                 must_skips=old.get("must_skips", []))  # marked moments are always in
+    frame_all(cfg, project, lib)
     plan = lib.plan(project["id"])
     meta = plan["meta"]
     return {"clips": sum(len(c["slots"]) for c in plan["chapters"]), "chapters": len(plan["chapters"]),
@@ -170,7 +172,26 @@ def stage_change(cfg: Config, project: dict, lib: Library, options: dict | None 
     instruction = (options or {}).get("instruction", "").strip()
     if not instruction:
         raise StageError("say what to change")
-    return run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction, brief=project["brief"])
+    out = run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction, brief=project["brief"])
+    frame_all(cfg, project, lib)
+    return out
+
+
+def frame_all(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
+    """In a film that isn't wide: find out what has to stay in each clip's picture (engine/follow.py)."""
+    from engine import follow
+    from spike.describe import load_catalog
+    from spike.llm import LocalModel
+    plan, d, aspect = lib.plan(project["id"]), lib.project_dir(project["id"]), project["aspect"]
+    if aspect == "wide" or not plan:
+        return {}
+    tick = lambda i, n: logs.progress("frame", i, n)  # noqa: E731
+    follow.fill(d, plan, aspect, models_dir=cfg.models_dir, fetch=True, tick=tick)
+    try:
+        model = LocalModel(cfg.endpoint(None))
+    except ValueError:  # there's no AI right now: those clips show their middle
+        return {}
+    return {"asked": follow.ask(d, plan, aspect, model, {r["id"]: r for r in load_catalog(d)})}
 
 
 def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
@@ -239,7 +260,7 @@ def export_copy(film: Path, folder: Path, title: str) -> Path:
 def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
     from pathlib import Path
 
-    from engine import export
+    from engine import export, follow, framing
     from spike.render import run_render
     options = options or {}
     if not (cfg.run_dir / "plan.json").exists():
@@ -255,8 +276,10 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
     for where, need in ((cfg.run_dir, size * 2.2), (folder, size)):  # the clips and the film they make, side by side
         if where.is_dir() and shutil.disk_usage(where).free < need:
             raise StageError(f"there isn't enough space: this film needs about {max(1, round(need / 1e9))} GB free")
-    w, h = export.SIZES[want["resolution"]]
-    out = {"width": w, "height": h, "originals": found, "extras": export.extras(lib, slots, w, h), "encode": export.encode_args(want["format"], want["mbps"])}
+    w, h = framing.size(project["aspect"], want["resolution"])
+    views = lambda times: [follow.view(cfg.run_dir, s, project["aspect"], *t) for s, t in zip(slots, times)]  # noqa: E731
+    extras = lambda times: export.extras(lib, slots, w, h, views(times))  # noqa: E731
+    out = {"width": w, "height": h, "originals": found, "encode": export.encode_args(want["format"], want["mbps"])}
     logs.info("export: %s %s at %g Mbps, %d of %d clips from previews", want["resolution"], want["format"],
               want["mbps"], from_preview, len(slots))
     music = options.get("music")
@@ -266,7 +289,7 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
     if music:  # one file, chosen directly
         if not Path(music).exists():
             raise StageError("the music file is missing")
-        rep = run_render(cfg, cfg.run_dir / "plan.json", Path(music),
+        rep = run_render(cfg, cfg.run_dir / "plan.json", Path(music), extras=extras([(s["take_in"], s["take_out"]) for s in slots]),
                          music_level=float(options.get("music_level", 0.3)), **mix, **out)
         tracks = 1
     else:  # the project's music from the library
@@ -284,7 +307,7 @@ def stage_render(cfg: Config, project: dict, lib: Library, options: dict | None 
         s = pm["settings"]
         duck = DUCK[s["duck"]]
         mix = {"duck": duck is not None, "duck_ratio": duck or 8, "natural": s["natural"]}
-        rep = run_render(cfg, cfg.run_dir / "plan.json", bed, fitted=laid["clips"],
+        rep = run_render(cfg, cfg.run_dir / "plan.json", bed, fitted=laid["clips"], extras=extras([(c.take_in, c.take_out) for c in laid["clips"]]),
                          music_level=float(options.get("music_level", s["level"])), **mix, **out)
         tracks = len({p["track"] for p in pm["pieces"]})
         logs.info("music: %d track(s), %d piece(s), %.1fs crossfades", tracks, len(pm["pieces"]),
@@ -355,8 +378,8 @@ DEFAULT_STAGES: dict[str, StageFn] = {"runtime": stage_runtime,
                                       "describe": stage_describe, "assemble": stage_assemble,
                                       "story": stage_story, "plan": stage_plan, "render": stage_render,
                                       "change": stage_change, "title": stage_title, "chapters": stage_chapters, "paint": stage_paint, "songs": stage_songs, "faces": stage_faces, "music": stage_music,
-                                      "previews": stage_previews}
-MODEL_STAGES = ("describe", "story", "plan", "change", "title", "chapters", "songs")  # stages that call the AI machine
+                                      "previews": stage_previews, "frame": frame_all}
+MODEL_STAGES = ("describe", "story", "plan", "change", "title", "chapters", "songs", "frame")  # stages that call the AI machine
 
 
 def tonight(hour: int = 1, now: datetime | None = None, minute: int = 0) -> float:
@@ -821,11 +844,16 @@ class Runner:
         if cfg.default_endpoint != BUILTIN:
             yield cfg
             return
+        running = False
         try:
             with self.lib.llama.lease(self.lib.settings.machine(BUILTIN)["model"], tick=lambda: logs.progress(stage)) as run:
+                running = True
                 yield replace(cfg, endpoints=[replace(e, url=run.url, api_key=run.key) if e.name == BUILTIN else e
                                               for e in cfg.endpoints])
         except LlamaError as e:
+            if stage == "frame" and not running:  # most of it needs no AI
+                yield replace(cfg, endpoints=[], default_endpoint="")
+                return
             raise StageError(str(e)) from None
 
     def run(self, job: dict) -> dict:

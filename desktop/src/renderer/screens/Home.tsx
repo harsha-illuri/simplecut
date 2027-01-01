@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Button, Checkbox, Composer, FilmCard, Icon, Mark, menuAt, Notice, Popover, Sheet, Status, Stepper, TextArea, TextField, type Dot } from '../components'
+import { Button, Checkbox, Composer, FilmCard, Icon, Mark, menuAt, Notice, Popover, SegmentedControl, Sheet, Status, Stepper, TextArea, TextField, type Dot } from '../components'
+import type { Aspect } from '../../player/film'
 import { fraction } from '../../shared/jobs'
 import type { FootageEvent, Project } from '../../shared/types'
 import { act, frame, useEvents, useJob, useJobs, useProjects, useSettings, useSummary } from '../app/api'
 import { adding, confirm, newEvent, newProject, openProject } from '../app/state'
 import { useTimeline } from './Project'
-import { ago, capital, dayRange, list, minutes, plural, timecode, timeOfDay } from '../app/words'
+import { ago, capital, SHAPES, dayRange, list, minutes, plural, timecode, timeOfDay } from '../app/words'
 
 /** Say what the film is about and start it, or carry on with one. */
 export function Home() {
@@ -23,7 +24,7 @@ export function Home() {
   </div>
 }
 
-const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', chapters: 'Thinking of chapter cards', paint: 'Painting titles', songs: 'Thinking of music', previews: 'Making previews' }
+const KIND: Record<string, string> = { story: 'Proposing a story', plan: 'Cutting', render: 'Exporting', change: 'Changing the cut', title: 'Thinking of titles', chapters: 'Thinking of chapter cards', paint: 'Painting titles', frame: 'Framing the clips', songs: 'Thinking of music', previews: 'Making previews' }
 
 function Film({ project: p }: { project: Project }) {
   const events = useEvents(), job = useJobs().find((j) => j.target === p.id)
@@ -41,8 +42,8 @@ function Film({ project: p }: { project: Project }) {
 
 // MARK: starting one
 
-async function start(title: string, events: string[], brief: string, low: number, high: number): Promise<boolean> {
-  const made = await act<Project>('POST', 'projects', { title, events, brief, min_minutes: low, max_minutes: high, auto: !!brief.trim() })
+async function start(title: string, events: string[], brief: string, low: number, high: number, aspect: Aspect): Promise<boolean> {
+  const made = await act<Project>('POST', 'projects', { title, events, brief, min_minutes: low, max_minutes: high, aspect, auto: !!brief.trim() })
   if (made) openProject(made.data)
   return !!made
 }
@@ -72,6 +73,11 @@ function Length({ low, high, onChange }: { low: number; high: number; onChange: 
     <div className="row between"><span>Longest</span><Stepper label="Longest" value={high} min={low} max={20} format={(v) => `${v} min`} onChange={(v) => onChange([low, v])} /></div></>}
   </>
 }
+/** The film's shape: for a TV, for a phone held upright, or in between. */
+export function Shape({ value, onChange }: { value: Aspect; onChange: (v: Aspect) => void }) {
+  return <><SegmentedControl label="Shape" value={value} options={SHAPES.map((s) => ({ value: s.value, label: s.label }))} data-testid="shape" onChange={onChange} />
+    <p className="note quiet">{SHAPES.find((s) => s.value === value)!.note}{value !== 'wide' && ' Each clip is framed so the people in it stay in the picture.'}</p></>
+}
 const lengthWords = (low: number, high: number) => !high ? 'As long as it needs' : low === high ? `${low} min` : `${low}–${high} min`
 
 function EventLine({ event, checked, onChange, prefix = 'pick' }: { event: FootageEvent; checked: boolean; onChange: (on: boolean) => void; prefix?: string }) {
@@ -81,7 +87,7 @@ function EventLine({ event, checked, onChange, prefix = 'pick' }: { event: Foota
 }
 
 function StartFilm({ events }: { events: FootageEvent[] }) {
-  const [brief, setBrief] = useState(''), [busy, setBusy] = useState(false)
+  const [brief, setBrief] = useState(''), [aspect, setAspect] = useState<Aspect>('wide'), [busy, setBusy] = useState(false)
   const { chosen, toggle, low, high, setLength, notReady } = useStart(events)
   const named = events.filter((e) => chosen.includes(e.id))
   const first = useSummary(named[0]?.id)
@@ -89,7 +95,7 @@ function StartFilm({ events }: { events: FootageEvent[] }) {
   return <div className="stack" style={{ gap: 'var(--space-3)' }}>
     <Composer label="What is this film about?" value={brief} onChange={setBrief} placeholder="Who was there, what happened, how long should it be?" data-testid="startBrief"
       action={<Button variant="primary" size="lg" icon="suggest" disabled={!named.length || busy} title={named.length ? undefined : 'Choose the footage first'} data-testid="startFilm"
-        onClick={async () => { setBusy(true); if (!await start(list(named.map((e) => e.name)), chosen, brief, low, high)) setBusy(false) }}>Start the film</Button>}>
+        onClick={async () => { setBusy(true); if (!await start(list(named.map((e) => e.name)), chosen, brief, low, high, aspect)) setBusy(false) }}>Start the film</Button>}>
       <Popover label="Footage" trigger={(p) => <Button {...p} variant={named.length ? 'solid' : 'neutral'} icon="folder" data-testid="startEvents">{words}</Button>}>
         <h2 className="type-control-label">Which footage?</h2>
         <div className="popover-list">{events.map((e) => <EventLine key={e.id} event={e} checked={chosen.includes(e.id)} onChange={(on) => toggle(e.id, on)} prefix="start" />)}</div>
@@ -97,6 +103,9 @@ function StartFilm({ events }: { events: FootageEvent[] }) {
       </Popover>
       <Popover label="Length" trigger={(p) => <Button {...p} icon="clock" data-testid="startLength">{lengthWords(low, high)}</Button>}>
         <h2 className="type-control-label">How long?</h2><Length low={low} high={high} onChange={setLength} />
+      </Popover>
+      <Popover label="Shape" trigger={(p) => <Button {...p} icon="film" data-testid="startShape">{SHAPES.find((s) => s.value === aspect)!.label}</Button>}>
+        <h2 className="type-control-label">What shape?</h2><Shape value={aspect} onChange={setAspect} />
       </Popover>
     </Composer>
     {!!events.length && <p className="note quiet" data-testid="briefHelp">{next(brief, notReady)}</p>}
@@ -106,16 +115,17 @@ function StartFilm({ events }: { events: FootageEvent[] }) {
 /** The same with a title and room to choose: File › New Film. */
 export function NewProjectSheet({ onClose }: { onClose: () => void }) {
   const events = useEvents()
-  const [title, setTitle] = useState(''), [brief, setBrief] = useState(''), [busy, setBusy] = useState(false)
+  const [title, setTitle] = useState(''), [brief, setBrief] = useState(''), [aspect, setAspect] = useState<Aspect>('wide'), [busy, setBusy] = useState(false)
   const { chosen, toggle, low, high, setLength, notReady } = useStart(events)
   const ok = !!title.trim() && !!chosen.length && !busy
-  const make = async () => { if (!ok) return; setBusy(true); await start(title.trim(), chosen, brief, low, high); onClose() }
+  const make = async () => { if (!ok) return; setBusy(true); await start(title.trim(), chosen, brief, low, high, aspect); onClose() }
   return <Sheet open title="New film" width={680} onClose={onClose} onSubmit={make}
     actions={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} title={!title.trim() ? 'Give the film a title first' : !chosen.length ? 'Pick at least one event' : undefined} data-testid="createProject" onClick={make}>Create film</Button></>}>
     <TextField label="Title" value={title} onChange={setTitle} placeholder="Tahoe 2026" autoFocus data-testid="projectTitle" />
     <div className="field"><span className="label">Events</span><div>{events.map((e) => <EventLine key={e.id} event={e} checked={chosen.includes(e.id)} onChange={(on) => toggle(e.id, on)} />)}</div></div>
     <TextArea label="What is this film about?" value={brief} onChange={setBrief} rows={3} data-testid="projectBrief" />
     <div className="field"><span className="label">Length</span><Length low={low} high={high} onChange={setLength} /></div>
+    <div className="field"><span className="label">Shape</span><Shape value={aspect} onChange={setAspect} /></div>
     <p className="note quiet">{next(brief, notReady)}</p>
   </Sheet>
 }

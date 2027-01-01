@@ -1,23 +1,24 @@
-import type { View } from './film'
+import { placeAt, type View } from './film'
 
 /**
  * Draws a clip's frame with its color and its framing: a small WebGL2 program that looks every pixel up in the clip's
  * color table (a 33-step cube the engine makes, the same one the export hands to ffmpeg) and turns, moves and zooms
- * the picture.
+ * the picture. What a picture of another shape leaves free is filled with a blurred copy of it, as in the export.
  */
 
 /** What part of a picture shows, and where on the film's frame. The export does the same sum (engine/framing.py). */
 export interface Window { /** On the film's frame. */ width: number; height: number; /** Of the picture, before it's turned; the middle is measured from the picture's middle. */ w: number; h: number; x: number; y: number; turn: number }
 
-export function windowOf(view: View | undefined, pw: number, ph: number, W: number, H: number): Window {
-  const zoom = Math.max(1, (view?.zoom ?? 100) / 100), turn = (view?.turn ?? 0) * Math.PI / 180
+/** `pw` and `ph`: the picture as large as it fits on the frame. `t`: the second of the recording, for a framing that moves. */
+export function windowOf(view: View | undefined, pw: number, ph: number, W: number, H: number, t = 0): Window {
+  const zoom = view?.fill ? Math.max(W / pw, H / ph) : Math.max(1, (view?.zoom ?? 100) / 100), { x, y } = placeAt(view, t), turn = (view?.turn ?? 0) * Math.PI / 180
   const width = Math.min(W, pw * zoom), height = Math.min(H, ph * zoom)
   let w = width / zoom, h = height / zoom
   const c = Math.cos(turn), s = Math.abs(Math.sin(turn))
   const k = Math.max(1, (w * c + h * s) / pw, (w * s + h * c) / ph)  // a turned picture needs a little zoom, or its corners show
   w /= k; h /= k
   const roomX = Math.max(0, pw - (w * c + h * s)) / 2, roomY = Math.max(0, ph - (w * s + h * c)) / 2
-  return { width, height, w, h, x: (view?.x ?? 0) / 100 * roomX, y: (view?.y ?? 0) / 100 * roomY, turn }
+  return { width, height, w, h, x: x / 100 * roomX, y: y / 100 * roomY, turn }
 }
 
 const SIZE = 33
@@ -30,12 +31,20 @@ precision highp float; precision highp sampler3D;
 uniform sampler2D picture; uniform sampler3D colors; uniform bool graded;
 uniform vec2 film, shown, size, part, middle, turn;  // turn: cosine, sine
 out vec4 color;
+vec2 at(vec2 p) { return (vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x) + middle) / size + 0.5; }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, film.y - gl_FragCoord.y) - film / 2.0;
-  if (abs(p.x) > shown.x / 2.0 || abs(p.y) > shown.y / 2.0) { color = vec4(0, 0, 0, 1); return; }
-  p = p / shown * part;
-  p = vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x) + middle;
-  vec3 c = texture(picture, p / size + 0.5).rgb;
+  vec3 c = vec3(0);
+  if (abs(p.x) > shown.x / 2.0 || abs(p.y) > shown.y / 2.0) {
+    // beside it: what shows, made to cover the frame, blurred over a ninth of its height and a little darker
+    float less = 1.0 / max(film.x / part.x, film.y / part.y), step = film.y / 54.0;
+    float lod = log2(max(1.0, step * less * float(textureSize(picture, 0).x) / size.x));
+    for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) {
+      vec2 q = clamp((p + vec2(i, j) * step) * less, -part / 2.0, part / 2.0);
+      c += textureLod(picture, at(q), lod).rgb * float((3 - abs(i)) * (3 - abs(j))) / 81.0;
+    }
+    c = max(c - 0.093, 0.0);
+  } else c = texture(picture, at(p / shown * part)).rgb;
   color = vec4(graded ? texture(colors, c * (${SIZE - 1}.0 / ${SIZE}.0) + 0.5 / ${SIZE}.0).rgb : c, 1);
 }`
 
@@ -68,6 +77,7 @@ export class Painter {
     this.picture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, this.picture)
     this.smooth(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   }
 
   /** Paint at another size: the film's frame, or the picture's own. */
@@ -87,17 +97,20 @@ export class Painter {
     return load
   }
 
-  /** The film's whole frame with this picture on it, or null when it can be drawn as it is. */
-  paint(source: CanvasImageSource & { width: number; height: number }, look: string | undefined, view: View | undefined): OffscreenCanvas | null {
+  /** The film's whole frame with this picture on it, or null when it can be drawn as it is. `t`: its second of the recording. */
+  paint(source: CanvasImageSource & { width: number; height: number }, look: string | undefined, view: View | undefined, t = 0): OffscreenCanvas | null {
     const gl = this.gl, table = look ? this.tables.get(look) : undefined
     if (look && !table) void this.ready(look)
-    if (!gl || gl.isContextLost() || (!table && !view)) return null
+    const same = Math.abs(source.width * this.height / (source.height * this.width) - 1) < 0.01  // as the export sees it
+    if (!gl || gl.isContextLost() || (!table && !view && same)) return null
     if (table) { this.tables.delete(look!); this.tables.set(look!, table) }
-    const { width: pw, height: ph } = source, w = windowOf(view, pw, ph, this.width, this.height)
+    const fit = Math.min(this.width / source.width, this.height / source.height), pw = source.width * fit, ph = source.height * fit
+    const w = windowOf(view ?? (same ? { fill: true } : undefined), pw, ph, this.width, this.height, t)
     gl.viewport(0, 0, this.width, this.height)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.picture)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source as OffscreenCanvas)
+    gl.generateMipmap(gl.TEXTURE_2D)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_3D, table ?? null)
     gl.uniform1i(this.at.graded!, table ? 1 : 0)

@@ -11,6 +11,7 @@ import { confirm, cutTimeline, go, openRecordings, place } from '../app/state'
 import { allowed, limits, type Span, trimTo } from '../app/trim'
 import { capital, chapterTitle, here, markerLabel, markerSubject, plural, timecode, wallClock } from '../app/words'
 import { ChapterNames, ClipColorTab, ClipFrameTab, ClipTitleTab } from './ClipTabs'
+import { Shape } from './Home'
 import { TitleIdeas } from './Titles'
 import { BarActions, useFilmMusic, usePlan, useTimeline } from './Project'
 
@@ -275,8 +276,10 @@ function EditClip({ at }: Shared) {
 
 /** What applies to every clip at once. */
 function Whole(shared: Shared) {
-  const { plan, edit, busy } = shared
-  return <Panel><span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
+  const { project: p, plan, edit, busy } = shared, framing = useProjectJob(p, 'frame')
+  return <Panel><div className="field"><span className="label">Shape</span><Shape value={p.aspect} onChange={(aspect) => act('PATCH', `projects/${p.id}`, { aspect })} /></div>
+    {isActive(framing) && <p className="note quiet" role="status" data-testid="framingNote">Framing the clips… You can go on editing.</p>}
+    <span title="Gently corrects each clip's light and color, so shots from different cameras sit well together"><Checkbox label="Even out color" checked={!!plan.auto_color} disabled={busy} data-testid="autoColorFilm" onChange={(on) => void edit({ op: 'auto_color', on })} /></span>
     <ChapterNames {...shared} /></Panel>
 }
 

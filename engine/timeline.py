@@ -7,7 +7,7 @@ for this and for the export.
 
 from __future__ import annotations
 
-from engine import openings, steady
+from engine import follow, openings, steady
 from engine.edit import Cut
 from engine.library import Library
 from spike.render import FPS
@@ -18,7 +18,8 @@ def timeline(lib: Library, project_id: str) -> dict | None:
     lib.project(project_id)
     if not (d / "plan.json").exists():
         return None
-    cut = Cut.load(d, lib.project_spec(project_id))
+    spec = lib.project_spec(project_id)
+    cut = Cut.load(d, spec)
     plan = cut.plan
     laid = lib.music.lay(project_id)
     clips, beats = laid["clips"], laid["beats"]  # the beats show on the music lane even when cuts don't snap to them
@@ -29,7 +30,7 @@ def timeline(lib: Library, project_id: str) -> dict | None:
             c = clips[i]
             i += 1
             opening = {"start": round(t, 3), "length": round(c.before, 3),
-                       "path": str(openings.preview(sl["title"], round(c.before * FPS), lib.color_tables))} if c.before else None
+                       "path": str(openings.preview(sl["title"], round(c.before * FPS), lib.color_tables, spec.aspect))} if c.before else None
             t += c.before
             shift = round(c.take_in - sl["take_in"], 3)  # snapping may slide a clip back within its shot
             lo, hi = cut.limits(sl)
@@ -37,7 +38,8 @@ def timeline(lib: Library, project_id: str) -> dict | None:
                         "in": round(sl["in"] + shift, 3), "out": round(sl["in"] + shift + c.length * c.speed, 3),
                         "take_in": c.take_in, "take_out": c.take_out, "start": round(t, 3),
                         "length": round(c.length, 3), "snapped": c.snapped, "trimmed": bool(sl.get("trimmed")),
-                        "min_in": lo, "max_out": hi, "speed": c.speed, "opening": opening})
+                        "min_in": lo, "max_out": hi, "speed": c.speed, "opening": opening,
+                        "view": follow.view(d, sl, spec.aspect, c.take_in, c.take_out)})
             t += c.length
     for x, copy in zip(out, steady.previews(d, [sl for ch in plan["chapters"] for sl in ch["slots"]])):
         x["steady"] = copy

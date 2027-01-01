@@ -1,3 +1,5 @@
+import type { Aspect, View } from '../player/film'
+
 /** The engine's JSON, as it arrives. */
 
 export type EventKind = 'trip' | 'party' | 'everyday' | 'other'
@@ -26,7 +28,7 @@ export interface EventRecording {
 export interface EventFiles { recordings: EventRecording[]; new_files: EventFile[]; offline_sources: { id: number; path: string }[] }
 
 export interface Project {
-  id: string; title: string; brief: string; min_minutes: number; max_minutes: number; created: number; events: string[]; events_ready: boolean; /** It goes on by itself until there's a cut. */ auto?: boolean; has_story: boolean; has_plan: boolean; has_render: boolean
+  id: string; title: string; brief: string; min_minutes: number; max_minutes: number; aspect: Aspect; created: number; events: string[]; events_ready: boolean; /** It goes on by itself until there's a cut. */ auto?: boolean; has_story: boolean; has_plan: boolean; has_render: boolean
   poster?: Poster | null; undo_steps?: number; jobs: Record<string, { id: number; state: string }>
 }
 
@@ -44,7 +46,8 @@ export type ColorSlider = 'exposure' | 'contrast' | 'highlights' | 'shadows' | '
 export type Look = 'warm' | 'cool' | 'vivid' | 'soft' | 'film' | 'bw'
 /** -100 to 100 each. `auto`: SimpleCut worked it out, and does again when the clip shows another shot. */
 export type ClipColor = Partial<Record<ColorSlider, number>> & { look?: Look | null; auto?: boolean; of?: string }
-export interface Framing { zoom?: number; x?: number; y?: number; turn?: number }
+/** `for`: the film's shape it was set in; it counts only there. Without it: wide. */
+export interface Framing { zoom?: number; x?: number; y?: number; turn?: number; for?: Aspect }
 /** `opening` and `card` (simple and short, for a chapter): in a picture of its own before the clip, which makes the film
  * that much longer. `theme` is that picture. */
 export interface ClipTitle { text: string; note?: string; place: 'middle' | 'corner' | 'card' | 'opening'; seconds: number; theme?: string }
@@ -56,7 +59,7 @@ export interface TitleOffers { chapter: number; index: number; at: number; title
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
 export interface RecordingEdits { color?: ClipColor; frame?: Framing }
 export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; /** Must-haves left out on purpose, by name. */ must_skips?: string[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
-export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null; opening?: { start: number; length: number; path: string } | null }
+export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null; /** How it's framed: by hand, or by itself in a film that isn't wide. */ view?: View | null; opening?: { start: number; length: number; path: string } | null }
 export interface Timeline { clips: TimelineClip[]; beats: number[]; runtime_s: number }
 export interface Take { id: string; proxy: string; duration: number; event?: string; event_take?: string }
 export interface Candidate { shot: string; in: number; out: number; summary: string; brief_fit: number; take?: string; take_in?: number }

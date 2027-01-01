@@ -44,6 +44,7 @@ them. The Windows FFmpeg is made from [this commit](https://github.com/FFmpeg/FF
 | Qwen3 4B Instruct 2507, which reads the words for it | huggingface.co | Apache-2.0 |
 | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) x4plus anime 6B, which enlarges the picture | github.com | BSD-3-Clause |
 | YuNet and SFace, for faces | OpenCV Zoo, github.com | MIT, Apache-2.0 |
+| YOLOX-s, for people and animals | Megvii, github.com | Apache-2.0 |
 | AST, for sounds | huggingface.co/MIT | BSD-3-Clause |
 | Whisper small, for speech | huggingface.co/Systran | MIT |
 | Beat This model | cloud.cp.jku.at | MIT |

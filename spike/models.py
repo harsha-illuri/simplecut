@@ -75,6 +75,9 @@ HELPERS = (
              232589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
         File("face_recognition_sface_2021dec.onnx", f"{_ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
              38696353, "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"))),
+    Model("things", "Automatic framing (YOLOX)", "github.com", "Apache-2.0", (
+        File("yolox_s.onnx", "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx",
+             35858002, "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"),)),
     Model("beats", "Beat tracking (Beat This)", "cloud.cp.jku.at", "MIT", (
         File("beat_this-final0.ckpt", "https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt",
              81058141, "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331"),)),

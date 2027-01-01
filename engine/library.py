@@ -32,6 +32,7 @@ from spike.config import Config
 from spike.ingest import find_media
 from spike.links import real
 from spike.system import data_dir
+from engine.framing import ASPECTS
 
 KINDS = ("trip", "party", "everyday", "other")
 DEFAULT_LIBRARY = data_dir()
@@ -47,7 +48,7 @@ create table if not exists sources (
 create table if not exists projects (
     id text primary key, title text not null, brief text not null default '',
     min_minutes real not null default 7, max_minutes real not null default 10, created real not null,
-    auto integer not null default 0);
+    auto integer not null default 0, aspect text not null default 'wide');
 create table if not exists project_events (
     project_id text not null references projects(id) on delete cascade,
     event_id text not null references events(id) on delete cascade,
@@ -87,6 +88,8 @@ class Library:
                 self.db.execute(f"alter table sources add column {c} text")
         if "auto" not in {r["name"] for r in self.db.execute("pragma table_info(projects)")}:  # from before films made themselves
             self.db.execute("alter table projects add column auto integer not null default 0")
+        if "aspect" not in {r["name"] for r in self.db.execute("pragma table_info(projects)")}:  # from before films had a shape
+            self.db.execute("alter table projects add column aspect text not null default 'wide'")
         from engine.footage import Footage
         self.footage = Footage(self)
         from engine.music import Music
@@ -402,7 +405,7 @@ class Library:
                        footage_dir=None)
 
     def create_project(self, title: str, events: list[str], brief: str = "", min_minutes: float = 7,
-                       max_minutes: float = 10) -> dict:
+                       max_minutes: float = 10, aspect: str = "wide") -> dict:
         title = title.strip()
         if not title:
             raise LibraryError("a project needs a title")
@@ -413,10 +416,12 @@ class Library:
         lo, hi = sorted((float(min_minutes), float(max_minutes)))
         if lo <= 0 and (lo, hi) != (0, 0):  # both 0: as long as it needs
             raise LibraryError("the length must be positive")
+        if aspect not in ASPECTS:
+            raise LibraryError("a film is wide, tall or classic")
         pid = uuid.uuid4().hex[:12]
         self.project_dir(pid).mkdir(parents=True)
-        self.x("insert into projects (id, title, brief, min_minutes, max_minutes, created) values (?, ?, ?, ?, ?, ?)",
-               (pid, title, brief, lo, hi, time.time()))
+        self.x("insert into projects (id, title, brief, min_minutes, max_minutes, created, aspect) values (?, ?, ?, ?, ?, ?, ?)",
+               (pid, title, brief, lo, hi, time.time(), aspect))
         self.set_project_events(pid, events)
         return self.project(pid)
 
@@ -465,7 +470,7 @@ class Library:
         for k, v in fields.items():
             if v is None:
                 continue
-            if k not in ("title", "brief", "min_minutes", "max_minutes"):
+            if k not in ("title", "brief", "min_minutes", "max_minutes", "aspect") or k == "aspect" and v not in ASPECTS:
                 raise LibraryError(f"cannot change {k}")
             self.x(f"update projects set {k} = ? where id = ?", (v, project_id))
         if events is not None:
@@ -570,8 +575,9 @@ class Library:
         from spike.plan import Spec
         p = self.project(project_id)
         f = self.project_dir(project_id) / "story.toml"
-        return Spec.load(f) if f.exists() else (
+        spec = Spec.load(f) if f.exists() else (
             Spec(min_minutes=p["min_minutes"], max_minutes=p["max_minutes"]) if p["max_minutes"] else Spec(auto_length=True))
+        return replace(spec, aspect=p["aspect"])
 
     def plan(self, project_id: str) -> dict | None:
         self.project(project_id)

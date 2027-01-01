@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Clip, type Film, FPS } from '../../player/film'
+import { type Aspect, type Clip, type Film, FPS, type View } from '../../player/film'
 import { FilmPlayer, type Trial } from '../../player/player'
-import type { ClipColor, ClipTitle, Plan, Project, ProjectMusic, Take, Timeline } from '../../shared/types'
+import type { ClipColor, ClipTitle, Framing, Plan, Project, ProjectMusic, Take, Timeline } from '../../shared/types'
 import { file, useData, useTracks } from './api'
 import { recordingsOpen, settingsOpen } from './state'
 
@@ -14,19 +14,24 @@ export function lookOf(color: ClipColor | undefined): string | undefined {
 }
 /** Whether a title has a picture of its own ahead of the clip, instead of lying over it. */
 export const alone = (t: ClipTitle): boolean => t.place === 'opening' || t.place === 'card'
-export const titlePicture = (t: ClipTitle): string => `media://title/?${new URLSearchParams({ text: t.text, note: t.note ?? '', place: t.place, ...(t.theme && { theme: t.theme }) })}`
+export const titlePicture = (t: ClipTitle, aspect: Aspect): string => `media://title/?${new URLSearchParams({ text: t.text, note: t.note ?? '', place: t.place, ...(t.theme && { theme: t.theme }), ...(aspect !== 'wide' && { aspect }) })}`
+/** The framing someone gave a clip or a recording, when it was for a film of this shape. */
+export const ownFrame = (f: Framing | undefined, aspect: Aspect): Framing | undefined => f && Object.keys(f).length && (f.for ?? 'wide') === aspect ? f : undefined
+/** A framing as the sliders show it. One that moves: where it starts. */
+export const asSet = (v: View | null | undefined, fill: number | null): Framing => !v ? {} : v.fill ? { zoom: Math.min(400, fill ?? 100) } : v.path?.length ? { zoom: v.zoom, x: v.path[0]![1], y: v.path[0]![2] } : { zoom: v.zoom, x: v.x, y: v.y, turn: v.turn }
 
 /** The film as it exports: clips on the beat, the chosen songs under them. */
-export function filmOf(plan: Plan, timeline: Timeline | null | undefined, takes: Take[], music: ProjectMusic | undefined, songs: { id: string; path: string; duration: number; missing: boolean }[]): Film {
+export function filmOf(plan: Plan, timeline: Timeline | null | undefined, takes: Take[], music: ProjectMusic | undefined, songs: { id: string; path: string; duration: number; missing: boolean }[], aspect: Aspect = 'wide'): Film {
   const clips = plan.chapters.flatMap((c, ci) => c.slots.flatMap((s, si): Clip[] => {
     const t = timeline?.clips.find((x) => x.chapter === ci && x.index === si && x.shot === s.shot) ?? s
     const steady = 'steady' in t && typeof t.steady === 'object' ? t.steady : null, from = steady?.from ?? 0
+    const view: View | undefined = ownFrame(s.frame, aspect) ?? ('view' in t ? t.view : null) ?? undefined
     const id = `${ci}.${si}`, opening = 'opening' in t ? t.opening : null
     return [...(opening ? [{ id, url: file(opening.path)!, takeIn: 0, takeOut: opening.length, opening: true }] : []), { id, url: file(steady?.path ?? takes.find((x) => x.id === s.take)?.proxy) ?? '', takeIn: t.take_in - from, takeOut: t.take_out - from,
-      look: lookOf(s.color), view: s.frame, speed: s.speed, title: s.title && !alone(s.title) ? { url: titlePicture(s.title), seconds: s.title.seconds } : undefined }]
+      look: lookOf(s.color), view: view?.path ? { ...view, path: view.path.map(([at, x, y]) => [at - from, x, y]) } : view, speed: s.speed, title: s.title && !alone(s.title) ? { url: titlePicture(s.title, aspect), seconds: s.title.seconds } : undefined }]
   }))
   const pieces = (music?.pieces ?? []).flatMap((p) => { const s = songs.find((x) => x.id === p.track); return s && !s.missing ? [{ url: file(s.path)!, at: p.at, length: p.length, offset: p.offset, duration: s.duration }] : [] })
-  return { clips: clips.filter((c) => c.url), music: pieces, musicLevel: music?.settings.level ?? 0.3, naturalLevel: music?.settings.natural ?? 1, duck: DUCK[music?.settings.duck ?? 'a_little'] }
+  return { aspect, clips: clips.filter((c) => c.url), music: pieces, musicLevel: music?.settings.level ?? 0.3, naturalLevel: music?.settings.natural ?? 1, duck: DUCK[music?.settings.duck ?? 'a_little'] }
 }
 
 export interface FilmControl {
@@ -74,7 +79,7 @@ export function useFilm(project: Project, plan: Plan | null | undefined, timelin
   }, [tell])
 
   const ready = plan && takes && music && (timeline !== undefined || !project.has_plan)
-  const film = ready ? filmOf(plan, timeline, takes, music, tracks) : null
+  const film = ready ? filmOf(plan, timeline, takes, music, tracks, project.aspect) : null
   const key = film && JSON.stringify(film)
   useEffect(() => {
     const p = player.current

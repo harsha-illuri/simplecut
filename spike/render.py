@@ -70,7 +70,7 @@ class Clip:
     #                                                     comes apart into lines that rise one by one (engine/titles.py)
     before: float = 0.0  # seconds of film ahead of it: an opening title's picture (engine/openings)
     opening: Callable[[int, int, int], Iterable[bytes]] | None = None  # that picture's frames, for a width, height and count
-    frame: Callable[[int, int], tuple[str, float]] | None = None  # filters for its framing (engine/framing.py)
+    frame: Callable[[int, int, float, float], tuple[str, float]] | None = None  # filters for its framing (engine/framing.py)
 
     @property
     def length(self) -> float:
@@ -269,7 +269,7 @@ def render_clip(take: Take, original: Original | None, run_dir: Path, c: Clip, o
         if lead > 0 or not own_sound:
             look.append(f"setpts=(PTS-STARTPTS)/{c.speed:g}")
         if c.frame:
-            cut, aspect = c.frame(dw, dh)
+            cut, aspect = c.frame(dw, dh, c.take_in, c.speed)
             look.append(cut)
         look.append(canvas_filter(w, h, aspect))
         picture = f"[cv]{','.join(look)}"

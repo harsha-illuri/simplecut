@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, InputDisposedError, UrlSource } from 'mediabunny'
-import { type Clip, clipAt, CROSSFADE, type Film, FPS, musicStretches, pieceFade, place, TITLE_FADE, type PlacedClip, type Stretch, titleShows, linesOf } from './film'
+import { type Clip, clipAt, CROSSFADE, type Film, FPS, FRAMES, musicStretches, pieceFade, place, TITLE_FADE, type PlacedClip, type Stretch, titleShows, linesOf } from './film'
 import { Painter } from './picture'
 import duckWorklet from './duck.worklet.js?url'
 
@@ -9,8 +9,6 @@ import duckWorklet from './duck.worklet.js?url'
  * picture follows it, so the two can't drift apart.
  */
 
-const WIDTH = 1280
-const HEIGHT = 720
 /** Frames decoded ahead of the picture, and seconds of sound ahead of the ear. */
 const FRAMES_AHEAD = 12
 const SOUND_AHEAD = 1.5
@@ -42,7 +40,10 @@ export class FilmPlayer {
   duration = 0
 
   private readonly draw: CanvasRenderingContext2D
-  private readonly painter = new Painter(WIDTH, HEIGHT)
+  /** The film's frame. */
+  private width = 1280
+  private height = 720
+  private readonly painter = new Painter(this.width, this.height)
   private last: Frame | null = null
   private trial: { clip: string; does: Trial } | null = null
   private readonly titles = new Map<string, Promise<Words | null>>()
@@ -70,9 +71,9 @@ export class FilmPlayer {
   /** 1 while playing with sound, more while running ahead without it. */
   rate = 1
 
-  constructor(canvas: HTMLCanvasElement) {
-    canvas.width = WIDTH
-    canvas.height = HEIGHT
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    canvas.width = this.width
+    canvas.height = this.height
     this.draw = canvas.getContext('2d', { alpha: false, desynchronized: false })!
     this.natural.connect(this.naturalLevel).connect(this.output)
     this.output.connect(this.context.destination)
@@ -89,6 +90,7 @@ export class FilmPlayer {
     this.pause()
     this.film = film
     this.trial = null
+    this.shape(...FRAMES[film.aspect ?? 'wide'])
     this.clips = place(film.clips)
     this.duration = this.clips.at(-1)?.end ?? 0
     this.songs = musicStretches(film.music, this.duration)
@@ -110,6 +112,16 @@ export class FilmPlayer {
     this.position = Math.min(this.position, this.duration)
     await this.seek(this.position)
     if (again) await this.play()
+  }
+
+  private shape(width: number, height: number): void {
+    if (width === this.width && height === this.height) return
+    this.canvas.width = this.width = width
+    this.canvas.height = this.height = height
+    this.painter.size(width, height)
+    this.last = null
+    for (const s of this.sources.values()) s.input.dispose()  // they decode for the old frame
+    this.sources.clear()
   }
 
   /** Where the film is now, as heard. */
@@ -175,7 +187,7 @@ export class FilmPlayer {
         const now: { url: string; t: number; clip?: string } = this.peeked
         const got = await this.source(now.url).still.then((s) => s?.getCanvas(now.t)).catch(closed)
         const clip = this.clips.find((c) => c.id === now.clip && !c.opening)
-        if (got && this.peeked) this.picture(got.canvas, clip)
+        if (got && this.peeked) this.picture(got.canvas, clip, now.t)
         if (this.peeked === now) break
       }
     } finally {
@@ -186,7 +198,8 @@ export class FilmPlayer {
   /** How much to zoom so a clip covers the whole frame, once one of its pictures has shown. */
   covers(clip: string): number | null {
     const c = this.last?.clip.id === clip && !this.last.clip.opening ? this.last.canvas : null
-    return c && Math.ceil(Math.max(WIDTH / c.width, HEIGHT / c.height) * 100)
+    const w = c && this.width / c.width, h = c && this.height / c.height
+    return w && h && Math.ceil(Math.max(w, h) / Math.min(w, h) * 100)
   }
 
   /** See a color or a framing on a clip before it's saved; null shows the clip as it is. */
@@ -261,23 +274,24 @@ export class FilmPlayer {
 
   private paint(f: Frame): void {
     this.last = f
-    this.picture(f.canvas, f.clip)
+    this.picture(f.canvas, f.clip, f.clip.takeIn + (f.at - f.clip.start) * (f.clip.speed ?? 1))
     const { title, start, end } = f.clip, words = title && this.words.get(title.url)
     if (!words) return
     const t = f.at - start, shows = titleShows(title, end - start, t), leaving = titleShows(title, end - start, Math.max(TITLE_FADE, t))
-    for (const l of words.cuts.length ? linesOf(words.cuts, HEIGHT, t) : [{ top: 0, height: HEIGHT, y: 0, alpha: shows }]) {
+    for (const l of words.cuts.length ? linesOf(words.cuts, this.height, t) : [{ top: 0, height: this.height, y: 0, alpha: shows }]) {
       this.draw.globalAlpha = Math.min(l.alpha, leaving)
-      this.draw.drawImage(words.picture, 0, l.top, WIDTH, l.height, 0, l.y, WIDTH, l.height)
+      this.draw.drawImage(words.picture, 0, l.top, this.width, l.height, 0, l.y, this.width, l.height)
     }
     this.draw.globalAlpha = 1
   }
 
-  private picture(canvas: Picture, clip?: PlacedClip): void {
+  private picture(canvas: Picture, clip: PlacedClip | undefined, t: number): void {
     const does = clip?.opening ? undefined : clip && this.trial?.clip === clip.id ? { ...clip, ...this.trial.does } : clip
-    const painted = this.painter.paint(canvas, does?.look, does?.view)
+    const painted = this.painter.paint(canvas, does?.look, does?.view, t)
     if (painted) { this.draw.drawImage(painted, 0, 0); return }
-    if (canvas.width < WIDTH || canvas.height < HEIGHT) { this.draw.fillStyle = '#000'; this.draw.fillRect(0, 0, WIDTH, HEIGHT) }
-    this.draw.drawImage(canvas, (WIDTH - canvas.width) / 2, (HEIGHT - canvas.height) / 2)
+    const fit = Math.min(this.width / canvas.width, this.height / canvas.height), w = Math.round(canvas.width * fit), h = Math.round(canvas.height * fit)
+    if (w < this.width || h < this.height) { this.draw.fillStyle = '#000'; this.draw.fillRect(0, 0, this.width, this.height) }
+    this.draw.drawImage(canvas, (this.width - w) / 2, (this.height - h) / 2, w, h)
   }
 
   /** A clip's color table and its words, before they're due. */
@@ -425,7 +439,7 @@ export class FilmPlayer {
     const input = new Input({ source: new UrlSource(url, { maxCacheSize: 16 << 20 }), formats: ALL_FORMATS })
     const video = input.getPrimaryVideoTrack()
     const sink = (poolSize: number) => video.then(async (t) => t && await t.canDecode()
-      ? new CanvasSink(t, { ...inside(t.displayWidth, t.displayHeight), fit: 'fill', poolSize }) : null).catch(closed)  // closed before anything asked for it
+      ? new CanvasSink(t, { ...covering(t.displayWidth, t.displayHeight, this.width, this.height), fit: 'fill', poolSize }) : null).catch(closed)  // closed before anything asked for it
     const s: Source = {
       input,
       video: sink(FRAMES_AHEAD + 4),
@@ -446,9 +460,9 @@ async function wordsFrom(url: string): Promise<Words | null> {
 
 interface Opened { frames: Frames; first: IteratorResult<{ canvas: Picture; k: number }, void> }
 
-/** The picture as large as it fits on the film's frame. */
-function inside(w: number, h: number): { width: number; height: number } {
-  const s = Math.min(WIDTH / w, HEIGHT / h)
+/** The picture as large as it covers the film's frame, and no larger than it is. */
+function covering(w: number, h: number, W: number, H: number): { width: number; height: number } {
+  const s = Math.min(1, Math.max(W / w, H / h))
   return { width: Math.round(w * s), height: Math.round(h * s) }
 }
 

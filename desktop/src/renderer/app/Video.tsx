@@ -1,5 +1,6 @@
 import { type Ref, type RefObject, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { IconButton, Slider } from '../components'
+import { type Aspect, FRAMES } from '../../player/film'
 import { Painter } from '../../player/picture'
 import type { Framing } from '../../shared/types'
 import { file } from './api'
@@ -9,7 +10,7 @@ import { timecode } from './words'
 export interface VideoControl { toggle: () => void; play: () => void; pause: () => void; /** Plays, then twice and four times as fast. */ faster: () => void; seek: (t: number) => void; readonly at: number }
 
 /** What a video is shown with: a clip's color, and its framing on the film's frame. */
-export interface Shown { look?: string; view?: Framing }
+export interface Shown { look?: string; view?: Framing; /** The film's shape. */ aspect?: Aspect }
 
 export function Video({ path, shown, start = 0, ref, scrub = true, fill, onTime, onSize, 'data-testid': id }: { path: string | null; start?: number; ref?: Ref<VideoControl>; scrub?: boolean; /** Takes the room there is, instead of 16:9. */ fill?: boolean; onTime?: (t: number) => void; shown?: Shown; /** The picture's own size, once it's known. */ onSize?: (width: number, height: number) => void; 'data-testid'?: string }) {
   const video = useRef<HTMLVideoElement>(null)
@@ -39,28 +40,25 @@ export function Video({ path, shown, start = 0, ref, scrub = true, fill, onTime,
   </div>
 }
 
-const FILM = [1280, 720] as const
-const fitOnFilm = (w: number, h: number) => Math.min(FILM[0] / w, FILM[1] / h)
 /** How much to zoom, in percent, so a video of this size leaves no bars on the film's frame. */
-export const zoomToFill = (w: number, h: number) => Math.ceil(Math.max(FILM[0] / w, FILM[1] / h) / fitOnFilm(w, h) * 100)
+export const zoomToFill = (w: number, h: number, aspect: Aspect) => { const [W, H] = FRAMES[aspect]; return Math.ceil(Math.max(W / w, H / h) / Math.min(W / w, H / h) * 100) }
 
 /** Draws the video's frames over it with a color and a framing, as the film's player does. Hidden when there's nothing to change. */
 function usePainted(video: RefObject<HTMLVideoElement | null>, path: string | null, shown: Shown | undefined): RefObject<HTMLCanvasElement | null> {
   const canvas = useRef<HTMLCanvasElement>(null), painter = useRef<Painter | null>(null), still = useRef<OffscreenCanvas | null>(null), want = useRef(shown)
   want.current = shown
   const draw = useRef(() => {
-    const v = video.current, c = canvas.current, { look, view } = want.current ?? {}
+    const v = video.current, c = canvas.current, { look, view, aspect = 'wide' } = want.current ?? {}, film = FRAMES[aspect]
     if (!c || !v) return
     // The video itself goes out of sight while its painted picture is up: on the film's frame it can have another shape.
     const show = (painted: boolean) => { c.hidden = !painted; v.style.opacity = painted ? '0' : '' }
     if (!look && !view) { show(false); return }
     if (v.readyState < 2 || !v.videoWidth) return
-    const p = painter.current ??= new Painter(...FILM), s = still.current ??= new OffscreenCanvas(1, 1)
-    // Framing starts from the whole picture on the film's frame, so an upright video is made to fit first, as in the player.
-    const fit = view ? fitOnFilm(v.videoWidth, v.videoHeight) : 1, w = Math.round(v.videoWidth * fit), h = Math.round(v.videoHeight * fit)
+    const p = painter.current ??= new Painter(...film), s = still.current ??= new OffscreenCanvas(1, 1)
+    const w = v.videoWidth, h = v.videoHeight
     if (s.width !== w || s.height !== h) { s.width = w; s.height = h }
     s.getContext('2d')!.drawImage(v, 0, 0, w, h)
-    if (view) p.size(...FILM); else p.size(w, h)
+    if (view) p.size(...film); else p.size(w, h)
     const painted = p.paint(s, look, view)
     if (!painted) { show(false); return }
     if (c.width !== painted.width || c.height !== painted.height) { c.width = painted.width; c.height = painted.height }
@@ -70,7 +68,7 @@ function usePainted(video: RefObject<HTMLVideoElement | null>, path: string | nu
   const key = JSON.stringify(shown ?? null)
   useEffect(() => {
     let old = false
-    if (shown?.look) painter.current ??= new Painter(...FILM)
+    if (shown?.look) painter.current ??= new Painter(...FRAMES.wide)
     void (painter.current?.ready(shown?.look) ?? Promise.resolve()).then(() => { if (!old) draw.current() })
     return () => { old = true }
   }, [key])  // eslint-disable-line

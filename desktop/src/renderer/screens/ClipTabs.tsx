@@ -3,7 +3,7 @@ import { Button, Checkbox, LookTile, menuButton, More, Notice, Picture, PressRow
 import { errorText, isActive } from '../../shared/jobs'
 import type { ClipColor, ClipTitle, ColorSlider, Framing, Look, TitleTheme } from '../../shared/types'
 import { act, frame, useData } from '../app/api'
-import { alone, lookOf } from '../app/film'
+import { alone, asSet, lookOf, ownFrame } from '../app/film'
 import { chapterTitle } from '../app/words'
 import { begins, CARD_READS, OPENING_READS, type Pos, type Shared } from './Cut'
 import { TakeLut } from './Luts'
@@ -81,27 +81,31 @@ export function ClipColorTab({ project, at, film, edit, busy }: Panels) {
 const SPEEDS = [0.25, 0.5, 1, 2, 4]
 const SPEED_NAMES: Record<number, string> = { 0.25: '¼×', 0.5: '½×', 1: '1×', 2: '2×', 4: '4×' }
 
-/** The framing of a clip, or of a whole recording. `fill`: the zoom that covers the film's frame. */
-export function FrameControls({ saved, fill, busy, onTry, onSave }: { saved: Framing; fill: number | null; busy: boolean; onTry: (view: Framing) => void; onSave: (values: Framing) => Promise<void> }) {
+/** The framing of a clip, or of a whole recording. `fill`: the zoom that covers the film's frame. `auto`: whether it frames
+ * itself, in a film that isn't wide. */
+export function FrameControls({ saved, fill, busy, auto, onTry, onSave }: { saved: Framing; fill: number | null; busy: boolean; auto?: boolean; onTry: (view: Framing) => void; onSave: (values: Framing) => Promise<void> }) {
   const whole = (d: Framing) => { const { zoom = 100, x = 0, y = 0, turn = 0 } = { ...saved, ...d }; return { zoom, x, y, turn } }
   const { draft, drag, commit } = useDraft<Framing>((d) => onTry(whole(d)), (d) => onSave(whole(d)))
   const now = whole(draft), room = now.zoom > 100 || now.turn !== 0
-  const slider = (k: keyof Framing, name: string, min: number, max: number, format: (v: number) => string, more: { step?: number; disabled?: boolean } = {}) => <Slider label={name} min={min} max={max} origin={k === 'zoom' ? 100 : 0} value={now[k]} format={format} data-testid={`frame-${k}`} {...more}
+  const slider = (k: 'zoom' | 'x' | 'y' | 'turn', name: string, min: number, max: number, format: (v: number) => string, more: { step?: number; disabled?: boolean } = {}) => <Slider label={name} min={min} max={max} origin={k === 'zoom' ? 100 : 0} value={now[k]} format={format} data-testid={`frame-${k}`} {...more}
     onChange={(v) => drag({ [k]: v })} onCommit={(v) => { if (v !== whole({})[k]) void commit({ [k]: v }) }} />
   return <>
-    <div className="row between"><h3 className="type-control-label">Framing</h3><Button size="sm" variant="ghost" flush="end" disabled={!Object.keys(saved).length || busy} data-testid="frameReset" onClick={() => void onSave({})}>Reset</Button></div>
-    <div className="sliders dense">{slider('zoom', 'Zoom', 100, 400, (v) => `${v}%`)}
-      {slider('x', 'Left, right', -100, 100, signed, { disabled: !room })}{slider('y', 'Up, down', -100, 100, signed, { disabled: !room })}
+    <div className="row between"><h3 className="type-control-label">Framing</h3>{auto === undefined ? <Button size="sm" variant="ghost" flush="end" disabled={!Object.keys(saved).length || busy} data-testid="frameReset" onClick={() => void onSave({})}>Reset</Button>
+      : <ToggleButton on={auto} icon="suggest" disabled={busy} title="SimpleCut keeps people, animals and what the clip is about in the picture" data-testid="autoFrame" onChange={(on) => void onSave(on ? {} : whole({}))}>Auto</ToggleButton>}</div>
+    {auto && <p className="note quiet">The picture follows who or what matters. Move a slider to set it yourself.</p>}
+    <div className="sliders dense">{slider('zoom', 'Zoom', 100, 400, (v) => `${Math.round(v)}%`)}
+      {slider('x', 'Left, right', -100, 100, (v) => signed(Math.round(v)), { disabled: !room })}{slider('y', 'Up, down', -100, 100, (v) => signed(Math.round(v)), { disabled: !room })}
       {slider('turn', 'Straighten', -20, 20, (v) => `${signed(v)}°`, { step: 0.5 })}</div>
     {fill !== null && fill > 101 && fill <= 400 && now.zoom < fill && <Button wide icon="expand" disabled={busy} title="Zoom in until there are no bars beside it" data-testid="fillFrame" onClick={() => void commit({ zoom: fill })}>Fill the frame</Button>}
   </>
 }
 
-export function ClipFrameTab({ at, film, edit, busy }: Panels) {
+export function ClipFrameTab({ project: p, at, film, edit, busy }: Panels) {
   const { clip, pos } = at, id = idOf(pos), can = useData<{ steady: boolean }>('abilities')?.steady, [steadying, setSteadying] = useState(false), speed = clip.speed ?? 1
+  const own = ownFrame(at.clip.frame, p.aspect), fill = film.covers(idOf(at.pos))
   const steady = async (on: boolean) => { setSteadying(on); await edit({ op: 'steady', ...pos, on }, pos); setSteadying(false) }
   return <>
-    <FrameControls saved={clip.frame ?? {}} fill={film.covers(id)} busy={busy} onTry={(view) => film.try(id, { view, look: lookOf(clip.color) })} onSave={(values) => edit({ op: 'frame', ...pos, values }, pos)} />
+    <FrameControls saved={own ?? asSet(at.line?.view, fill)} fill={fill} auto={p.aspect === 'wide' ? undefined : !own} busy={busy} onTry={(view) => film.try(id, { view, look: lookOf(clip.color) })} onSave={(values) => edit({ op: 'frame', ...pos, values }, pos)} />
     <h3 className="type-control-label">Speed</h3>
     <SegmentedControl label="Speed" value={speed} options={SPEEDS.map((value) => ({ value, label: SPEED_NAMES[value]! }))} data-testid="speed" onChange={(v) => void edit({ op: 'speed', ...pos, speed: v }, pos)} />
     {speed !== 1 && <p className="note quiet" data-testid="speedNote">{SPEEDS.includes(speed) ? '' : `${speed}×. `}Plays without its own sound; the music goes on.{speed < 1 ? ' Smoothest with footage filmed at 60 frames a second or more.' : ''}</p>}
@@ -185,7 +189,7 @@ export function ClipTitleTab({ project: p, at, plan, edit, busy, film }: Panels)
     {thinking && <Waiting since={job?.started} />}
     {!!ideas.length && <div className="ideas" role="group" aria-label="Suggested titles">{ideas.map((x, i) => <PressRow key={`${i}${x.text}`} disabled={busy} data-testid={`titleIdea-${i}`} title="Use this title"
       onClick={() => { setText(x.text); setNote(x.note); void save({ text: x.text, note: x.note, theme: x.theme, place: 'opening', seconds: opening ? t.seconds : SECONDS.opening }) }}>
-      <span className="pic idea-picture"><Picture src={titlePicture(x)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{(painting && x.paint || x.note) && <span className="note quiet clip-text">{painting && x.paint ? 'Painting its picture…' : x.note}</span>}</span></PressRow>)}</div>}
+      <span className="pic idea-picture"><Picture src={titlePicture(x, p.aspect)} /></span><span className="grow idea-words"><span className="clip-text">{x.text}</span>{(painting && x.paint || x.note) && <span className="note quiet clip-text">{painting && x.paint ? 'Painting its picture…' : x.note}</span>}</span></PressRow>)}</div>}
     {!thinking && <PaintOffer project={p} />}
     {t ? <><div className="field"><span className="label">Where</span><SegmentedControl label="Where the title goes" value={t.place} options={[{ value: 'middle', label: 'Middle' }, { value: 'corner', label: 'Corner' }, { value: 'card', label: 'Card' }, { value: 'opening', label: 'Full' }]} data-testid="titlePlace" onChange={place} /></div>
       <div className="row nowrap"><span className="pic theme-now">{t.theme && <Picture src={themePicture(t.theme)} />}</span><span className="grow clip-text soft" data-testid="titleTheme">{named(themes, t.theme) ?? 'Plain lettering'}</span>

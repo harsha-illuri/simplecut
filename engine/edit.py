@@ -54,7 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spike.files import read_text, write_text
-from engine import color as colors, framing, steady as steadying, titles as wording
+from engine import color as colors, follow, framing, steady as steadying, titles as wording
 from engine import markers as markers_mod
 from engine.library import LibraryError
 from spike import moments as mo
@@ -741,7 +741,7 @@ class Cut:
             raise EditError("that recording is not in this film")
         try:
             changes = {k: v for k, v in (("color", None if color is None else colors.clean(color)),
-                                         ("frame", None if frame is None else framing.clean(frame) or {})) if v is not None}
+                                         ("frame", None if frame is None else framing.clean(frame, self.spec.aspect) or {})) if v is not None}
         except ValueError as e:
             raise EditError(str(e)) from None
         for take in takes:
@@ -767,7 +767,7 @@ class Cut:
                 its = its or {}
                 color = its.get("color") or {}
                 self._keep(take, {"color": {**colors.of(its), **({"auto": True} if color.get("auto") else {})},
-                                  "frame": framing.clean(its.get("frame") or {})})
+                                  "frame": framing.clean(its.get("frame") or {}, (its.get("frame") or {}).get("for", "wide"))})
             had = {(c["shot"], c["in"]): c for c in clips}
             for sl in self._cut_from(set(recordings)):
                 was = had.get((sl["shot"], sl["in"]))
@@ -776,7 +776,7 @@ class Cut:
                 c = was.get("color")
                 self._slot_or(sl, "color", c and {**colors.of(was), "auto": bool(c.get("auto")),
                                                   **({"of": str(c["of"])} if c.get("of") else {})})
-                self._slot_or(sl, "frame", framing.clean(was.get("frame") or {}))
+                self._slot_or(sl, "frame", framing.clean(was.get("frame") or {}, (was.get("frame") or {}).get("for", "wide")))
                 sl["inherits"] = True
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             raise EditError(str(e)) from None
@@ -800,12 +800,20 @@ class Cut:
         else:
             sl.pop(key, None)
 
+    def _framed(self, sl: dict) -> dict:
+        """Where a clip's framing stands now, to change it from there: one that moves, where it starts."""
+        v = follow.view(self.dir, sl, self.spec.aspect) or {}
+        if not v.get("path"):
+            (a, b), wide = framing.ASPECTS[self.spec.aspect], 16 / 9  # nobody has looked at it yet: most videos are wide
+            return {"zoom": round(100 * max(wide * b / a, a / b / wide))} if v.get("fill") else {k: x for k, x in v.items() if k in framing.LIMITS}
+        return {"zoom": v["zoom"], "x": v["path"][0][1], "y": v["path"][0][2]}
+
     def frame(self, chapter: int, index: int, values: dict | None = None, zoom: float | None = None,
               x: float | None = None, y: float | None = None, turn: float | None = None) -> None:
         sl = self.slot(chapter, index)
         some = {k: v for k, v in (("zoom", zoom), ("x", x), ("y", y), ("turn", turn)) if v is not None}
         try:
-            self._slot_or(sl, "frame", framing.clean(values if values is not None else {**sl.get("frame", {}), **some}))
+            self._slot_or(sl, "frame", framing.clean(values if values is not None else {**self._framed(sl), **some}, self.spec.aspect))
         except ValueError as e:
             raise EditError(str(e)) from None
 
@@ -900,6 +908,7 @@ class Cut:
         self._inherit()
         colors.fill(self.plan, self.dir)
         steadying.fill(self.dir, self.plan)
+        follow.fill(self.dir, self.plan, self.spec.aspect)
         check = validate(self.plan, self.by_id, self.spec)
         self.plan["meta"] = {**self.plan.get("meta", {}), "runtime_s": round(check.runtime_s, 2),
                              "places_share": round(check.places_share, 3), "people_share": round(check.people_share, 3),
@@ -1020,6 +1029,7 @@ def apply(project_dir: Path, spec: Spec, op: dict) -> dict:
     if name == "undo":
         plan = undo_keeping_marks(project_dir, spec)
         steadying.fill(project_dir, plan)
+        follow.fill(project_dir, plan, spec.aspect)
         return plan
     if name not in OPS:
         raise EditError(f"unknown edit {name!r}")

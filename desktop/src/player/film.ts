@@ -2,6 +2,10 @@
 
 export const FPS = 30
 
+/** The film's shapes, and their frames in the preview. An export has its own size (engine/framing.py). */
+export type Aspect = 'wide' | 'tall' | 'classic'
+export const FRAMES: Record<Aspect, readonly [number, number]> = { wide: [1280, 720], tall: [720, 1280], classic: [960, 720] }
+
 export interface Clip {
   id: string
   url: string
@@ -18,8 +22,18 @@ export interface Clip {
   opening?: boolean
 }
 
-/** How a clip is framed: 100 is the whole picture; x and y go from -100 to 100 of the room there is; degrees clockwise. */
-export interface View { zoom?: number; x?: number; y?: number; turn?: number }
+/** How a clip is framed: 100 is the whole picture; x and y go from -100 to 100 of the room there is; degrees clockwise.
+ * `path`, instead of x and y: [second of the recording, x, y], in a straight line from one to the next. `fill`: no bars. */
+export interface View { zoom?: number; x?: number; y?: number; turn?: number; fill?: boolean; path?: [number, number, number][] }
+
+/** Where a framing that moves is at a second of the recording. */
+export function placeAt(view: View | undefined, t: number): { x: number; y: number } {
+  const path = view?.path
+  if (!path?.length) return { x: view?.x ?? 0, y: view?.y ?? 0 }
+  const i = path.findIndex((p) => p[0] > t), b = path[i < 0 ? path.length - 1 : i]!, a = path[i - 1] ?? b
+  const k = i <= 0 || b[0] === a[0] ? 1 : (t - a[0]) / (b[0] - a[0])
+  return { x: a[1] + (b[1] - a[1]) * k, y: a[2] + (b[2] - a[2]) * k }
+}
 
 /** Words over a clip's first seconds, as a picture of the whole film frame that fades in and out. */
 export interface Title { url: string; seconds: number }
@@ -49,6 +63,8 @@ export interface MusicPiece {
 }
 
 export interface Film {
+  /** 16:9 unless it says so. */
+  aspect?: Aspect
   clips: Clip[]
   music: MusicPiece[]
   musicLevel: number

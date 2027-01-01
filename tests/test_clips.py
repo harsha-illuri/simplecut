@@ -81,7 +81,7 @@ def test_the_export_zooms_moves_and_turns(tmp_path):
 
     def middle(**frame):
         f = framing.clean(frame)
-        got = render(tmp_path, path, clip(0, 1, frame=(lambda dw, dh: framing.filters(f, dw, dh, 640, 360)) if f else None))
+        got = render(tmp_path, path, clip(0, 1, frame=(lambda dw, dh, *at: framing.filters(f, dw, dh, *at, W=640, H=360)) if f else None))
         y, x = np.nonzero(got[5].mean(-1) > 200)
         return x.mean(), y.mean()
     assert middle() == pytest.approx((469.5, 179.5), abs=1.5)

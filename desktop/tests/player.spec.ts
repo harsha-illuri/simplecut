@@ -285,7 +285,7 @@ test('color, framing and words are drawn, and tried before they are saved', asyn
   near(got.swapped, got.plain.map(([r, g, b]) => [b!, g!, r!]))
   expect(got.again).toEqual(got.swapped)
   near(got.zoomed, got.zoomedFrom, 25)
-  expect(got.tall).toEqual([[0, 0, 0], [0, 0, 0]])
+  got.tall.forEach((c) => { expect(Math.max(...c)).toBeGreaterThan(8); expect(Math.max(...c)).toBeLessThan(235) })  // a blurred, darker copy beside it
   expect(got.filled.every((c) => c.some((v) => v > 20))).toBe(true)
   expect(got.words[2]).toEqual([255, 255, 255])
   expect(got.words[1]!.every((v, k) => v <= 255 && v > got.words[4]![k]! - 90)).toBe(true)

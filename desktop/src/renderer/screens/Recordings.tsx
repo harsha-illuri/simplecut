@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, EmptyState, Icon, IconButton, ListRow, menuAt, menuButton, type MenuEntry, Notice, Overlay, Panel, RecordingLane, SegmentedControl, Select, TextField, UseLine } from '../components'
 import type { ClipColor, Edit, Framing, Marker, MarkerResult, Plan, Project, Recording, RecordingEdits, RecordingSegment, RecordingsTarget, Take } from '../../shared/types'
 import { ask, filmNotice, refresh, useApi, useData, useEvents, useProjects } from '../app/api'
-import { lookOf } from '../app/film'
+import { lookOf, ownFrame } from '../app/film'
 import { signal } from '../app/signal'
 import { openRecordings } from '../app/state'
 import { Video, type VideoControl, zoomToFill } from '../app/Video'
@@ -30,7 +30,7 @@ export function RecordingsView({ target, onClose }: { target: RecordingsTarget; 
 }
 
 function Recordings({ target }: { target: RecordingsTarget }) {
-  const project = target.project, path = `events/${target.event}/recordings${project ? `?project=${project}` : ''}`
+  const project = target.project, aspect = useProjects().find((p) => p.id === project)?.aspect ?? 'wide', path = `events/${target.event}/recordings${project ? `?project=${project}` : ''}`
   const q = useApi<Recording[]>(path, { quiet: true }), all = q.data ?? []
   const [filter, setFilter] = useState<Filter>('all'), [chosen, setChosen] = useState(target.take), [flag, setFlag] = useState<string | null>(null), [now, setNow] = useState(target.time ?? 0)
   const [notice, setNotice] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null), [undos, setUndos] = useState<Undo[]>([])
@@ -46,9 +46,9 @@ function Recordings({ target }: { target: RecordingsTarget }) {
   const [tried, setTried] = useState<{ take: string; does: Tried } | null>(null), [size, setSize] = useState<[number, number] | null>(null)
   /** The film's own name for a recording. */
   const inFilm = (r: Recording | undefined) => r && takes?.find((t) => t.event === target.event && (t.event_take ?? t.id) === r.id)?.id
-  const editsOf = (r: Recording | undefined): RecordingEdits => plan?.recordings?.[inFilm(r) ?? ''] ?? {}
+  const editsOf = (r: Recording | undefined): RecordingEdits => { const e = plan?.recordings?.[inFilm(r) ?? '']; return { color: e?.color, frame: ownFrame(e?.frame, aspect) } }
   const its = editsOf(rec), saving = useRef<Promise<void>>(Promise.resolve()), trial = tried && tried.take === rec?.id ? tried.does : null
-  const view = trial?.view ?? its.frame, drawn = { look: trial && 'look' in trial ? trial.look : lookOf(its.color), view: view ?? (tab === 'frame' && plan ? {} : undefined) }
+  const mine = its.frame, view = trial?.view ?? mine, drawn = { aspect, look: trial && 'look' in trial ? trial.look : lookOf(its.color), view: view ?? (tab === 'frame' && plan ? {} : undefined) }
 
   /** Do something, say what went wrong, and leave word for the film's page of what changed there. */
   const run = async (does: () => Promise<string | null | void>) => {
@@ -73,7 +73,7 @@ function Recordings({ target }: { target: RecordingsTarget }) {
     return next.then(() => { if (saving.current === next) setTried(null) })
   }
   const copyFrom = (r: Recording) => { const { color = {}, frame = {} } = editsOf(r), { auto: _, ...values } = color; copied.set({ color: values, frame }); setNotice(`Copied the edits of ${r.id}`) }
-  const pasteOn = (r: Recording) => { if (copy && inFilm(r)) void give([r], copy, `Pasted the edits on ${r.id}`) }
+  const pasteOn = (r: Recording) => { if (copy && inFilm(r)) void give([r], { ...copy, frame: ownFrame(copy.frame, aspect) ?? {} }, `Pasted the edits on ${r.id}`) }
   /** The same edits on many at once. */
   const useFor = (r: Recording): MenuEntry[] => {
     const { color = {}, frame = {} } = editsOf(r), { auto: _, ...values } = color, others = all.filter((x) => x !== r && inFilm(x)), same = others.filter((x) => r.camera && x.camera === r.camera)
@@ -156,7 +156,7 @@ function Recordings({ target }: { target: RecordingsTarget }) {
         : !rec ? null : !plan || !inFilm(rec) ? <NoFilm target={target} take={rec.id} now={now} /> : <div key={rec.id} className="stack grow">
           {tab === 'color' ? <ColorControls saved={its.color ?? {}} picture={{ path: rec.proxy, at: lookAt(rec) }} busy={false} autoTitle="SimpleCut works out light and color for the whole recording" onTry={(does) => setTried(does && { take: rec.id, does })}
             onSave={({ look, ...values }) => { const { auto: _, ...was } = its.color ?? {}; return give([rec], { color: { ...was, ...values, look: look === undefined ? was.look : look } }) }} onAuto={(on) => void give([rec], on ? { auto: true } : { color: its.color?.look ? { look: its.color.look } : {} })} onReset={() => void give([rec], { color: {} })} lut={<CameraLut event={target.event} camera={rec.camera} />} />
-            : <FrameControls saved={its.frame ?? {}} fill={size && zoomToFill(...size)} busy={false} onTry={(v) => setTried({ take: rec.id, does: { view: v } })} onSave={(values) => give([rec], { frame: values })} />}
+            : <FrameControls saved={mine ?? {}} auto={aspect === 'wide' ? undefined : !mine} fill={size && zoomToFill(...size, aspect)} busy={false} onTry={(v) => setTried({ take: rec.id, does: { view: v } })} onSave={(values) => give([rec], { frame: values })} />}
           <span className="grow" /><div className="stack edit-foot"><p className="note quiet" data-testid="recordingScope">{scope(plan, inFilm(rec)!)}{tab === 'frame' && ' Speed and shake are set clip by clip, in Cut.'}</p>
           <div className="row nowrap edit-both"><Button title={`${here.key('C')} · its color and framing`} disabled={!edited(its)} data-testid="copyEdits" onClick={() => copyFrom(rec)}>Copy edits</Button><Button title={here.key('V')} disabled={!copy} data-testid="pasteEdits" onClick={() => pasteOn(rec)}>Paste edits</Button></div>
           <Button wide disabled={!edited(its)} data-testid="useEditsFor" {...menuButton('Use these edits for', useFor(rec))}>Use these edits for…</Button></div></div>}</div></Panel>

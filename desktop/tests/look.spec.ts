@@ -4,7 +4,9 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { Library } from './library'
+import { type View } from '../src/player/film'
+import { windowOf } from '../src/player/picture'
+import { Library, python } from './library'
 
 let lib: Library
 const id = (name: string, page?: Page) => lib.id(name, page)
@@ -311,21 +313,21 @@ test('an upright recording: the whole of it shows, then it fills the frame, and 
   await id('clip-T001.01').dblclick()
   await id('showRecording').click()
   await id('recordingTab-frame').click()
-  /** The painted picture's colors down its middle, and at its left edge: r, g, b or - for black. */
+  /** The painted picture's colors down its middle, and at its left edge: r, g, b or - for black. Beside it is a blurred copy of it. */
   const seen = () => page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('[data-testid=paintedVideo]')!, v = c.parentElement!.querySelector('video')!
     if (c.hidden || !c.width) return null
     const at = (x: number, y: number) => { const [r, g, b] = c.getContext('2d')!.getImageData(x * c.width, y * c.height, 1, 1).data; return Math.max(r!, g!, b!) < 40 ? '-' : r! > g! && r! > b! ? 'r' : g! > b! ? 'g' : 'b' }
     return [at(0.5, 0.03), at(0.5, 0.5), at(0.5, 0.97), at(0.3, 0.5), getComputedStyle(v).opacity].join(' ')
   })
-  await expect.poll(seen).toBe('g r b - 0')
+  await expect.poll(seen).toBe('g r b r 0')
   await id('fillFrame').click()
   await expect.poll(seen).toBe('r r r r 0')
   await expect(id('frame-zoom')).toHaveValue('317')
   await expect(id('fillFrame')).toBeHidden()
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-frame.png` })
   await id('frameReset').click()
-  await expect.poll(seen).toBe('g r b - 0')
+  await expect.poll(seen).toBe('g r b r 0')
   await id('recordingTab-moment').click()
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.video-box video')!).opacity)).toBe('1')
 })
@@ -601,4 +603,62 @@ test('a film as long as it needs to be', async () => {
   await shot('story')
   await id('answer-plan').click()
   await expect(id('storyTotals')).toContainText('as long as it needs')
+})
+
+test('the player frames a clip by the same sum as the export', () => {
+  const views: View[] = [{}, { zoom: 150, x: 100, y: -40 }, { zoom: 316, x: -30 }, { turn: 8 }, { zoom: 220, turn: -12, x: 50 }, { fill: true }, { zoom: 316, path: [[1, -50, 0], [3, 20, 0], [4, 80, 0]] }]
+  const cases = views.flatMap((v) => [[405, 720, 1280, 720], [720, 405, 720, 1280], [960, 540, 960, 720]].map((s) => [v, ...s] as [View, number, number, number, number])), t = 2.5
+  const engine = JSON.parse(execFileSync(python, ['-c', `import json, sys
+from dataclasses import astuple
+import numpy as np
+from engine.framing import window
+out = []
+for v, *s in json.load(sys.stdin):
+    if v.get("path"):
+        ts, xs, ys = zip(*v["path"])
+        v = {**v, "x": float(np.interp(${t}, ts, xs)), "y": float(np.interp(${t}, ts, ys))}
+    out.append(astuple(window(v, *s)))
+print(json.dumps(out))`], { cwd: join(import.meta.dirname, '../..'), input: JSON.stringify(cases) }).toString()) as number[][]
+  cases.forEach(([v, pw, ph, W, H], i) => { const w = windowOf(v, pw!, ph!, W!, H!, t); ([w.width, w.height, w.w, w.h, w.x, w.y, w.turn]).forEach((n, k) => expect(n, `${JSON.stringify(v)} ${pw} ${W}: ${k}`).toBeCloseTo(engine[i]![k] as number, 6)) })
+})
+
+test('a tall film: its clips frame themselves, one is set by hand, and the export shows what the player showed', async () => {
+  const page = await lib.seed().launch()
+  await lib.openCut()
+  const shape = () => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.cut-film canvas')!; return `${c.width}x${c.height}` })
+  expect(await shape()).toBe('1280x720')
+  await page.getByRole('radio', { name: 'Tall' }).click()
+  await expect.poll(shape).toBe('720x1280')
+  await expect(id('framingNote')).toBeHidden({ timeout: 30_000 })
+  await id('clip-T001.01').dblclick()
+  await tab('frame')
+  await expect(id('autoFrame')).toHaveAttribute('aria-pressed', 'true')
+  await expect(id('frame-zoom')).toHaveValue(/^31[67]/)
+  /** Six places of the tall film, small and out of the way of its edges. */
+  const PLACES = [[100, 200], [360, 300], [620, 420], [150, 800], [400, 1000], [600, 1180]] as const
+  const now = () => page.evaluate((at) => { const d = document.querySelector<HTMLCanvasElement>('.cut-film canvas')!.getContext('2d')!; return at.map(([x, y]) => { const a = d.getImageData(x - 4, y - 4, 9, 9).data; return [0, 1, 2].map((k) => { let n = 0; for (let i = k; i < a.length; i += 4) n += a[i]!; return n / 81 }) }) }, PLACES)
+  const itself = await now()
+  await press('frame-zoom', 'PageDown', 3)
+  await expect(id('autoFrame')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(async () => apart(await now(), itself)).toBeGreaterThan(5)
+  await id('autoFrame').click()
+  await expect.poll(async () => apart(await now(), itself)).toBeLessThan(2)
+  await press('frame-zoom', 'PageDown', 3)
+  await press('frame-x', 'End')
+  await expect(id('autoFrame')).toHaveAttribute('aria-pressed', 'false')
+  await page.waitForTimeout(600)
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-tall.png` })
+  await page.keyboard.press('Home')
+  await expect(id('playhead')).toContainText('0:00')
+  await page.waitForTimeout(400)
+  const shown = await now()
+  await id('goToExport').click()
+  await page.getByRole('radio', { name: '720p' }).click(); await expect(page.getByRole('radio', { name: '720p' })).toBeChecked()
+  await id('export').click()
+  await expect(id('exportDone')).toBeVisible({ timeout: 120_000 })
+  const out = join(lib.library, 'exports'), file = join(out, readdirSync(out).find((f) => f.endsWith('.mp4'))!)
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 })
+  expect(raw.length).toBe(720 * 1280 * 3)
+  const exported = PLACES.map(([x, y]) => [0, 1, 2].map((k) => { let n = 0; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) n += raw[((y + dy) * 720 + x + dx) * 3 + k]!; return n / 81 }))
+  expect(apart(shown, exported)).toBeLessThan(12)
 })

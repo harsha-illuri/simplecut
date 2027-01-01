@@ -1,6 +1,7 @@
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppBar, Button, menuButton, type Stage } from '../components'
+import { FRAMES } from '../../player/film'
 import { isActive, secondsLeft } from '../../shared/jobs'
 import type { FootageEvent, Plan, Project, ProjectMusic, Timeline } from '../../shared/types'
 import { act, useData, useEvents, useJobs, useProjectJob } from '../app/api'
@@ -62,7 +63,7 @@ export function ProjectWindow({ project: p }: { project: Project }) {
   const [clipNote, setClipNote] = useState<string | null>(null)
   const note = (inClip ? clipNote : null) ?? (left === undefined ? null : timeLeft(left)) ?? (timeline && page !== 'media' && page !== 'analyze' ? `${timecode(timeline.runtime_s)} · ${plural(timeline.clips.length, 'clip')}` : clips ? `${plural(clips, 'clip')} from ${plural(days, 'day')}` : undefined)
   const stages = PAGES.map((x, i) => ({ ...x, mark: marks[x.id], title: `${x.label} (${here.key(String(i + 1))})` }))
-  return <div className="project">
+  return <div className="project" data-shape={p.aspect} style={{ '--film': FRAMES[p.aspect].join(' / ') } as CSSProperties}>
     <AppBar title={p.title} note={note} stages={stages} stage={page} onStage={(id) => go({ page: id as Page, clip: cutTimeline.get() })} onBack={back} backId="backToLibrary" backLabel={`${inClip ? 'Back to the storyboard' : 'Back to your films'} (${here.key('[')})`}>
       <span className="row nowrap" ref={setBar} /><WorkButtons />
     </AppBar>

@@ -17,7 +17,6 @@ from spike import ff, links
 from spike.ingest import MediaFile
 from spike.render import Original
 
-SIZES = {"720p": (1280, 720), "1080p": (1920, 1080), "1440p": (2560, 1440), "4k": (3840, 2160)}
 # Mbps at 30 fps. H.264 is what the big sites ask for, with room to spare; HEVC looks the same at about 60%.
 AUTO_MBPS = {"h264": {"720p": 8, "1080p": 16, "1440p": 28, "4k": 50},
              "hevc": {"720p": 5, "1080p": 10, "1440p": 17, "4k": 30}}
@@ -62,18 +61,18 @@ def choice(lib, options: dict) -> dict:
     return out
 
 
-def extras(lib, slots: list[dict], w: int, h: int) -> list[dict]:
+def extras(lib, slots: list[dict], w: int, h: int, views: list[dict | None]) -> list[dict]:
     """What the person did to each clip, as spike.render.Clip takes it: its color table and title as files, its framing,
-    and the opening ahead of it."""
+    and the opening ahead of it. `views`: how each is framed (engine/follow.py)."""
     from engine import color, openings, titles
     out = []
-    for s in slots:
+    for s, view in zip(slots, views):
         v, title, before = color.of(s), s.get("title"), titles.before(s)
         over = titles.clean(title) if title and title.get("place") not in titles.ALONE else None
         out.append({"color": str(color.cube(v, lib.color_tables)) if v else None,
                     "title": (str(titles.picture(over, w, h, lib.color_tables)), over["seconds"], titles.cuts(over, w, h)) if over else None,
                     "before": before, "opening": functools.partial(openings.frames, title["theme"], title["text"], title.get("note", ""), title["place"] == "card") if before else None,
-                    "frame": functools.partial(framing.filters, s["frame"], W=w, H=h) if s.get("frame") else None})
+                    "frame": functools.partial(framing.filters, view, W=w, H=h) if view else None})
     return out
 
 
@@ -113,7 +112,7 @@ def originals(lib, run_dir: Path) -> dict[str, Original]:
 
 def info(lib, project_id: str) -> dict:
     """For the Deliver page: how sharp the film's footage is, and how many clips have no original to cut from."""
-    lib.project(project_id)
+    aspect = lib.project(project_id)["aspect"]
     d = lib.project_dir(project_id)
     out = {"missing": 0, "height": None, "mbps": AUTO_MBPS, "audio_mbps": AUDIO_MBPS}
     if not (d / "plan.json").exists() or not (d / "takes.json").exists():
@@ -125,7 +124,10 @@ def info(lib, project_id: str) -> dict:
                 out["missing"] += 1
                 continue
             w, h = next(iter(found[s["take"]].files.values())).display_size
-            sharp.append((max(h, round(w * 9 / 16)), s["take_out"] - s["take_in"]))  # the film height it fills 1:1
+            a, b = framing.ASPECTS[aspect]
+            # the film's short side it fills 1:1. A wide film shows all of an upright video, another shape shows the part that fits
+            short = max(h, round(w * 9 / 16)) if aspect == "wide" else round(min(w / a, h / b) * min(a, b))
+            sharp.append((short, s["take_out"] - s["take_in"]))
     half, sofar = sum(x[1] for x in sharp) / 2, 0.0
     for height, length in sorted(sharp, reverse=True):  # half the film is at least this sharp
         sofar += length

@@ -102,21 +102,22 @@ def _rows(title: dict, w: int, h: int) -> tuple[list[tuple], float, float, bool]
     name = openings.typeface(look["font"], t["text"]) if look else None
     track = look.get("track", 0) if name and name != "Onest" else 0
     face = (lambda size: openings.font(name, size, look.get("weight"))) if name else (lambda size: _font(size, 600))
-    size, small = round(h * (0.1 if middle else 0.062)), round(h * (0.042 if middle else 0.036))
+    unit = min(h, w * 1.1)  # a tall film is narrow: its height says little about the room for words
+    size, small = round(unit * (0.1 if middle else 0.062)), round(unit * (0.042 if middle else 0.036))
     if look:
         size = round(size * 1.35)
     most = w * (0.8 if middle else 0.6)
     while True:  # a long title gets smaller rather than taller than two lines
         big = face(size)
         lines = _lines(t["text"], big, most)
-        if (len(lines) <= 2 and max(map(big.getlength, lines)) <= most) or size < h * 0.03:
+        if (len(lines) <= 2 and max(map(big.getlength, lines)) <= most) or size < unit * 0.03:
             break
         size = round(size * 0.92)
     rows = [(x, big, size * (1.04 if look else 1.15), track) for x in lines]
     if t["note"]:
         rows += [(x, _font(small, 450), small * (1.7 if look else 1.35), 0) for x in _lines(t["note"], _font(small, 450), most)[:2]]
     tall = sum(r[2] for r in rows)
-    x, y = (w / 2, (h - tall) / 2) if middle else (w * 0.05, h * 0.92 - tall)
+    x, y = (w / 2, (h - tall) / 2) if middle else (w * 0.05, h * (0.92 if w > h else 0.8) - tall)  # phones show buttons at the bottom of a tall film
     return rows, x, y, middle
 
 

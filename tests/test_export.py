@@ -61,7 +61,8 @@ def test_a_split_recording_is_read_from_the_right_files(ingested):
 @pytest.mark.slow
 @pytest.mark.parametrize("size,fmt,codec", [("4k", "h264", "h264"), ("1080p", "hevc", "hevc")])
 def test_the_film_has_the_size_format_and_bit_rate_asked_for(ingested, originals, media, tmp_path, size, fmt, codec):
-    from engine.export import SIZES, encode_args
+    from engine.export import encode_args
+    from engine.framing import size as frame_size
     cfg, takes = ingested
     slots = [{"shot": s["id"], "take": s["take"], "take_in": s["start"], "take_out": s["start"] + 1.4, "trimmed": True}
              for s in map(json.loads, (cfg.run_dir / "shots.jsonl").read_text(encoding="utf-8").splitlines())
@@ -74,7 +75,7 @@ def test_the_film_has_the_size_format_and_bit_rate_asked_for(ingested, originals
     slots = (slots * 20)[:20]
     plan = cfg.run_dir / f"plan-{size}.json"
     plan.write_text(json.dumps({"chapters": [{"slots": slots}]}), encoding="utf-8")
-    seen, (w, h) = [], SIZES[size]
+    seen, (w, h) = [], frame_size("wide", size)
     logs.set_progress_hook(lambda stage, done, total: seen.append((done, total)))
     try:
         rep = run_render(cfg, plan, media["root"] / "music.wav", width=w, height=h, originals=originals,
@@ -118,9 +119,10 @@ def test_a_stopped_export_leaves_the_last_film_alone(ingested, media, monkeypatc
 
 
 def test_automatic_bit_rates_grow_with_the_size():
-    from engine.export import AUTO_MBPS, SIZES, size_bytes
+    from engine.export import AUTO_MBPS, size_bytes
+    from engine.framing import SHORT
     for rates in AUTO_MBPS.values():
-        assert list(rates) == list(SIZES) and list(rates.values()) == sorted(rates.values())
+        assert list(rates) == list(SHORT) and list(rates.values()) == sorted(rates.values())
     assert size_bytes(16, 600) == pytest.approx(1.22e9, rel=0.01)
 
 

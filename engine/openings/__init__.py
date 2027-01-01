@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from engine.framing import size
 from spike.files import read_text
 from spike import ff
 from spike.system import replace_file
@@ -278,34 +279,81 @@ class Opening:
         import cv2
         t = self.about = simpler(key) if card else themes()[key]
         self.card = card
-        self.w, self.h, self.u, self.seconds = w, h, h / 720, seconds
-        files, s = folder(key), w / ART_W
+        self.w, self.h, self.u, self.seconds = w, h, min(w, h) / 720, seconds
+        files, full = folder(key), h / ART_H  # the background fills the height; a narrower film shows the middle of it
         plate = np.asarray(Image.open(files / "plate.webp").convert("RGB"))[..., ::-1]
-        self.plate = cv2.resize(plate, (w, h), interpolation=cv2.INTER_AREA) if plate.shape[1] != w else plate.copy()
+        wide = max(w, round(ART_W * full))
+        plate = cv2.resize(plate, (wide, h), interpolation=cv2.INTER_AREA) if plate.shape[1] != wide else plate
+        self.plate = plate[:, (wide - w) // 2:(wide - w) // 2 + w].copy()
+        self.narrow = w < 0.98 * wide
         rng = np.random.default_rng(zlib.crc32(key.encode()))
         self.parts = []
         for i, p in enumerate(t["parts"]):
             pic = np.asarray(Image.open(files / p["file"]).convert("RGBA"), np.float32)[..., [2, 1, 0, 3]].copy()
             pic[..., 3] /= 255
             pic[..., :3] *= pic[..., 3:]
+            s, x, y = self._place(p, pic[..., 3])
             size = max(1, round(p["w"] * s)), max(1, round(p["h"] * s))
             if size != (pic.shape[1], pic.shape[0]):
                 pic = cv2.resize(pic, size, interpolation=cv2.INTER_AREA)
-            x, y = p["x"] * s, p["y"] * s
-            cx, cy = (c * s for c in p.get("center", (p["x"] + p["w"] / 2, p["y"] + p["h"] / 2)))
+            cx, cy = (at + (c - p[k]) * s for at, k, c in zip((x, y), "xy", p.get("center", (p["x"] + p["w"] / 2, p["y"] + p["h"] / 2))))
             self.parts.append({"pic": pic, "x": x, "y": y, "w": size[0], "h": size[1], "cx": cx, "cy": cy, "moves": p["moves"], "n": i,
                                "side": -1 if cx < w / 2 else 1, "phase": rng.uniform(0, 6.28), "late": rng.uniform(0.05, 0.4)})
         bursts = sorted((p for p in self.parts if p["moves"] == "burst"), key=lambda p: p["cx"])
         for i, p in enumerate(bursts):  # one after another, left, right, then the middle
             p["turn"] = (0, 2, 1, 3, 4)[i] if len(bursts) == 3 else i
+        self.behind = bool(t.get("behind"))
         self._words(text, note)
         self._air(rng)
+
+    def _place(self, p: dict, alpha: np.ndarray) -> tuple[float, float, float]:
+        """A piece's size and place. The pictures were made for a wide film: in a narrower one each piece keeps to the edges it
+        came from, a little smaller, which leaves the room above the ground for the words."""
+        full = self.h / ART_H
+        if not self.narrow:
+            return full, p["x"] * full, p["y"] * full
+        near, right, bottom = 40, ART_W - p["x"] - p["w"], ART_H - p["y"] - p["h"]
+        s = full * min(1, max(0.58, 1.15 * (self.w / self.h) * ART_H / ART_W))
+        cut = (alpha[0] > 0.5).mean()  # how much of its top is cut off by the edge: a small one would show that cut
+        if p["y"] < near and bottom < near and cut > (0.5 if p["moves"] == "ground" else 0.02):
+            s = full
+        if p["x"] < near and right < near:
+            # a landscape shows its middle; where that's empty, the side with more in it
+            seen, across = alpha.mean(0), np.arange(alpha.shape[1]) * p["w"] / alpha.shape[1] + p["x"]
+            shows = self.w / s
+            left = max(np.linspace(0, max(0, ART_W - shows), 13),
+                       key=lambda at: seen[(across >= at) & (across < at + shows)].sum() / (seen.sum() + 1e-6) - 0.5 * abs(at + shows / 2 - ART_W / 2) / ART_W)
+            x = (p["x"] - left) * s
+        elif p["x"] < near:
+            x = p["x"] * s
+        elif right < near:
+            x = self.w - (right + p["w"]) * s
+        else:
+            x = (p["x"] + p["w"] / 2) / ART_W * self.w - p["w"] * s / 2
+        low = bottom < near or p["y"] >= near and p["y"] + p["h"] / 2 > ART_H / 2
+        return s, x, self.h - (bottom + p["h"]) * s if low else p["y"] * s
+
+    def _box(self) -> tuple[float, float, float, float]:
+        """Where the words go, in parts of the frame. In a tall film: the emptiest stretch of it, near the middle. When even that
+        is half full, the words come to the front."""
+        if self.w >= self.h:
+            return self.about["box"]
+        small, taken = 24, np.zeros((self.h // 24 + 1, self.w // 24 + 1), np.float32)
+        for p in self.parts:
+            m = np.array([[1, 0, p["x"]], [0, 1, p["y"]]], float) / small
+            over(into := np.zeros((*taken.shape, 3), np.float32), np.repeat(p["pic"][..., 3:], 4, 2), m)
+            taken = np.maximum(taken, into[..., 0])
+        rows, high = taken[:, round(taken.shape[1] * 0.08):round(taken.shape[1] * 0.92)].mean(1), 0.26 if self.card else 0.3
+        n = round(high * len(rows))
+        at = min(range(round(0.1 * len(rows)), round(0.86 * len(rows)) - n), key=lambda i: rows[i:i + n].mean() + 0.25 * abs((i + n / 2) / len(rows) - 0.4))
+        self.behind = self.behind and rows[at:at + n].mean() < 0.15
+        return 0.08, at / len(rows), 0.84, high
 
     # words
 
     def _words(self, text: str, note: str) -> None:
         t, u = self.about, self.u
-        bx, by, bw, bh = (v * d for v, d in zip(t["box"], (self.w, self.h, self.w, self.h)))
+        bx, by, bw, bh = (v * d for v, d in zip(self._box(), (self.w, self.h, self.w, self.h)))
         lead, track = t.get("lead", 0.98), t.get("track", 0)
         ink = tuple(int(t["ink"][i:i + 2], 16) for i in (1, 3, 5))
         self.rows, note_h = [], 0
@@ -468,12 +516,11 @@ class Opening:
             if p["moves"] not in ("ground", "frame"):
                 self._draw_part(out, p, t)
         self._draw_air(out, t, near=False)
-        behind = self.about.get("behind")
-        if behind:
+        if self.behind:
             self._draw_words(out, t)
         for p in ground:
             self._draw_part(out, p, t)
-        if not behind:
+        if not self.behind:
             self._draw_words(out, t)
         self._draw_air(out, t, near=True)
         return np.clip(out, 0, 255).astype(np.uint8)
@@ -491,32 +538,34 @@ def frames(key: str, text: str, note: str, card: bool, w: int, h: int, count: in
                 ahead.append(pool.submit(o.frame, n / FPS))
 
 
-def still(key: str, text: str, note: str, card: bool, out: Path) -> Path:
+def still(key: str, text: str, note: str, card: bool, out: Path, aspect: str = "wide") -> Path:
     """The picture with these words in it, small, for choosing between titles."""
     import cv2
-    name = hashlib.sha1(json.dumps([VERSION, key, text, note, card, themes()[key]], sort_keys=True).encode()).hexdigest()[:16]
+    name = hashlib.sha1(json.dumps([VERSION, key, text, note, card, themes()[key], *([aspect] if aspect != "wide" else [])], sort_keys=True).encode()).hexdigest()[:16]
     f = out / f"title-{name}.jpg"
     if not f.exists():
         out.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(f".{threading.get_ident()}.tmp.jpg")
-        picture = Opening(key, text, note, 1280, 720, USUAL_S, card).frame(3.2)
-        Image.fromarray(cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA)[..., ::-1]).save(tmp, quality=88)
+        w, h = size(aspect)
+        picture = Opening(key, text, note, w, h, USUAL_S, card).frame(3.2)
+        Image.fromarray(cv2.resize(picture, (w // 2, h // 2), interpolation=cv2.INTER_AREA)[..., ::-1]).save(tmp, quality=88)
         replace_file(tmp, f)
         for old in sorted(out.glob("title-*.jpg"), key=lambda f: f.stat().st_mtime)[:-KEEP]:
             old.unlink(missing_ok=True)
     return f
 
 
-def preview(title: dict, count: int, folder: Path) -> Path:
+def preview(title: dict, count: int, folder: Path, aspect: str = "wide") -> Path:
     """The opening as a small silent video for the player, made once."""
     card = title.get("place") == "card"
-    key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]], card], sort_keys=True)
+    key = json.dumps([VERSION, title["theme"], title["text"], title["note"], count, themes()[title["theme"]], card, *([aspect] if aspect != "wide" else [])], sort_keys=True)
     out = folder / f"opening-{hashlib.sha1(key.encode()).hexdigest()[:16]}.mp4"
     with _making:
         if not out.exists():
             folder.mkdir(parents=True, exist_ok=True)
             tmp = out.with_suffix(".tmp.mp4")
-            ff.feed(frames(title["theme"], title["text"], title["note"], card, 1280, 720, count), 1280, 720, FPS,
+            w, h = size(aspect)
+            ff.feed(frames(title["theme"], title["text"], title["note"], card, w, h, count), w, h, FPS,
                     "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "15", "-movflags", "+faststart", tmp)
             replace_file(tmp, out)
