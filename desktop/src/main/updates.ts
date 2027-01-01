@@ -1,11 +1,11 @@
 import { app, net, shell } from 'electron'
 import type { NewVersion, Updates } from '../shared/types'
-import { saveConfig, saved } from './config'
+import { installed, saveConfig, saved } from './config'
 import { tell } from './windows'
 
 /** Is there a newer SimpleCut? Asks GitHub's list of releases when the app opens and once a day after that, unless it's
  * turned off in Settings › Privacy. The request says nothing about the person or their films. It never downloads or
- * installs anything: Download opens the browser. */
+ * installs anything: Download opens the browser, on Linux at the release's page (install.sh gets it). */
 
 const REPO = 'harsha-illuri/simplecut', PAGE = `https://github.com/${REPO}/releases/`
 const testing = process.env.SIMPLECUT_TEST === '1'
@@ -25,7 +25,8 @@ interface Release { tag_name?: unknown; body?: unknown; html_url?: unknown; asse
 export function read(r: Release, current: string): NewVersion | null {
   if (typeof r.tag_name !== 'string' || !newer(current, r.tag_name)) return null
   const ours = (u: unknown): u is string => typeof u === 'string' && u.startsWith(PAGE)
-  const file = r.assets?.find((a) => typeof a.name === 'string' && a.name.endsWith(process.platform === 'win32' ? '.exe' : '.dmg') && ours(a.browser_download_url))
+  const ending = { win32: '.exe', darwin: '.dmg' }[process.platform as string]
+  const file = ending ? r.assets?.find((a) => typeof a.name === 'string' && a.name.endsWith(ending) && ours(a.browser_download_url)) : undefined
   const url = file?.browser_download_url ?? r.html_url
   if (!ours(url)) return null
   return { version: r.tag_name.replace(/^v/, ''), notes: typeof r.body === 'string' ? r.body.slice(0, 20_000) : '', url }
@@ -57,7 +58,7 @@ export function setUpdates(value: boolean): void {
 export const download = async (): Promise<void> => { if (found) await shell.openExternal(found.url) }
 
 export function followUpdates(): void {
-  if (!testing && !app.isPackaged) return  // a copy run from its source updates with git
+  if (!testing && !app.isPackaged && !installed) return  // a copy run from its source updates with git
   const daily = () => { if (on()) void look() }
   daily()
   setInterval(daily, DAY)

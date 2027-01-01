@@ -49,7 +49,7 @@ export function makeHandlers(engine: Engine) {
     chooseFolder: async (win: Win, start: string | null, button: string): Promise<string | null> =>
       (await pick(win, { properties: ['openDirectory', 'createDirectory'], buttonLabel: button, ...(start ? { defaultPath: start } : {}) }))[0] ?? null,
     chooseVideos: async (win: Win): Promise<string[]> => {
-      // Windows can't offer files and folders in one panel.
+      // Windows and Linux can't offer files and folders in one panel.
       if (process.platform === 'darwin') return pick(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], filters: [{ name: 'Videos', extensions: VIDEOS }] })
       return pick(win, { properties: ['openDirectory', 'multiSelections'] })
     },

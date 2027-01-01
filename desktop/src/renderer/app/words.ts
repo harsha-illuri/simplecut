@@ -86,13 +86,13 @@ export const baseName = (path: string): string => path.split(/[/\\]/).at(-1) ?? 
 export const list = (names: string[]): string => names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ')
 export const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1)
 
-const mac = window.desktop?.platform === 'darwin'
+const mac = window.desktop?.platform === 'darwin', windows = window.desktop?.platform === 'win32'
 export const here = {
-  mac,
+  mac, linux: window.desktop?.platform === 'linux',
   /** "This Mac", "This PC". */
-  computer: mac ? 'Mac' : window.desktop?.platform === 'win32' ? 'PC' : 'computer',
-  files: mac ? 'Finder' : window.desktop?.platform === 'win32' ? 'File Explorer' : 'Files',
-  trash: window.desktop?.platform === 'win32' ? 'Recycle Bin' : 'Trash',
+  computer: mac ? 'Mac' : 'PC',
+  files: mac ? 'Finder' : windows ? 'File Explorer' : 'Files',
+  trash: windows ? 'Recycle Bin' : 'Trash',
   /** How a shortcut is written here. */
   key: (k: string) => mac ? `⌘${k}` : `Ctrl+${k}`,
 }

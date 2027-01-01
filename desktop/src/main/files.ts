@@ -48,7 +48,7 @@ export async function placeOf(paths: string[], library: string): Promise<Place> 
     const there = await stat(dir).catch(() => null)
     if (!there || there.dev === here.dev) continue
     sameDisk = false
-    drive = /^\/Volumes\/([^/]+)/.exec(dir)?.[1] ?? /^([A-Z]:)/i.exec(dir)?.[1] ?? drive
+    drive = /^\/Volumes\/([^/]+)/.exec(dir)?.[1] ?? /^(?:\/run\/media\/[^/]+|\/media\/[^/]+|\/mnt)\/([^/]+)/.exec(dir)?.[1] ?? /^([A-Z]:)/i.exec(dir)?.[1] ?? drive
   }
   return { drive, sameDisk, free: disk.bavail * disk.bsize }
 }

@@ -403,7 +403,7 @@ test('saving the film', async () => {
   await expect(id('exportedAs')).toContainText(/^1440p · \d+ MB$/)
   await id('page-audio').click(); await id('page-deliver').click()
   await expect(page.getByRole('radio', { name: '1440p' })).toBeChecked()  // kept for the next one
-  await id('export').click(); await id('cancelExport').click()
+  await id('export').click(); await id('cancelExport').dispatchEvent('click')  // at once: a fast computer is done in a second
   await expect(id('export')).toBeEnabled({ timeout: 30_000 })
 })
 
@@ -452,7 +452,7 @@ test('settings', async () => {
 
 test('a newer version', async () => {
   const page = 'https://github.com/harsha-illuri/simplecut/releases/'
-  const kind = process.platform === 'win32' ? 'exe' : 'dmg'
+  const kind = process.platform === 'win32' ? 'exe' : 'dmg', linux = process.platform === 'linux'
   let tag = 'v9.1.0', asked = 0
   const github = createServer((_, res) => { asked++; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ tag_name: tag, html_url: `${page}tag/${tag}`, body: '## New\r\n- **Faster** exports, [see](https://x.invalid)\r\n- Songs fade out\r\n\r\nThanks for trying it.',
     assets: [{ name: `evil.${kind}`, browser_download_url: `https://evil.invalid/a.${kind}` }, ...['dmg', 'exe'].map((k) => ({ name: `SimpleCut-9.1.0.${k}`, browser_download_url: `${page}download/${tag}/SimpleCut-9.1.0.${k}` }))] })) }).listen(0, '127.0.0.1')
@@ -465,7 +465,7 @@ test('a newer version', async () => {
     await expect(id('updateNotes').getByRole('listitem').first()).toHaveText('Faster exports, see')
     await shot(w, 'update')
     await id('downloadUpdate').click()
-    await expect.poll(() => lib.app.evaluate(() => (globalThis as { opened?: string }).opened)).toBe(`${page}download/v9.1.0/SimpleCut-9.1.0.${kind}`)
+    await expect.poll(() => lib.app.evaluate(() => (globalThis as { opened?: string }).opened)).toBe(linux ? `${page}tag/v9.1.0` : `${page}download/v9.1.0/SimpleCut-9.1.0.${kind}`)
     await expect(id('downloadUpdate')).toBeHidden()
 
     // off: the line goes and nothing asks again
@@ -495,7 +495,7 @@ test('downloading the built-in AI', async () => {  // stand-in files (engine/mod
   await id('sidebarSettings').click()
   await id('settings-machines', s).click()
   await expect(id('model-qwen3.5-9b', s)).toContainText(/Suggested for this (Mac|PC)/)
-  await expect(id('model-qwen3.6-35b-a3b', s)).toContainText(process.platform === 'win32' ? 'Needs 24 GB of graphics memory' : 'Needs 48 GB of memory')
+  await expect(id('model-qwen3.6-35b-a3b', s)).toContainText(process.platform === 'darwin' ? 'Needs 48 GB of memory' : 'Needs 24 GB of graphics memory')
   await shot(s, 'builtin-before')
   await id('download-qwen3.5-9b', s).click()
   await expect(id('modelProgress', s)).toContainText(/Downloading .* of 8 MB/)

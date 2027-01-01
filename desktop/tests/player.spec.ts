@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test'
+import { electronArgs } from './library'
 import { clipAt, type Film, FPS, place } from '../src/player/film'
 // @ts-expect-error plain JavaScript, shared with the command line
 import { BIT, dir, make, SECONDS, songs, takes } from './make-media.mjs'
@@ -33,7 +34,7 @@ const takeOf = (u: string) => Number(/take(\d)/.exec(u)![1])
 
 test.beforeAll(async () => {
   make()
-  app = await _electron.launch({ args: ['.'], env: { ...process.env, SIMPLECUT_TEST: '1', SIMPLECUT_PAGE: 'player', SIMPLECUT_USER_DATA: mkdtempSync(join(tmpdir(), 'simplecut-player-')), SIMPLECUT_MEDIA: dir } as Record<string, string> })
+  app = await _electron.launch({ args: [...electronArgs, '.'], env: { ...process.env, SIMPLECUT_TEST: '1', SIMPLECUT_PAGE: 'player', SIMPLECUT_USER_DATA: mkdtempSync(join(tmpdir(), 'simplecut-player-')), SIMPLECUT_MEDIA: dir } as Record<string, string> })
   page = await app.firstWindow()
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
