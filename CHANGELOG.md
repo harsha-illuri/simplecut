@@ -3,6 +3,16 @@
 The section for a version becomes its release notes, and SimpleCut shows them when it finds that version. Write for people
 who use the app.
 
+## 0.4.0
+
+- **Tall and 4:3 films.** Make a film for a phone held upright, or for a tablet or folding phone. Choose the shape when you start,
+  or change it any time beside the storyboard
+- **Everyone stays in the picture.** SimpleCut finds the people and animals in each clip and follows them. A group that
+  doesn't fit is shown smaller, with a blurred copy around it. When nobody is in a clip, your AI says what it's about. You can set
+  any clip's framing yourself in its Frame tab
+- **Titles in every shape.** All the painted titles and chapter cards are laid out for tall and 4:3 films too
+- **The preview shows the blurred sides** of upright videos in a wide film, as the finished film does
+
 ## 0.3.1
 
 - **Change your mind about the film.** Edit what you wrote about it, and SimpleCut makes a new story and a new cut from it

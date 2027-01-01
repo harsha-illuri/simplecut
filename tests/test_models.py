@@ -428,7 +428,7 @@ def test_the_api(lib):
     s = c.get("/models").json()
     assert s["using"] == "little" and s["job"] is None and s["problem"] is None
     ids = {m["id"] for m in c.get("/privacy").json()["models"]}
-    assert ids == {"faces", "beats", "sound", "speech", "little", "llama", "shots", "things"}
+    assert ids == {"faces", "beats", "sound", "speech", "little", "llama", "shots"}
     assert c.delete("/models/little").json()["freed"] == models.VISION[0].size
     assert c.get("/machines").json()["machines"] == [] and c.get("/models").json()["using"] is None
     assert c.post("/storage/clear", json={"what": "models"}).json()["freed"] > 0

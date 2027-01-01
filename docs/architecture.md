@@ -48,6 +48,10 @@ Each clip in `plan.json` can carry `color`, `frame`, `speed`, `steady` and `titl
   graphics card (`desktop/src/player/picture.ts`), and ffmpeg reads the same table as a .cube file. Auto measures a few
   frames and suggests gentle values for the same sliders.
 - **Framing** (`engine/framing.py`) is a small sum that the player repeats in TypeScript.
+- **The film's shape** is 16:9, 9:16 or 4:3. In one that isn't wide, clips frame themselves. `engine/follow.py` looks at four preview
+  pictures a second of what the cut uses, finds people and animals (YOLOX) and faces (YuNet), and keeps the boxes in the project's
+  `seen` folder. `spike/reframe.py` decides who matters and lays the calmest path that keeps them in. It asks the AI only about
+  clips where nobody was found. A framing set by hand always wins, and counts only in the shape it was made for.
 - **Titles** (`engine/titles.py`) are drawn once by the engine. The player and the export lay the same picture over the clip.
 - **Full-screen titles** (`engine/openings/`) are a few seconds before a clip. A theme is a background and separate pieces,
   painted once and shipped as pictures. The engine moves them and streams the frames: to a small video for the player, and to

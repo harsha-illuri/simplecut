@@ -498,7 +498,7 @@ test('downloading the built-in AI', async () => {  // stand-in files (engine/mod
   await expect(id('model-qwen3.6-35b-a3b', s)).toContainText(process.platform === 'win32' ? 'Needs 24 GB of graphics memory' : 'Needs 48 GB of memory')
   await shot(s, 'builtin-before')
   await id('download-qwen3.5-9b', s).click()
-  await expect(id('modelProgress', s)).toContainText(/Downloading .* of 8 MB/)
+  await expect(id('modelProgress', s)).toContainText(/Downloading .* of 9 MB/)
   await id('pauseDownload', s).click()
   await expect(id('modelProgress', s)).toContainText('Paused at')
   await shot(s, 'builtin-paused')
