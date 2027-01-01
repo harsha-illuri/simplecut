@@ -19,11 +19,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from spike.files import read_text
-from spike.system import WINDOWS, movies_dir, replace_file
+from spike.system import LINUX, MAC, movies_dir, nvidia, replace_file
 from spike.config import Config, Endpoint, NonLocalEndpointError, check_endpoint, endpoint_host, is_private_host
 
 CHOICES = {
-    "proxy_encoder": ("h264_nvenc" if WINDOWS else "h264_videotoolbox", "libx264"),
+    "proxy_encoder": ("h264_videotoolbox" if MAC else "h264_nvenc", "libx264"),
     "shot_detector": ("transnetv2", "ffmpeg"),
     "beat_tracker": ("beat_this", "onset"),
 }
@@ -70,7 +70,7 @@ class SettingsError(ValueError):
 def _pretty(name: str, url: str) -> str:
     host = endpoint_host(url)
     if host in ("localhost", "127.0.0.1", "::1"):
-        return "This PC" if WINDOWS else "This Mac"
+        return "This Mac" if MAC else "This PC"
     return re.sub(r"[-_]+", " ", name).strip().capitalize() or host
 
 
@@ -335,6 +335,8 @@ class Settings:
     def config(self, cfg: Config) -> Config:
         """cfg with these settings applied: the machines as endpoints, and processing choices local.toml leaves."""
         adv = {k: v for k, v in self.data["advanced"].items() if v is not None and k not in self.base.explicit}
+        if LINUX and nvidia() and "proxy_encoder" not in {*adv, *self.base.explicit}:
+            adv["proxy_encoder"] = "h264_nvenc"  # ingest falls back by itself
         machines = self.machines()
         eps = [self.endpoint(m) for m in machines]
         lead = eps[0].name if eps else None

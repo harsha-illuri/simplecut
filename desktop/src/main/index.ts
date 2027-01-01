@@ -14,6 +14,8 @@ import { closed, followTheme, openMain, tell } from './windows'
 registerScheme()
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')  // the film keeps playing when another window covers it
 
+if (process.platform === 'linux') { app.setName('SimpleCut'); app.setDesktopName('simplecut.desktop') }  // which entry in the menu the window belongs to (install.sh)
+
 const testing = process.env.SIMPLECUT_TEST === '1'
 const onlyPage = !!process.env.SIMPLECUT_PAGE  // the gallery and the player's page need no engine
 // Always this folder, installed or not: one named after the app would be the library's own.

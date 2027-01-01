@@ -26,7 +26,7 @@ from engine.library import Library, LibraryError
 from engine.settings import BUILTIN
 from spike import logs, models
 from spike.config import Config, DownloadBlocked
-from spike.system import WINDOWS
+from spike.system import MAC, WINDOWS
 
 GB = 2**30
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,7 +90,7 @@ def net(monkeypatch) -> Net:
 # --- downloads -------------------------------------------------------------------
 
 def test_the_real_catalogue_is_pinned():
-    for m in (*models.HELPERS, *models.VISION):
+    for m in (*models.HELPERS, *models.VISION, models.PAINTER):
         for f in m.files:
             assert f.url.startswith("https://") and len(f.sha256) == 64 and f.size > 0
             assert "huggingface.co" not in f.url or "/resolve/main/" not in f.url, "a model could change under us"
@@ -408,7 +408,7 @@ def test_pause_keeps_what_arrived_and_cancel_deletes_it(lib, net):
 def test_a_model_too_big_for_this_computer_is_refused(lib, monkeypatch):
     monkeypatch.setattr(ll, "memory", lambda: 16 * GB)
     r = Runner(lib, keep_awake=False)
-    with pytest.raises(LibraryError, match="24 GB" if WINDOWS else "48 GB"):
+    with pytest.raises(LibraryError, match="48 GB" if MAC else "24 GB"):
         r.download(["large"])
     assert ll.suggested().id == "little" and ll.suggested(8 * GB) is None and ll.suggested(64 * GB).id == "little", "good enough for most films"
 

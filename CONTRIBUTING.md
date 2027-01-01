@@ -20,7 +20,13 @@ cd desktop && pnpm test                # the app, about 9 minutes, without openi
 
 On Windows the same commands work in PowerShell and in Git Bash. ffmpeg has to be on your `PATH`: `winget install Gyan.FFmpeg`, or
 `uv run --no-project --python 3.12 desktop/scripts/engine.py ffmpeg`, which puts the one that ships with the app in
-`desktop/vendor/ffmpeg`. The tests for the app always use that one. What differs from a Mac is in `spike/system.py` and
+`desktop/vendor/ffmpeg`. The tests for the app always use that one.
+
+On Linux, use your system's ffmpeg, and run the app's tests on a screen of their own, or their windows open on yours:
+`xvfb-run -a pnpm test`. The player's timing and colors need a real graphics card, which that screen doesn't have; GitHub runs the
+rest. `bash install.sh --from .` installs your copy, and `shellcheck install.sh` checks the script.
+
+What differs from a Mac is in `spike/system.py` and
 `spike/links.py`; ask those instead of the platform, and always say `encoding="utf-8"`.
 
 `desktop/README.md` explains the app's folders. Controls, colors and words follow `DESIGN.md`; a test checks most of it.

@@ -76,11 +76,35 @@ def test_another_programs_entry_of_the_same_model_is_passed_over():
     assert apps.find(ask(Fake([entry])))[0]["model"] == entry[0], "it's the only one left of that model"
 
 
+def test_gemmas_small_model_is_passed_over_though_its_file_is_big():
+    small, large = ("gemma4:e4b", 9.6 * GB, SEES, {}), ("gemma4:12b", 7.6 * GB, SEES, {})
+    assert apps.find(ask(Fake([small, large])))[0]["models"] == ["gemma4:12b"]
+    assert apps.find(ask(Fake([small])))[0]["state"] == "no_model"
+    assert apps.rank("google/gemma-4-e4b", 9 * GB, 64 * GB) is None and apps.rank("google/gemma-4-26b-a4b", 18 * GB, 64 * GB)
+
+
 def test_an_app_that_is_closed_or_missing(monkeypatch):
     nobody = httpx.MockTransport(lambda req: (_ for _ in ()).throw(httpx.ConnectError("no")))
     assert apps.find(nobody) == []
     monkeypatch.setattr(apps, "installed", lambda app: app == "lmstudio")
     assert [(a["name"], a["state"]) for a in apps.find(nobody)] == [("LM Studio", "closed")]
+
+
+@pytest.mark.skipif(not system.LINUX, reason="where Linux keeps programs")
+def test_finding_the_apps_on_linux(tmp_path, monkeypatch):
+    monkeypatch.undo()  # the real apps.installed
+    monkeypatch.delenv("SIMPLECUT_LOCAL_APPS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(apps, "FOLDERS", {k: [f for f in v if f[0] != "/"] for k, v in apps.FOLDERS.items()})
+    assert not apps.installed("ollama") and not apps.installed("lmstudio")
+    (tmp_path / "Applications/LM Studio.app").mkdir(parents=True)
+    assert not apps.installed("lmstudio"), "that's a Mac's"
+    for f in (tmp_path / "ollama", tmp_path / ".lmstudio/bin/lms"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
+        f.chmod(0o755)
+    assert apps.installed("ollama") and apps.installed("lmstudio")
 
 
 def test_lm_studio():

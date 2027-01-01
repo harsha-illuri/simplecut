@@ -53,7 +53,8 @@ export function UpdateSheet() {
   const close = () => open.set(false)
   return <Sheet open={shown} title={`SimpleCut ${v.version} is available`} note={`You have ${now.current}. Your films and footage stay as they are.`} onClose={close}
     before={<p className="note muted">{here.mac ? 'The download opens in your browser. When it’s done, quit SimpleCut, open the file and drag SimpleCut to Applications. Your Mac may ask you to allow it again in System Settings › Privacy & Security.'
+      : here.linux ? <>Quit SimpleCut and run this in a terminal. It’s the command that installed it: <code className="selectable">curl -fsSL https://raw.githubusercontent.com/harsha-illuri/simplecut/main/install.sh | bash</code></>
       : 'The download opens in your browser. When it’s done, quit SimpleCut and open the file.'}</p>}
-    actions={<><Button onClick={close}>Not now</Button><Button variant="primary" icon="import" data-testid="downloadUpdate" onClick={() => { void window.desktop.downloadUpdate(); close() }}>Download</Button></>}>
+    actions={<><Button onClick={close}>Not now</Button><Button variant="primary" icon="import" data-testid="downloadUpdate" onClick={() => { void window.desktop.downloadUpdate(); close() }}>{here.linux ? 'Open its page' : 'Download'}</Button></>}>
     <Notes text={v.notes} /></Sheet>
 }

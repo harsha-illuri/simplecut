@@ -25,4 +25,4 @@ Read `docs/architecture.md` first, then `CONTRIBUTING.md` for the tests and `DES
 - Prefer proven open source tools to writing our own.
 - Changes come with tests. `uv run pytest -q` for the engine, `pnpm test` in `desktop/` for the app.
 - Words in the app are plain and short, for people who have never edited a video.
-- Windows is next. Keep paths, process handling and video encoding free of Mac assumptions where you can.
+- It runs on Mac, Windows and Linux. Keep paths, process handling and video encoding free of Mac assumptions where you can.

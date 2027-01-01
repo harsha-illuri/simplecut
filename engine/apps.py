@@ -24,16 +24,18 @@ TIMEOUT_S = 2.0
 LOAD_S = 300.0  # a big model from a slow disk
 ROOM = 65536  # tokens, as for the built-in AI: planning a long film sends a list of all its shots
 # What we know works, first what to suggest, and the least it may weigh on disk in GB: the small ones of a family miss too
-# much. Qwen3.5 9B comes first: it's good enough for most films, in half the time. A bigger one is offered beside it.
-GOOD = (("qwen-?3\\.5[:-]9b", 5), ("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4", 7))
+# much, and Gemma's (e4b) weigh as much as its larger ones. Qwen3.5 9B comes first: it's good enough for most films, in half the time. A bigger one is offered beside it.
+GOOD = (("qwen-?3\\.5[:-]9b", 5), ("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4(?![:-]e\\d)", 7))
 MOST = 0.75  # of the computer's memory, for the model itself
 APPS = {
     "ollama": {"name": "Ollama", "url": "http://127.0.0.1:11434"},
     "lmstudio": {"name": "LM Studio", "url": "http://127.0.0.1:1234"},
 }
 FOLDERS = {
-    "ollama": ["/Applications/Ollama.app", "~/Applications/Ollama.app", "%LOCALAPPDATA%/Programs/Ollama/ollama.exe"],
-    "lmstudio": ["/Applications/LM Studio.app", "~/Applications/LM Studio.app", "%LOCALAPPDATA%/Programs/LM Studio/LM Studio.exe"],
+    "ollama": ["/Applications/Ollama.app", "~/Applications/Ollama.app", "%LOCALAPPDATA%/Programs/Ollama/ollama.exe",
+               "/usr/local/bin/ollama", "/usr/bin/ollama", "/etc/systemd/system/ollama.service", "/usr/lib/systemd/system/ollama.service"],
+    "lmstudio": ["/Applications/LM Studio.app", "~/Applications/LM Studio.app", "%LOCALAPPDATA%/Programs/LM Studio/LM Studio.exe",
+                 "/usr/bin/lm-studio", "/opt/LM Studio/lm-studio", "~/.lmstudio/bin/lms"],
 }
 
 
@@ -84,7 +86,8 @@ def installed(app: str) -> bool:
         return False
     if app == "ollama" and shutil.which("ollama"):
         return True
-    return any(Path(os.path.expandvars(f)).expanduser().exists() for f in FOLDERS[app] if f.startswith("%") == WINDOWS and (MAC or WINDOWS))
+    return any(Path(os.path.expandvars(f)).expanduser().exists() for f in FOLDERS[app]
+               if f.startswith("%") == WINDOWS and ("Applications/" in f) == MAC)
 
 
 def look(app: str, url: str, transport: httpx.BaseTransport | None = None) -> dict | None:

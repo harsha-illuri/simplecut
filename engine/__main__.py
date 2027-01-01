@@ -10,7 +10,8 @@
     uv run python -m engine jobs                          list jobs
 
 Common options: --library DIR (default: library_dir in local.toml, or
-~/Library/Application Support/SimpleCut, on Windows %%LOCALAPPDATA%%\\SimpleCut), --config, --local-debug.
+~/Library/Application Support/SimpleCut, on Windows %%LOCALAPPDATA%%\\SimpleCut,
+on Linux ~/.local/share/SimpleCut), --config, --local-debug.
 Console output is aggregates only: counts, stages, timings.
 """
 

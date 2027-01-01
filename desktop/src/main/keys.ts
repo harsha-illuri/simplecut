@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, safeStorage } from 'electron'
 
-/** API keys, encrypted with a key only this user's account holds (the Mac's Keychain, Windows' DPAPI). Tests keep them
+/** API keys, encrypted with a key only this user's account holds (the Mac's Keychain, Windows' DPAPI, Linux's keyring). Tests keep them
  * in memory and never touch either. Windows never get to read one. */
 
 const memory = process.env.SIMPLECUT_TEST === '1' ? {} as Record<string, string> : null

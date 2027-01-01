@@ -2,7 +2,7 @@
 
 **Describe the film. SimpleCut edits it.**
 
-SimpleCut is an app for Mac and Windows that turns a folder of videos into a finished film with music. You say what you want in your own
+SimpleCut is an app for Mac, Windows and Linux that turns a folder of videos into a finished film with music. You say what you want in your own
 words. An AI that runs on your own computer watches every clip, picks the moments worth keeping, puts them in order and
 cuts them to a song. You don't need to know how to edit.
 
@@ -21,7 +21,7 @@ cuts them to a song. You don't need to know how to edit.
 ## What your computer needs
 
 - **A Mac** with Apple silicon (M1 or later), **16 GB of memory** and macOS 15 or later, or
-- **a PC** with 64-bit Windows 10 or 11, **16 GB of memory** and **a graphics card with 8 GB**.
+- **a PC** with 64-bit Windows 10 or 11, or Linux, **16 GB of memory** and **a graphics card with 8 GB**.
 
 With less, the app still opens, but the AI has to run on another computer. You also need about 10 GB of free space for the AI.
 
@@ -66,6 +66,34 @@ To check the download first, run `Get-FileHash` on it in PowerShell and compare 
 SimpleCut, use **Settings › Apps**. Your library and the AI stay in `%LOCALAPPDATA%\SimpleCut`, and your settings in
 `%APPDATA%\simplecut-desktop`, until you delete those folders.
 
+### Linux
+
+SimpleCut is new on Linux and has only been tested on one PC, with an NVIDIA card. Cards from AMD should work too. The AI can't
+use one from Intel yet.
+
+Paste this into a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/harsha-illuri/simplecut/main/install.sh | bash
+```
+
+It downloads SimpleCut and builds it on your computer, which takes a few minutes. Then open SimpleCut from your menu. If
+something is missing, such as ffmpeg, it tells you the command for Arch, Debian, Ubuntu or Fedora, and asks before it runs it.
+It needs about 750 MB of downloads, or 3.5 GB with an NVIDIA card, for a much faster analysis.
+
+To read the script before you run it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/harsha-illuri/simplecut/main/install.sh
+less install.sh
+bash install.sh
+```
+
+- **To update,** quit SimpleCut and run the same command again. SimpleCut tells you when there's a new version.
+- **To remove it,** run `bash install.sh --uninstall`, or the first command with `bash -s -- --uninstall` at its end instead of `bash`.
+- **Your library and the AI** are in `~/.local/share/SimpleCut`, and your settings in `~/.config/simplecut-desktop`. They stay
+  until you delete those folders.
+
 ### The AI
 
 SimpleCut suggests Qwen3.5 9B and downloads it for you. You can pause the download and carry on.
@@ -76,7 +104,7 @@ SimpleCut suggests Qwen3.5 9B and downloads it for you. You can pause the downlo
 | 48 GB or more | 24 GB graphics card, 48 GB of memory | Qwen3.6 35B, if you want it: a little better at choosing moments, but slower | 24 GB |
 | Less than 16 GB | Less than that | Connect another computer (below) | 1 GB |
 
-On a PC with a recent NVIDIA card, 2.1 GB more makes the rest of the analysis use the card too.
+On a Windows PC with a recent NVIDIA card, 2.1 GB more makes the rest of the analysis use the card too.
 
 **Titles painted for your film** are optional: 6.4 GB more, for a Mac with macOS 26 and 16 GB of memory, or a PC that runs the
 models above. Painting one takes a minute or two on an M5 Pro, while you go on editing. Without it, titles use the pictures
@@ -105,7 +133,7 @@ The first two have a switch in **Settings › Privacy**. There are no analytics.
 
 ## Good to know
 
-This is an early version, made and tested mostly on one Mac and one PC. It reads MP4, MOV, M4V, MTS and MKV, and saves MP4 from 720p
+This is an early version, made and tested mostly on one Mac and two PCs. It reads MP4, MOV, M4V, MTS and MKV, and saves MP4 from 720p
 to 4K. The AI makes mistakes: watch the first cut and change what's wrong.
 [Tell me what broke](https://github.com/harsha-illuri/simplecut/issues), but please don't attach private videos.
 
@@ -132,6 +160,8 @@ cd desktop && pnpm install
 pnpm dev      # run it
 pnpm dist     # build the .dmg, or on Windows the .exe, with Python and ffmpeg inside
 ```
+
+On Linux there's no package to build: `bash install.sh --from .` installs the copy you have.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the tests and the rules.
 

@@ -7,6 +7,10 @@ import { _electron, type ElectronApplication, expect, type Page } from '@playwri
 const desktop = join(import.meta.dirname, '..'), repo = join(desktop, '..')
 export const python = join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
 
+/** What tests start Electron with. On Linux, the screen that xvfb-run makes, even where the
+ * desktop has one of its own, and a processor that draws what that screen's graphics card would. */
+export const electronArgs = process.platform === 'linux' ? ['--ozone-platform=x11', '--enable-unsafe-swiftshader'] : []
+
 /** The real app and engine over a throwaway library and the synthetic fixtures: never real footage, machines or the internet. */
 export class Library {
   app!: ElectronApplication
@@ -28,7 +32,7 @@ export class Library {
   /** `welcome`: stay on the introduction an empty library opens with. */
   async launch({ welcome = false } = {}): Promise<Page> {
     const packed = process.env.SIMPLECUT_APP  // the program inside an installable app, which finds the engine by itself
-    this.app = await _electron.launch({ ...(packed ? { executablePath: packed, args: [] } : { args: ['.'] }), cwd: desktop, colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1',
+    this.app = await _electron.launch({ ...(packed ? { executablePath: packed, args: electronArgs } : { args: [...electronArgs, '.'] }), cwd: desktop, colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1',
       SIMPLECUT_USER_DATA: join(this.root, 'user'), ...(packed ? {} : { SIMPLECUT_ENGINE_DIR: repo }), SIMPLECUT_LIBRARY: this.library, SIMPLECUT_PORT: String(20000 + Math.floor(Math.random() * 29000)),
       SIMPLECUT_CONFIG: join(this.root, 'no-local.toml'), SIMPLECUT_ENDPOINT: 'a-machine-that-is-gone', SIMPLECUT_OPENVERSE_FAKE: '1', SIMPLECUT_UPDATES: this.updates, SIMPLECUT_MODELS_FAKE: '1', SIMPLECUT_LOCAL_APPS: JSON.stringify(this.apps), SIMPLECUT_MEMORY_FAKE: '32', SIMPLECUT_MODELS: join(this.root, 'models'), SIMPLECUT_UITEST_FOOTAGE: join(repo, 'tests/fixtures/media/trip') } as Record<string, string> })
     this.page = await this.app.firstWindow()

@@ -1,4 +1,4 @@
-"""What Windows and a Mac do differently: links to footage, replacing open files, other programs, the graphics card."""
+"""What Windows, a Mac and Linux do differently: links to footage, replacing open files, other programs, the graphics card."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from spike import links, models, system
 from spike.ingest import find_media
 
 windows = pytest.mark.skipif(not system.WINDOWS, reason="only Windows works this way")
+linux = pytest.mark.skipif(not system.LINUX, reason="only Linux works this way")
 
 
 def test_links_lead_to_files_and_folders(tmp_path):
@@ -89,7 +90,78 @@ def test_names_a_file_can_have():
         assert system.file_name('What? "Us" <3|*', "Film") == "What- -Us- -3-" and system.file_name("Aux", "Film") == "Aux -"
 
 
-@windows
+@linux
+@pytest.mark.parametrize("how", ["kill", "stop"])
+def test_an_ai_ends_with_the_engine_on_linux(how):
+    """However it ends; and not with the thread that asked for it."""
+    code = ("import sys, threading, time\nfrom spike.system import start_ai\n"
+            "def go(): print(start_ai([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True)\n"
+            "t = threading.Thread(target=go)\nt.start()\nt.join()\n"
+            "sys.stdin.read(1)")
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=Path(__file__).parents[1])
+    child = int(p.stdout.readline())
+    time.sleep(0.3)
+    assert system.alive(child)
+    p.kill() if how == "kill" else p.stdin.close()
+    p.wait(10)
+    p.stdout.close()
+    for _ in range(50):
+        if not system.alive(child):
+            return
+        time.sleep(0.1)
+    system.end(child)
+    pytest.fail("it kept running")
+
+
+@linux
+def test_linuxs_folders(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert system.data_dir() == tmp_path / ".local/share/SimpleCut" and system.movies_dir() == tmp_path / "Videos"
+    monkeypatch.setenv("XDG_DATA_HOME", "/data")
+    assert system.data_dir() == Path("/data/SimpleCut")
+    monkeypatch.setenv("XDG_DATA_HOME", "not/whole")
+    assert system.data_dir() == tmp_path / ".local/share/SimpleCut"
+    said = tmp_path / ".config/user-dirs.dirs"
+    said.parent.mkdir()
+    for line, where in (('XDG_VIDEOS_DIR="$HOME/Vidéos"', tmp_path / "Vidéos"), ('XDG_VIDEOS_DIR="/mnt/films"', Path("/mnt/films")),
+                        ('XDG_VIDEOS_DIR="$HOME/"', tmp_path / "Videos"), ('# XDG_VIDEOS_DIR="/old"', tmp_path / "Videos")):
+        said.write_text(f'XDG_MUSIC_DIR="$HOME/Music"\n{line}\n', encoding="utf-8")
+        assert system.movies_dir() == where
+
+
+@linux
+def test_what_linux_says_about_the_cards_and_the_battery(tmp_path, monkeypatch):
+    def says(path, text):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(f"{text}\n")
+    monkeypatch.setattr(system, "CARDS", tmp_path)
+    monkeypatch.setattr(system, "POWER", tmp_path / "power")
+    monkeypatch.setattr(system, "_nvidia_memory", lambda: [])
+    assert system.graphics_memory() == 0 and not system.on_battery()
+    says("card0/device/mem_info_vram_total", 512 * 2**20)
+    says("card1/device/mem_info_vram_total", 12 * 2**30)
+    assert system.graphics_memory() == 12 * 2**30 and system.nvidia_free() == 0
+    monkeypatch.setattr(system, "_nvidia_memory", lambda: [(16 * 2**30, 5), (8 * 2**30, 6)])
+    assert system.graphics_memory() == 16 * 2**30 and system.nvidia_free() == 5
+    says("power/mouse/scope", "Device")
+    says("power/mouse/status", "Discharging")
+    assert not system.on_battery()
+    says("power/BAT0/status", "Discharging")
+    assert system.on_battery()
+    says("power/AC/online", 1)
+    assert not system.on_battery()
+
+
+@linux
+def test_linux_counts_all_the_memory_there_is(monkeypatch):
+    for seen, whole in ((15.3, 16), (30.9, 32), (46.3, 48), (7.6, 8), (64, 64)):
+        monkeypatch.setattr(system.os, "sysconf", lambda what: 4096 if "SIZE" in what else int(seen * 2**30 / 4096))
+        assert system.memory() == whole * 2**30
+
+
+@pytest.mark.skipif(system.MAC, reason="a Mac's graphics share its memory")
 @pytest.mark.parametrize("ram, card, fit", [(16, 8188, 1), (32, 16303, 1), (64, 24564, 2), (48, 6144, 0), (8, 16303, 0), (64, 128, 0)])
 def test_a_pcs_graphics_memory_decides(monkeypatch, ram, card, fit):
     monkeypatch.setattr(system, "memory", lambda: ram * 2**30)

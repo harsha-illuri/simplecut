@@ -18,6 +18,10 @@ flowchart LR
 - **The AI** is llama.cpp's server, started when there's work and stopped five minutes after. It also listens on 127.0.0.1
   with its own key, and runs with `--offline`. Any OpenAI-compatible server can take its place.
 
+On a Mac and on Windows they come in one package with Python and ffmpeg. On Linux, `install.sh` builds the app from its source in
+`~/.local/share/simplecut-app`, with the system's ffmpeg, and PyTorch for the card or for the processor. What the three systems
+do differently is in `spike/system.py`.
+
 ## From footage to film
 
 1. **Previews** (`spike/ingest.py`). Every video gets a 720p copy with a steady frame rate. Recordings that a camera split

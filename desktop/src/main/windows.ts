@@ -19,6 +19,8 @@ function make(page: string, options: Electron.BrowserWindowConstructorOptions): 
     },
   })
   // Chromium on Windows draws a hidden window once a second, so there a test's window is shown, but can't be seen or pressed.
+  // On Linux it's the same, and nothing hides one that is shown: tests run on a screen of their own there (xvfb-run).
+  if (testing && process.platform === 'linux') window.showInactive()
   if (testing && process.platform === 'win32') { window.setOpacity(0); window.setIgnoreMouseEvents(true); window.setSkipTaskbar(true); window.showInactive() }
   // A window only ever shows the app. A song's page opens in the browser.
   window.webContents.setWindowOpenHandler(({ url }) => {

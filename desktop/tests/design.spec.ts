@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test'
+import { electronArgs } from './library'
 import axe from 'axe-core'
 // @ts-expect-error plain JavaScript, also run from the command line
 import { files, tokens } from '../scripts/design.mjs'
@@ -20,7 +21,7 @@ const errors: string[] = []
 const asked: string[] = []
 
 async function launch() {
-  app = await _electron.launch({ args: ['.'], colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1', SIMPLECUT_PAGE: 'gallery', SIMPLECUT_USER_DATA: userData } as Record<string, string> })
+  app = await _electron.launch({ args: [...electronArgs, '.'], colorScheme: null, env: { ...process.env, SIMPLECUT_TEST: '1', SIMPLECUT_PAGE: 'gallery', SIMPLECUT_USER_DATA: userData } as Record<string, string> })
   page = await app.firstWindow()
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))

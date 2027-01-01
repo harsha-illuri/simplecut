@@ -23,7 +23,12 @@ function fromMacApp(key: string): string | undefined {
 }
 
 /** The same as the engine's own (spike/system.py). */
-const defaultLibrary = () => join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.env.LOCALAPPDATA ?? app.getPath('appData'), 'SimpleCut')
+const defaultLibrary = () => join(process.platform === 'darwin' ? join(homedir(), 'Library/Application Support')
+  : process.platform === 'linux' ? process.env.XDG_DATA_HOME?.startsWith('/') ? process.env.XDG_DATA_HOME : join(homedir(), '.local/share')
+  : process.env.LOCALAPPDATA ?? app.getPath('appData'), 'SimpleCut')
+
+/** Put here by install.sh, which is how SimpleCut comes to Linux; run again, it updates it. */
+export const installed = process.platform === 'linux' && process.env.SIMPLECUT_INSTALLED === '1'
 
 /** The repo this app was built in, when it was. */
 function repo(): string {

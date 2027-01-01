@@ -546,7 +546,7 @@ class Runner:
             raise LibraryError("download one model at a time")
         for m in vision:
             if not llama.supported():
-                raise LibraryError("the built-in AI can't run on this PC" if WINDOWS else "the built-in AI needs a Mac with Apple silicon")
+                raise LibraryError("the built-in AI needs a Mac with Apple silicon" if MAC else "the built-in AI needs a PC with an Intel or AMD processor")
             if llama.memory() < m.memory:
                 raise LibraryError(f"{m.name} needs {llama.needs(m)}")
         if not self.lib.settings.get("allow_downloads"):
