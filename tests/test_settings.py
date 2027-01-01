@@ -16,7 +16,7 @@ from engine.library import Library
 from engine.machines import has_model
 from engine.settings import CHOICES, Settings, SettingsError, where
 from spike.config import Config, Endpoint
-from spike.system import WINDOWS
+from spike.system import MAC
 
 
 def free_port() -> int:
@@ -48,7 +48,7 @@ def test_machines_are_imported_from_local_toml_once_with_the_named_one_first(tmp
                              Endpoint("mac", "http://127.0.0.1:8080", model="q")], default_endpoint="desktop")
     s = Settings(tmp_path, base, first_machine="mac")
     assert [(m["id"], m["name"], m["where"]) for m in s.machines()] == [
-        ("mac", "This PC" if WINDOWS else "This Mac", "this_mac"), ("desktop", "Desktop", "home")]
+        ("mac", "This Mac" if MAC else "This PC", "this_mac"), ("desktop", "Desktop", "home")]
     s.remove_machine("mac")
     again = Settings(tmp_path, base, first_machine="mac")  # the file wins after the first import
     assert [m["id"] for m in again.machines()] == ["desktop"]
@@ -284,3 +284,15 @@ def test_the_app_opens_with_a_machine_that_is_gone(tmp_path):
     a.endpoint, a.cmd = "gone", "events"  # a command that names a machine still hears that it's wrong
     with pytest.raises(ConfigError):
         open_library(a)
+
+
+def test_linux_uses_an_nvidia_card_for_previews(tmp_path, monkeypatch):
+    from engine import settings
+    monkeypatch.setattr(settings, "LINUX", True)
+    monkeypatch.setattr(settings, "nvidia", lambda: (120, 1300))
+    s = Settings(tmp_path, Config())
+    assert s.config(Config()).proxy_encoder == "h264_nvenc"
+    s.update({"advanced": {"proxy_encoder": "libx264"}})
+    assert s.config(Config()).proxy_encoder == "libx264", "the person's choice"
+    monkeypatch.setattr(settings, "nvidia", lambda: None)
+    assert Settings(tmp_path / "other", Config()).config(Config()).proxy_encoder == "libx264"

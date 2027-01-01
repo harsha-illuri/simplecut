@@ -31,12 +31,12 @@ from spike.config import Config, load_config
 from spike.files import read_text, write_text
 from spike.ingest import MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
-from spike.system import WINDOWS, replace_file
+from spike.system import MAC, replace_file
 
 FPS = 30
-# The video chip reads the originals too. Not on Windows: there ffmpeg picks DXVA2, which now and then never finished,
-# and the processor needs only about a tenth longer even for 4K.
-DECODE = [] if WINDOWS else ["-hwaccel", "auto"]
+# A Mac's video chip reads the originals too. Not on a PC, where the processor needs little longer even for 4K: on Windows
+# ffmpeg picks DXVA2, which now and then never finished, and on Linux it fails when an AI has the card's memory.
+DECODE = ["-hwaccel", "auto"] if MAC else []
 AT_ONCE = 3  # clips cut at the same time: keeps the video chip busy; more gains little
 TV = "out_range=tv:out_color_matrix=bt709"  # older videos use other color numbers: convert, as ingest's proxies do
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"

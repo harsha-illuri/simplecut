@@ -83,6 +83,23 @@ def test_an_app_that_is_closed_or_missing(monkeypatch):
     assert [(a["name"], a["state"]) for a in apps.find(nobody)] == [("LM Studio", "closed")]
 
 
+@pytest.mark.skipif(not system.LINUX, reason="where Linux keeps programs")
+def test_finding_the_apps_on_linux(tmp_path, monkeypatch):
+    monkeypatch.undo()  # the real apps.installed
+    monkeypatch.delenv("SIMPLECUT_LOCAL_APPS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(apps, "FOLDERS", {k: [f for f in v if f[0] != "/"] for k, v in apps.FOLDERS.items()})
+    assert not apps.installed("ollama") and not apps.installed("lmstudio")
+    (tmp_path / "Applications/LM Studio.app").mkdir(parents=True)
+    assert not apps.installed("lmstudio"), "that's a Mac's"
+    for f in (tmp_path / "ollama", tmp_path / ".lmstudio/bin/lms"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
+        f.chmod(0o755)
+    assert apps.installed("ollama") and apps.installed("lmstudio")
+
+
 def test_lm_studio():
     def studio(req):
         if req.url.port != 1234:

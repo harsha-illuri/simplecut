@@ -32,8 +32,10 @@ APPS = {
     "lmstudio": {"name": "LM Studio", "url": "http://127.0.0.1:1234"},
 }
 FOLDERS = {
-    "ollama": ["/Applications/Ollama.app", "~/Applications/Ollama.app", "%LOCALAPPDATA%/Programs/Ollama/ollama.exe"],
-    "lmstudio": ["/Applications/LM Studio.app", "~/Applications/LM Studio.app", "%LOCALAPPDATA%/Programs/LM Studio/LM Studio.exe"],
+    "ollama": ["/Applications/Ollama.app", "~/Applications/Ollama.app", "%LOCALAPPDATA%/Programs/Ollama/ollama.exe",
+               "/usr/local/bin/ollama", "/usr/bin/ollama", "/etc/systemd/system/ollama.service", "/usr/lib/systemd/system/ollama.service"],
+    "lmstudio": ["/Applications/LM Studio.app", "~/Applications/LM Studio.app", "%LOCALAPPDATA%/Programs/LM Studio/LM Studio.exe",
+                 "/usr/bin/lm-studio", "/opt/LM Studio/lm-studio", "~/.lmstudio/bin/lms"],
 }
 
 
@@ -84,7 +86,8 @@ def installed(app: str) -> bool:
         return False
     if app == "ollama" and shutil.which("ollama"):
         return True
-    return any(Path(os.path.expandvars(f)).expanduser().exists() for f in FOLDERS[app] if f.startswith("%") == WINDOWS and (MAC or WINDOWS))
+    return any(Path(os.path.expandvars(f)).expanduser().exists() for f in FOLDERS[app]
+               if f.startswith("%") == WINDOWS and ("Applications/" in f) == MAC)
 
 
 def look(app: str, url: str, transport: httpx.BaseTransport | None = None) -> dict | None:

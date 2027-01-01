@@ -21,14 +21,14 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from spike.files import read_text, write_text, writing
 from spike import ff, links, logs
 from spike.config import Config, load_config
-from spike.system import WINDOWS, nvidia_free, replace_file
+from spike.system import MAC, nvidia_free, replace_file
 
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mts", ".mkv"}
 SKIP_EXTS = {".lrf", ".insv", ".thm"}  # previews and unstitched 360 files
@@ -523,7 +523,7 @@ class Card:
     A card that gets stuck isn't asked again."""
 
     def __init__(self, cfg: Config):
-        self.on = WINDOWS and cfg.proxy_encoder == "h264_nvenc"
+        self.on = not MAC and cfg.proxy_encoder == "h264_nvenc"
         self._lock = threading.Lock()
         self._begun: list[float] = []  # when the last ones began
 
@@ -545,7 +545,12 @@ class Card:
                 logs.warn("the graphics card got stuck on a preview; the processor makes the rest")
             except ff.FFmpegError:
                 logs.info("  the graphics card couldn't read a video; the processor makes its preview")
-        make_proxy(take, files, root, out, cfg, fps)
+        try:
+            make_proxy(take, files, root, out, cfg, fps)
+        except ff.FFmpegError:
+            if cfg.proxy_encoder != "h264_nvenc":
+                raise
+            make_proxy(take, files, root, out, replace(cfg, proxy_encoder="libx264"), fps)  # no NVIDIA card after all, or a busy one
 
 
 def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, cfg: Config, fps: int = 30, card: bool = False) -> None:

@@ -120,7 +120,7 @@ def test_the_processor_makes_what_the_card_cannot(monkeypatch, capsys):
             raise fails[take.id]
 
     monkeypatch.setattr(ingest_mod, "make_proxy", make)
-    monkeypatch.setattr(ingest_mod, "WINDOWS", True)
+    monkeypatch.setattr(ingest_mod, "MAC", False)
     monkeypatch.setattr(ingest_mod, "nvidia_free", lambda: 16 * 10**9)
     card = ingest_mod.Card(Config(proxy_encoder="h264_nvenc"))
     fails |= {"odd": ff.FFmpegError("no"), "stuck": ff.FFmpegStuck("slow")}
@@ -134,8 +134,26 @@ def test_the_processor_makes_what_the_card_cannot(monkeypatch, capsys):
         card.make(SimpleNamespace(id=t), {}, None, None, None, 30)
     assert asked == [("a", True), ("b", False)]
     assert not ingest_mod.Card(Config(proxy_encoder="libx264")).on
-    monkeypatch.setattr(ingest_mod, "WINDOWS", False)
+    monkeypatch.setattr(ingest_mod, "MAC", True)
     assert not ingest_mod.Card(Config(proxy_encoder="h264_nvenc")).on
+
+
+def test_without_a_working_card_the_processor_makes_previews(monkeypatch):
+    from spike.config import Config
+    asked = []
+
+    def make(take, files, root, out, cfg, fps, card=False):
+        asked.append(cfg.proxy_encoder)
+        if cfg.proxy_encoder != "libx264" or take.id == "broken":
+            raise ff.FFmpegError("no")
+
+    monkeypatch.setattr(ingest_mod, "make_proxy", make)
+    monkeypatch.setattr(ingest_mod, "nvidia_free", lambda: 0)
+    card = ingest_mod.Card(Config(proxy_encoder="h264_nvenc"))
+    card.make(SimpleNamespace(id="a"), {}, None, None, Config(proxy_encoder="h264_nvenc"), 30)
+    assert asked == ["h264_nvenc", "libx264"]
+    with pytest.raises(ff.FFmpegError):
+        card.make(SimpleNamespace(id="broken"), {}, None, None, Config(proxy_encoder="h264_nvenc"), 30)
 
 
 def test_a_stuck_ffmpeg_is_stopped():

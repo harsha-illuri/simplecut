@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from spike.system import WINDOWS, data_dir
+from spike.system import MAC, data_dir
 
 DEFAULT_CONFIG = Path("local.toml")
 CONFIG_ENV = "SIMPLECUT_CONFIG"
@@ -235,4 +235,4 @@ def downloads_allowed() -> bool:
 
 class DownloadBlocked(RuntimeError):
     def __init__(self, what: str):
-        super().__init__(f"Download blocked in Settings: the {what} model isn't on this {'PC' if WINDOWS else 'Mac'} yet")
+        super().__init__(f"Download blocked in Settings: the {what} model isn't on this {'Mac' if MAC else 'PC'} yet")

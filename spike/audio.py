@@ -44,7 +44,6 @@ from spike import ff, logs
 from spike.config import Config, load_config
 from spike.ingest import load_takes
 from spike.shots import load_segments
-from spike.system import WINDOWS
 
 AUDIO_VERSION = 3
 SR = 16000
@@ -150,7 +149,7 @@ class WhisperTranscriber:
         self.size = size
         self.languages = tuple(languages)
         # its libraries would find an NVIDIA card on Windows, and then miss the CUDA 12 files that are not in them
-        self.model = WhisperModel(str(ensure("speech", models_dir)) if size == "small" else size, device="cpu" if WINDOWS else "auto", compute_type="int8")
+        self.model = WhisperModel(str(ensure("speech", models_dir)) if size == "small" else size, device="cpu", compute_type="int8")
 
     @property
     def name(self) -> str:

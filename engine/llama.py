@@ -37,7 +37,7 @@ import httpx
 
 from spike import logs, models, system
 from spike.files import read_text, write_text
-from spike.system import MAC, WINDOWS, replace_file
+from spike.system import LINUX, MAC, WINDOWS, replace_file
 
 REPO = "ggml-org/llama.cpp"
 API = f"https://api.github.com/repos/{REPO}/releases"
@@ -68,16 +68,16 @@ class Running:
     model: str
 
 
-# Windows: Vulkan runs on any maker's graphics card, NVIDIA's too. On one of those, llama.cpp's CUDA build reads as fast
+# Windows and Linux: Vulkan runs on any maker's graphics card, NVIDIA's too. On one of those, llama.cpp's CUDA build reads as fast
 # and writes about a tenth faster, but is a download of 650 MB instead of 30.
-FILE = "bin-win-vulkan-x64.zip" if WINDOWS else "bin-macos-arm64.tar.gz"
+FILE = "bin-win-vulkan-x64.zip" if WINDOWS else "bin-ubuntu-vulkan-x64.tar.gz" if LINUX else "bin-macos-arm64.tar.gz"
 SERVER = "llama-server.exe" if WINDOWS else "llama-server"
 
 
 def memory() -> int:
     """The memory a model can have here, in bytes, counted as on a Mac, where programs and graphics share one. A PC's
     graphics card has its own and holds the model alone, so it needs half as much."""
-    if WINDOWS:
+    if not MAC:
         return min(system.memory(), 2 * _whole_gigabytes(system.graphics_memory()))
     return system.memory()
 
@@ -89,7 +89,7 @@ def _whole_gigabytes(n: int) -> int:
 
 def needs(m: models.Model) -> str:
     """The computer a model needs, in words."""
-    return f"a graphics card with {m.memory // 2**31} GB of memory" if WINDOWS else f"a computer with {m.memory // 2**30} GB of memory"
+    return f"a graphics card with {m.memory // 2**31} GB of memory" if not MAC else f"a computer with {m.memory // 2**30} GB of memory"
 
 
 def suggested(mem: int | None = None) -> models.Model | None:
@@ -100,7 +100,7 @@ def suggested(mem: int | None = None) -> models.Model | None:
 
 
 def supported() -> bool:
-    return MAC and platform.machine() == "arm64" or WINDOWS and platform.machine() == "AMD64"
+    return MAC and platform.machine() == "arm64" or not MAC and platform.machine() in ("AMD64", "x86_64")
 
 
 class Llama:
@@ -290,7 +290,7 @@ class Llama:
             env["PATH"] = os.pathsep.join([sys.base_prefix, env.get("PATH", "")])
         log = self.dir / "server.log"
         with log.open("wb") as out:
-            self._proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.dir)
+            self._proc = system.start_ai(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=self.dir)
         self._running, self._build = Running(f"http://127.0.0.1:{port}", key, model_id), build
         write_text(self.dir / "server.json", json.dumps({"pid": self._proc.pid, "engine": os.getpid()}))
         logs.info("built-in AI: starting %s on llama.cpp %s", model_id, build)

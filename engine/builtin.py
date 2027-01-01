@@ -4,7 +4,7 @@ is downloaded, and what went wrong last time."""
 from __future__ import annotations
 
 from spike import models
-from spike.system import WINDOWS
+from spike.system import MAC
 
 from engine import llama, painter
 from engine.settings import BUILTIN
@@ -23,10 +23,10 @@ def status(lib, runner) -> dict:
     helpers = [{"id": m.id, "bytes": m.size, "here": models.here(d, m), "downloaded": models.folder(d, m) is not None}
                for m in models.HELPERS]
     return {
-        "supported": llama.supported(), "graphics": WINDOWS, "memory": mem // 2 if WINDOWS else mem,  # on a PC, its graphics card's
+        "supported": llama.supported(), "graphics": not MAC, "memory": mem if MAC else mem // 2,  # on a PC, its graphics card's
          "suggested": best.id if best else None, "using": using,
         "vision": [{"id": m.id, "name": m.name, "note": m.note, "bytes": m.size, "here": models.here(d, m),
-                    "downloaded": models.folder(d, m) is not None, "memory": m.memory // 2 if WINDOWS else m.memory, "fits": llama.supported() and mem >= m.memory,
+                    "downloaded": models.folder(d, m) is not None, "memory": m.memory if MAC else m.memory // 2, "fits": llama.supported() and mem >= m.memory,
                     "license": m.license} for m in models.VISION],
         "helpers": helpers,
         # the painter: optional, with a download of its own

@@ -3,9 +3,8 @@
 Every file is pinned to one published version and checked against its SHA-256, so what arrives is what was tested.
 A download that stops (paused, closed lid, lost Wi-Fi) goes on where it was. Nothing is sent but the request.
 
-They live in ~/Library/Application Support/SimpleCut/models, on Windows in %LOCALAPPDATA%\\SimpleCut\\models
-($SIMPLECUT_MODELS moves it), not in Caches, which macOS
-may empty when the disk fills up.
+They live in ~/Library/Application Support/SimpleCut/models, on Windows in %LOCALAPPDATA%\\SimpleCut\\models, on
+Linux in ~/.local/share/SimpleCut/models ($SIMPLECUT_MODELS moves it), not in Caches, which macOS may empty when the disk fills up.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ import httpx
 
 from spike import logs
 from spike.config import DownloadBlocked, default_models_dir, downloads_allowed
-from spike.system import WINDOWS, nvidia, replace_file
+from spike.system import LINUX, MAC, WINDOWS, nvidia, replace_file
 
 Tick = Callable[[int], None]  # bytes that just arrived; may raise logs.Stopped
 CHUNK = 1 << 20
@@ -93,12 +92,12 @@ HELPERS = (
 
 # PyTorch made for NVIDIA cards does the analysis about twenty times faster. It is too big to come with the app, so only
 # PCs with such a card get it: from the RTX 20 and GTX 16 series on, with a driver for CUDA 13. The version is the one
-# uv.lock has; a test compares them.
+# uv.lock has; a test compares them. On Linux, install.sh chooses a PyTorch for the card instead.
 NVIDIA = Model("nvidia", "Faster analysis on NVIDIA cards (PyTorch)", "download.pytorch.org", "BSD-3-Clause, NVIDIA CUDA EULA", (
     File("torch-2.15.0+cu132-cp312-cp312-win_amd64.whl",
          "https://download.pytorch.org/whl/cu132/torch-2.15.0%2Bcu132-cp312-cp312-win_amd64.whl",
          2108273925, "14424b1514fc10a8a2352710234869c9af86a9223b582c3767b7512ec038f979"),), unpack=True)
-if (card := nvidia()) and card[0] >= 75 and card[1] >= 1300:
+if WINDOWS and (card := nvidia()) and card[0] >= 75 and card[1] >= 1300:
     HELPERS += (NVIDIA,)
 
 # The model that looks at the footage and plans films, for the llama.cpp server inside SimpleCut. Smallest first.
@@ -131,6 +130,7 @@ PAINTER = Model("painter", "Titles AI (Z-Image Turbo)", "huggingface.co", "Apach
     File("RealESRGAN_x4plus_anime_6B.pth", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
          17938799, "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"),
     File("program.zip", f"{_SD}win-vulkan-x64.zip", 23999917, "8deed846e8ca3d3aff009f64bbde37b23719b9484e8fd091382640bfecce694a") if WINDOWS else
+    File("program.zip", f"{_SD}Linux-Ubuntu-24.04-x86_64-vulkan.zip", 40653433, "62a5d3f3913ec80cda499c2d2bd52e6d2e49eff6aa021dfbb2a5aa2bb8193d61") if LINUX else
     File("program.zip", f"{_SD}Darwin-macOS-26.7.3-arm64.zip", 49982121, "102e391f5a3cebfba1c31aa78d00bf3f26a6f5fcb013e5100797234af396a904")),
     memory=16 * 2**30)
 
@@ -151,7 +151,7 @@ def _hub(repo: str) -> Path:
 
 def _earlier(model_id: str) -> tuple[Path, Path] | None:
     """Where earlier versions of SimpleCut, or the libraries themselves, put a model: (its folder, what to delete)."""
-    if model_id == "faces":
+    if model_id == "faces" and MAC:
         d = Path("~/Library/Caches/SimpleCut/models").expanduser()
         return d, d
     if model_id == "beats":

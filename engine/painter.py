@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-from spike import logs, models
+from spike import logs, models, system
 from spike.system import MAC, WINDOWS, nvidia_free, replace_file
 
 from engine import llama, openings
@@ -61,7 +61,7 @@ def _pretend() -> bool:
 
 
 def supported() -> bool:
-    return _pretend() or llama.supported() and (WINDOWS or int(platform.mac_ver()[0].split(".")[0] or 0) >= OLDEST_MACOS)
+    return _pretend() or llama.supported() and (not MAC or int(platform.mac_ver()[0].split(".")[0] or 0) >= OLDEST_MACOS)
 
 
 def fits() -> bool:
@@ -87,7 +87,7 @@ def program(d: Path) -> Path:
     exe = next(home.rglob("sd-cli.exe" if WINDOWS else "sd-cli"), None)
     if exe is None:
         raise PaintError("the painter's program is missing from its download")
-    if MAC:
+    if not WINDOWS:
         exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
     return exe
 
@@ -99,7 +99,7 @@ def _run(exe: Path, args: list[str], tick: Callable[[], None]) -> None:
         env["PATH"] = os.pathsep.join([sys.base_prefix, env.get("PATH", "")])
         env["GGML_VK_DISABLE_COOPMAT2"] = "1"  # with it, most pictures came out all white on an RTX 5080; it's no faster
     with tempfile.TemporaryFile() as out:
-        p, t0 = subprocess.Popen([str(exe), *args], stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=exe.parent), time.monotonic()
+        p, t0 = system.start_ai([str(exe), *args], stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, cwd=exe.parent), time.monotonic()
         try:
             while p.poll() is None:
                 tick()
@@ -146,7 +146,7 @@ def draw(models_dir: Path, scene: dict, seed: int, out: Path, tick: Callable[...
     wait_for_room(tick)
     _run(exe, ["--diffusion-model", paint, "--llm", reads, "--vae", picture, "--diffusion-fa", "--cfg-scale", "1", "--steps", str(STEPS),
                "-W", str(W), "-H", str(H), "--seed", str(seed), "--disable-image-metadata", "-p", words(scene), "-o", str(small),
-               *(["--max-vram", str(CARD_GB)] if WINDOWS else [])], tick)
+               *(["--max-vram", str(CARD_GB)] if not MAC else [])], tick)
     if not small.exists():
         raise PaintError("the painter made no picture")
     try:
