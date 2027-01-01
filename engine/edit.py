@@ -15,6 +15,8 @@ Operations, as {"op": name, ...}; chapter and index count from 0:
   move        chapter, index, to_index[, to_chapter]   to_index -1 is the end
   length      chapter, seconds            make a chapter about this many seconds longer (+) or shorter (-)
   add_must_have  item                     put a missing must-have (1-based) into the chapter of its day
+  skip_must_have item                     leave a must-have out of this film on purpose
+  add            chapter, shot, index?    put an unused shot into a chapter, in shooting order unless index says where
   add_marker  marker                      put a marked moment in (engine/markers.py): always in the film
   skip_marker marker                      leave a marked moment out of this film (kept in plan["marker_skips"])
   unskip_marker  marker                   bring a skipped marked moment back
@@ -46,7 +48,6 @@ replace refuse them, a trim may not uncover the moment, and removing one skips i
 from __future__ import annotations
 
 import json
-import re
 import shutil
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -61,11 +62,12 @@ from spike.audio import load_audio
 from spike.describe import load_catalog
 from spike.ff import FFmpegError
 from spike.plan import (MAX_CLIP_S, MIN_CLIP_S, TIME_EPS, Spec, covered, default_span, film_seconds,
-                        link_windows, lively, overlaps, reach, resolve, shooting_order, span_of, strong, top_up,
+                        link_windows, lively, must_name, must_shots, overlaps, reach, resolve, shooting_order, span_of, strong, top_up,
                         validate)
 from spike.shots import load_segments
 
 HISTORY_KEEP = 50
+NEAR_S = 30.0  # another part of the same recording this close by still shows a must-have
 # What the person did to this footage; a title belongs to the place. "inherits": it had its recording's color and framing.
 ITS_OWN = ("color", "frame", "speed", "steady", "inherits")
 SPEEDS = (0.1, 8)
@@ -84,6 +86,7 @@ class Cut:
     spec: Spec
     marks: list = field(default_factory=list)  # the project's markers (engine/markers.py)
     _moments: list[dict] | None = None
+    unwanted: set = field(default_factory=set)  # shots of what the description says to leave out
 
     @classmethod
     def load(cls, project_dir: Path, spec: Spec) -> "Cut":
@@ -99,7 +102,7 @@ class Cut:
         if (project_dir / "shots.jsonl").exists():
             link_windows(catalog, {sg.id: sg.shot_index for sg in load_segments(project_dir, include_junk=True)})
         plan = json.loads(read_text(project_dir / "plan.json"))
-        return cls(project_dir, plan, {r["id"]: r for r in catalog}, spec, marks)
+        return cls(project_dir, plan, {r["id"]: r for r in catalog}, spec, marks, unwanted=set(wishes_of(project_dir).get("leave_out", {}).get("shots", [])))
 
     # --- helpers ---------------------------------------------------------------
 
@@ -383,7 +386,8 @@ class Cut:
         return round(sl["in"] + t - a, 2)
 
     def _lengthen(self, ci: int, ch: dict, now: float, target: float) -> None:
-        taken = [s for s, _ in self.spans()]
+        # never what the description leaves out: a longer chapter isn't a reason to bring it back
+        taken = [s for s, _ in self.spans()] + [(r["take"], r["start"], r["end"]) for i, r in self.by_id.items() if i in self.unwanted]
         before = len(ch["slots"])
         # top_up fills to 95% of its target
         ch["slots"] = top_up(ch["slots"], self.by_id, taken, target / 0.95, 0.0, self.chapter_days(ci) or None,
@@ -391,12 +395,56 @@ class Cut:
         if len(ch["slots"]) == before:
             raise EditError("there is no more strong, unused footage from this chapter's days")
 
-    def add_must_have(self, item: int) -> None:
+    def add(self, chapter: int, shot: str, index: int | None = None) -> None:
+        """An unused shot into a chapter: where `index` says, else where it belongs in time."""
+        if not 0 <= chapter < len(self.plan["chapters"]):
+            raise EditError("that chapter is not in the cut")
+        if shot not in self.by_id:
+            raise EditError(f"shot {shot} is not in this project")
+        shot, a, b = self.clip_for(shot)
+        a, b = self.check_span(shot, a, b)
+        sl = {"role": "moment", "shot": shot, "in": a, "out": b, "reason": "added for you", "alternates": [], "edited": True}
+        ch = self.plan["chapters"][chapter]
+        if index is None:
+            # before the first clip filmed later: the order of the others may have been changed on purpose
+            when = lambda s: ((self.by_id[s["shot"]].get("time") or ""), self.by_id[s["shot"]]["start"] + s["in"]) if s["shot"] in self.by_id else ("", 0.0)
+            index = next((i for i, s in enumerate(ch["slots"]) if when(s) > when(sl)), len(ch["slots"]))
+        ch["slots"].insert(len(ch["slots"]) if index < 0 else index, sl)
+
+    # --- must-haves ---------------------------------------------------------------------
+
+    def must_skips(self) -> list[str]:
+        """Must-haves left out on purpose, by name: their numbers change with the story."""
+        return self.plan.setdefault("must_skips", [])
+
+    def _must(self, item: int) -> str:
         if not 1 <= item <= len(self.spec.must_include):
             raise EditError("that must-have is not in the story")
-        text = self.spec.must_include[item - 1]
-        m = re.search(r"\(shots? ([^)]*)\)", text)
-        shots = [s.strip() for s in m.group(1).split(",")] if m else []
+        return self.spec.must_include[item - 1]
+
+    def skip_must_have(self, item: int) -> None:
+        name = must_name(self._must(item))
+        if name not in self.must_skips():
+            self.must_skips().append(name)
+
+    def covered_items(self) -> dict[int, str]:
+        """Each must-have the film shows, and the shot that shows it. When the clip that showed it was exchanged for another
+        part of the same recording close by, that part shows it now."""
+        used, out = self.used(), {}
+        before = {c["item"]: c["shot"] for c in self.plan.get("must_include_coverage", [])}
+        for item, text in enumerate(self.spec.must_include, 1):
+            was = self.by_id.get(before.get(item, ""))
+            near = [] if was is None else sorted(
+                (abs(r["start"] - was["start"]), r["id"]) for r in (self.by_id[s] for s in used if s in self.by_id)
+                if r["take"] == was["take"] and max(r["start"] - was["end"], was["start"] - r["end"]) <= NEAR_S)
+            shot = next((s for s in [before.get(item), *must_shots(text)] if s in used), None) or (near[0][1] if near else None)
+            if shot:
+                out[item] = shot
+        return out
+
+    def add_must_have(self, item: int) -> None:
+        text = self._must(item)
+        shots = must_shots(text)
         used = self.used()
         for shot in shots:
             rec = self.by_id.get(shot)
@@ -415,6 +463,7 @@ class Cut:
                                                          "alternates": [], "edited": True}], self.by_id)
             cov = [c for c in self.plan.get("must_include_coverage", []) if c["item"] != item]
             self.plan["must_include_coverage"] = sorted(cov + [{"item": item, "shot": shot}], key=lambda c: c["item"])
+            self.plan["must_skips"] = [n for n in self.must_skips() if n != must_name(text)]
             return
         raise EditError("none of that must-have's shots is free to add")
 
@@ -843,8 +892,7 @@ class Cut:
     def finish(self, history: bool = True) -> dict:
         """Prune stale coverage, re-resolve times, refresh meta, keep history, write."""
         self.retag()
-        used = self.used()
-        self.plan["must_include_coverage"] = [c for c in self.plan.get("must_include_coverage", []) if c["shot"] in used]
+        self.plan["must_include_coverage"] = [{"item": i, "shot": s} for i, s in self.covered_items().items()]
         for ch in self.plan["chapters"]:
             for sl in ch["slots"]:
                 sl.setdefault("alternates", [])
@@ -863,12 +911,13 @@ class Cut:
 
 
 def place_in_new_cut(project_dir: Path, spec: Spec, skips: list[str], auto_color: bool = False,
-                     recordings: dict | None = None) -> dict:
+                     recordings: dict | None = None, must_skips: list[str] = ()) -> dict:
     """Right after the planner wrote a new plan.json: keep the film's skipped marked moments skipped, and put every
     other marked moment in. Recordings keep the color and framing they were given. Part of the same undo step as the new cut."""
     cut = Cut.load(project_dir, spec)
     known = {m["id"] for m in cut.marks}
     cut.plan["marker_skips"] = [m for m in skips if m in known]
+    cut.plan["must_skips"] = [n for n in must_skips if n in map(must_name, spec.must_include)]
     cut.plan["auto_color"] = auto_color
     cut.plan["recordings"] = recordings or {}
     failed = cut.place_markers()
@@ -895,6 +944,12 @@ def marker_states(project_dir: Path, spec: Spec, marks: list[dict]) -> list[dict
                  else "missing" if m["id"] in missing else "in_cut")
         out.append({**m, "state": state, "clip": clip})
     return out
+
+
+def wishes_of(project_dir: Path) -> dict:
+    """What the description asks for outright, as the last story or cut read it (spike/wishes.py)."""
+    f = project_dir / "wishes.json"
+    return json.loads(read_text(f)).get("wishes", {}) if f.exists() else {}
 
 
 def _ord(day: str) -> int:
@@ -955,7 +1010,7 @@ def undo(project_dir: Path) -> dict:
 
 
 OPS = {"swap", "replace", "trim", "remove", "lock", "move", "length", "add_must_have", "add_marker", "skip_marker",
-       "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color",
+       "skip_must_have", "add", "unskip_marker", "forget_marker", "unmark", "place_markers", "color", "adjust", "auto_color", "copy_color",
        "recording", "put_back", "frame", "speed", "steady", "title", "titles", "cards"}
 
 
@@ -969,15 +1024,18 @@ def apply(project_dir: Path, spec: Spec, op: dict) -> dict:
     if name not in OPS:
         raise EditError(f"unknown edit {name!r}")
     cut = Cut.load(project_dir, spec)
+    had = cut.covered_items()
     args = {k: v for k, v in op.items() if k != "op"}
     try:
         getattr(cut, name)(**args)
     except TypeError:
         raise EditError(f"{name} needs: {_signature(name)}") from None
+    for item in had.keys() - cut.covered_items().keys():  # someone took it out themselves, so it isn't "missing"
+        cut.skip_must_have(item)
     return cut.finish()
 
 
-def apply_many(project_dir: Path, spec: Spec, ops: list[dict]) -> tuple[dict, list[str]]:
+def apply_many(project_dir: Path, spec: Spec, ops: list[dict], history: bool = True) -> tuple[dict, list[str]]:
     """Apply several operations as one change (one undo step); skip the ones that fail. Every chapter and index
     refers to the cut as it was before the change (that is how a model reads a listing), so removing clip 3
     doesn't shift what "clip 5" means. Fields an operation doesn't take are ignored. Returns the plan and why
@@ -1007,14 +1065,17 @@ def apply_many(project_dir: Path, spec: Spec, ops: list[dict]) -> tuple[dict, li
                 args["chapter"], args["index"] = cut.where(target)
                 if name == "trim":
                     args["by_hand"] = False  # these come from the model, which can't hear the footage
-            elif args.get("chapter") is not None and name in ("length", "adjust"):
+            elif args.get("chapter") is not None and name in ("length", "adjust", "add"):
                 if not 0 <= args["chapter"] < len(chapters):
                     raise EditError("that chapter is not in the cut")
                 args["chapter"] = cut.plan["chapters"].index(chapters[args["chapter"]])
+            had = cut.covered_items() if name == "remove" else {}
             getattr(cut, name)(**args)
+            for item in had.keys() - cut.covered_items().keys():  # taking it out was the request; losing it to a swap wasn't
+                cut.skip_must_have(item)
         except (EditError, TypeError) as e:
             skipped.append(f"{name}: {e if isinstance(e, EditError) else 'bad arguments'}")
-    return cut.finish(), skipped
+    return cut.finish(history), skipped
 
 
 def _signature(name: str) -> str:
@@ -1033,7 +1094,7 @@ def candidates(project_dir: Path, spec: Spec, chapter: int, index: int, n: int =
     focus = here["desc"]["focus"] if here else None
     when = here.get("time") or "" if here else ""
     pool = [r for r in cut.by_id.values() if r["id"] != sl["shot"] and r["desc"]["usable"]
-            and r["duration"] >= mo.GOOD_CLIP_S and not cut.shown(r)]
+            and r["duration"] >= mo.GOOD_CLIP_S and not cut.shown(r) and r["id"] not in cut.unwanted]
 
     def key(r):
         same_day = (r.get("time") or "")[:10] == day

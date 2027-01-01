@@ -199,15 +199,27 @@ test('editing the cut', async () => {
   await first.dblclick()
   await expect(page.getByText('Kids run along the beach').first()).toBeVisible()
 
-  // swap to the other shot: the must-have it covered is missing, and adding it brings it back
+  // swap to another part of the same recording: the must-have it showed is still there
   await id('swap-0').click()
   await page.keyboard.press('Escape')
   await expect(second).toBeVisible()
-  await id('addMustHave-1').click()
-  await expect(first).toBeVisible()
-  await expect(id('addMustHave-1')).toBeHidden()
+  await expect(id('leftOut')).toBeHidden()
 
-  // undo twice: back to the seeded cut
+  // take it out: nobody is told it's missing, and it can come back
+  await second.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await expect(second).toBeHidden()
+  await expect(id('leftOut')).toContainText('1 must-have left out')
+  await expect(id('addMustHave-1')).toBeHidden()
+  await shot(page, 'must-have-left-out')
+  await id('bringBackMust').click()
+  await page.getByRole('menuitem').first().click()
+  await expect(first).toBeVisible()
+  await expect(id('leftOut')).toBeHidden()
+
+  // undo three times: back to the seeded cut
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(first).toBeHidden()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(first).toBeHidden()
   await page.keyboard.press('ControlOrMeta+z')

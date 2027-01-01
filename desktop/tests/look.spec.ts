@@ -437,6 +437,7 @@ test('a film with a description makes itself: the story, then the cut, which ope
     asked.push(name)
     if (name === 'wishes') return { leave_out: [], about: [], open_on: [], end_on: [] }
     if (name === 'story') { expect(all).toContain('The run on the beach'); return { title: 'The beach', chapters: [{ name: 'The beach', days, hint: '' }], must_haves: [], tone: 'calm', shape: 'chronological', minutes: { min: 7, max: 10 } } }
+    if (name === 'change') return { message: 'Added ten whales.', ops: [{ op: 'remove', chapter: 0, index: 1 }] }
     if (name === 'outline') return { title: 'The beach', chapters: [{ name: 'The beach', days, seconds: 20, place_seconds: 0, idea: '' }] }
     if (name === 'chapter') return { slots: [...new Set(all.match(/T00\d\.\d\d[a-z]/g))].slice(0, 3).map((moment) => ({ role: 'interaction', moment, reason: 'the run', alternates: [] })), must_include_coverage: [] }
     return {}
@@ -452,6 +453,30 @@ test('a film with a description makes itself: the story, then the cut, which ope
     expect(asked.slice(0, 4)).toEqual(['wishes', 'story', 'outline', 'chapter'])
     await id('page-story').click()
     await expect(id('storyTotals')).toContainText('as long as it needs')  // not the length the model made up
+
+    // other words, and the film is made again
+    asked.length = 0
+    await id('editDescription').click()
+    await expect(id('editBrief')).toHaveValue('The run on the beach')
+    await id('editBrief').fill('The run on the beach, and the reef')
+    await shot('edit-description')
+    await id('makeFilmAgain').click()
+    await expect(id('editBrief')).toBeHidden()
+    await expect.poll(() => asked.slice(0, 4), { timeout: 60_000 }).toEqual(['wishes', 'story', 'outline', 'chapter'])
+    await expect(id('makeCut')).toBeEnabled({ timeout: 60_000 })
+    await expect(id('storyBriefNow')).toHaveText('The run on the beach, and the reef')
+    // or the questions first, from the start
+    await id('editDescription').click()
+    await id('askAgain').click()
+    await expect(id('question-balance').or(id('question-chapters')).first()).toBeVisible({ timeout: 60_000 })
+
+    // the person is told what changed, whatever the AI says about it
+    await id('page-cut').click()
+    await id('changeField').fill('a shorter film')
+    await id('sendChange').click()
+    await expect(id('changeMessage')).toContainText('1 clip was taken out', { timeout: 30_000 })
+    await expect(id('changeMessage')).not.toContainText('whales')
+    await shot('change-told')
   })
 })
 

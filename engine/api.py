@@ -17,6 +17,7 @@ granted); the Host check defeats DNS rebinding.
     GET    /projects                    POST /projects {title, events, brief, min_minutes, max_minutes, auto?}
     GET    /projects/{id}               PATCH /projects/{id}  DELETE /projects/{id}
     POST   /projects/{id}/make          do everything up to the cut: analyze, story, cut. DELETE: stop, and leave it to the person
+    POST   /projects/{id}/make-again    a new story and cut from a description that changed
     POST   /projects/{id}/story         queue the story proposal (the opening questions)
     GET    /projects/{id}/story         proposal, questions, answers, spec
     PUT    /projects/{id}/story/answers {answers}: applied in code, no model call
@@ -626,6 +627,10 @@ def create_app(lib: Library, runner: Runner, token: str) -> FastAPI:
     @app.post("/projects/{pid}/make", dependencies=deps)
     def make_film(pid: str):
         return call(runner.make, pid)
+
+    @app.post("/projects/{pid}/make-again", dependencies=deps)
+    def make_again(pid: str):
+        return call(runner.make_again, pid)
 
     @app.delete("/projects/{pid}/make", dependencies=deps)
     def stop_making(pid: str):

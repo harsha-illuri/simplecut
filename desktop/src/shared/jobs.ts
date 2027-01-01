@@ -25,12 +25,19 @@ export function doing(job: Job, name: string): string {
 /** The download of what paints title pictures, which goes on beside everything else. */
 export const isPainter = (job: Job): boolean => job.options?.models?.[0] === 'painter'
 
+/** How much of an analysis each stage is, roughly: watching the footage is nearly all of it. Others count the same. */
+const SHARE: Record<string, number> = { ingest: 12, shots: 3, audio: 5, faces: 2, describe: 78 }
+const share = (name: string): number => SHARE[name] ?? 10
+
+/** Seconds until an analysis is done, when there's a way to know. */
+export const secondsLeft = (job?: Job | null): number | null => job?.state === 'running' ? job.stages.find((s) => s.state === 'running')?.left ?? null : null
+
 /** 0 to 1: finished stages count whole, the running one by its share. A stage that finished without counting
  *  anything was only a check (an export first looks for deleted previews), so it isn't part of the work. */
 export function fraction(job: Job): number {
   const work = job.stages.filter((s) => s.state !== 'done' || s.total)
   if (!work.length) return job.stages.length ? 1 : 0
-  return work.reduce((sum, s) => sum + (s.state === 'done' ? 1 : s.state === 'running' && s.total ? (s.done ?? 0) / s.total : 0), 0) / work.length
+  return work.reduce((sum, s) => sum + share(s.name) * (s.state === 'done' ? 1 : s.state === 'running' && s.total ? (s.done ?? 0) / s.total : 0), 0) / work.reduce((sum, s) => sum + share(s.name), 0)
 }
 
 /** What went wrong, without the Python error's type name. */

@@ -144,7 +144,7 @@ function Cut({ project: p, plan, onNote }: { project: Project; plan: Plan; onNot
             <Button variant="danger" icon="trash" disabled={busy || (at.clip.locked && !marked(at.clip))} title={at.clip.locked && !marked(at.clip) ? 'Unlock it first' : undefined} data-testid="removeClip" onClick={() => remove(at)}>Remove from film</Button></div></div></>
       : <><div className="cut-board"><View /><div className="scroll stack board" data-testid="storyboard"><Notices {...shared} onBusy={setBusy} />
         {plan.chapters.map((c, i) => <Chapter key={i} {...shared} name={c.name} chapter={i} menu={menu} />)}</div><ChangeBox project={p} /></div>
-        <aside className="cut-rest side-scroll"><OpenWith {...shared} /><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /><LastChange project={p} onUndo={undo} /></aside></>}
+        <aside className="cut-rest side-scroll"><LastChange project={p} onUndo={undo} /><OpenWith {...shared} /><EditClip {...shared} /><Balance {...shared} /><Whole {...shared} /></aside></>}
   </main>
 }
 
@@ -241,18 +241,20 @@ function Notices({ project: p, plan, edit, choose, busy, onBusy }: Shared & { on
     {done && <Notice kind="success" data-testid="markerNotice" actions={<Button size="sm" onClick={() => filmNotice.set(null)}>OK</Button>}>{done}</Notice>}
     {missing.map((m) => <Notice key={m.id} kind="warning" actions={<><Button size="sm" data-testid={`addMarked-${m.id}`} onClick={() => change(m, 'add')}>Add it</Button><Button size="sm" variant="ghost" data-testid={`skipMarked-${m.id}`} onClick={() => change(m, 'skip')}>Skip in this film</Button></>}>{markerSubject(m)} isn't in the cut</Notice>)}
     {!!skipped.length && <Notice actions={<Button size="sm" data-testid="bringBackMarked" {...menuButton('Bring back', skipped.map((m) => ({ label: m.note || 'Marked moment', onSelect: () => change(m, 'back') })))}>Bring back</Button>}>You skipped {skipped.length === 1 ? markerLabel(skipped[0]!) : `${skipped.length} marked moments`} in this film</Notice>}
-    {must.map((n) => <Notice key={n} kind="warning" actions={<Button size="sm" disabled={busy} data-testid={`addMustHave-${n}`} onClick={() => edit({ op: 'add_must_have', item: n })}>Add it</Button>}>Must-have “{story?.spec.must_include[n - 1]?.split(' (shots')[0] ?? `#${n}`}” is missing</Notice>)}
+    {must.map((n) => <Notice key={n} kind="warning" actions={<><Button size="sm" disabled={busy} data-testid={`addMustHave-${n}`} onClick={() => edit({ op: 'add_must_have', item: n })}>Add it</Button><Button size="sm" variant="ghost" disabled={busy} data-testid={`skipMustHave-${n}`} onClick={() => edit({ op: 'skip_must_have', item: n })}>Leave it out</Button></>}>Must-have “{story?.spec.must_include[n - 1]?.split(' (shots')[0] ?? `#${n}`}” is missing</Notice>)}
     {others.map((x) => <Notice key={x} kind="warning" actions={<Button size="sm" onClick={() => accepted.set((a) => [...a, x])}>Accept</Button>}>{plainProblem(x)}</Notice>)}
   </>
 }
 
-function Balance({ project: p, plan, clips }: Shared) {
+function Balance({ project: p, plan, clips, edit, busy }: Shared) {
   const runtime = useTimeline(p)?.runtime_s ?? plan.meta.runtime_s
   const story = useData<Story | null>(`projects/${p.id}/story`), places = Math.round(plan.meta.places_share * 100), q = story?.questions.find((x) => x.id === 'balance')
+  const names = story?.spec.must_include.map((m) => m.split(' (shot')[0]!) ?? [], left = (plan.must_skips ?? []).flatMap((m) => { const i = names.indexOf(m); return i < 0 || plan.must_include_coverage?.some((c) => c.item === i + 1) ? [] : [{ label: capital(m), item: i + 1 }] })
   const aim = q && String(story!.answers['balance'] ?? q.default)
   return <Panel><SplitBar people={100 - places} />
     <p className="note quiet" data-testid="planSummary">{plural(clips.length, 'clip')} · {timecode(runtime)} · places {places}%</p>
-    {aim && <div className="row between nowrap"><span className="muted">Asked for {aim.replace(/^./, (c) => c.toLowerCase())}</span><Button size="sm" title="Change the answer in the story, then cut again" onClick={() => go({ page: 'story' })}>Change</Button></div>}</Panel>
+    {aim && <div className="row between nowrap"><span className="muted">Asked for {aim.replace(/^./, (c) => c.toLowerCase())}</span><Button size="sm" title="Change the answer in the story, then cut again" onClick={() => go({ page: 'story' })}>Change</Button></div>}
+    {!!left.length && <div className="row between nowrap" data-testid="leftOut"><span className="muted">{plural(left.length, 'must-have')} left out</span><Button size="sm" disabled={busy} title={left.map((m) => m.label).join(', ')} data-testid="bringBackMust" {...menuButton('Bring back', left.map((m) => ({ label: m.label, onSelect: () => void edit({ op: 'add_must_have', item: m.item }) })))}>Bring back</Button></div>}</Panel>
 }
 
 /** Titles the AI thought of for the start of the film. */
@@ -280,10 +282,10 @@ function Whole(shared: Shared) {
 
 function LastChange({ project: p, onUndo }: { project: Project; onUndo: () => void }) {
   const last = useData<ChangeRecord | null>(`projects/${p.id}/change`), job = useProjectJob(p, 'change')
-  if (isActive(job) || job?.state === 'failed' || !last) return null
-  const skipped = last.skipped.length ? ` · ${last.skipped.length} couldn't be made` : ''
-  return <Panel proposal icon="suggest" title={last.applied ? 'Edits applied' : 'Nothing changed'} actions={!!last.applied && <Button disabled={!p.undo_steps} data-testid="undoChange" onClick={onUndo}>Undo</Button>}>
-    <p>“{last.instruction}”</p><p className="muted" data-testid="changeMessage">{last.message}</p><p className="note quiet">{plural(last.applied, 'change')}{skipped}</p></Panel>
+  if (isActive(job) || job?.state === 'failed' || !last || Date.now() / 1000 - last.at > 3600) return null  // an answer, not a diary
+  const skipped = last.skipped.length ? `${plural(last.skipped.length, 'other change')} couldn’t be made.` : ''
+  return <Panel proposal icon="suggest" title={last.changed ?? last.applied ? 'Edits applied' : 'Nothing changed'} actions={!!(last.changed ?? last.applied) && <Button disabled={!p.undo_steps} data-testid="undoChange" onClick={onUndo}>Undo</Button>}>
+    <p>“{last.instruction}”</p><p className="muted" data-testid="changeMessage">{last.message}</p>{skipped && <p className="note quiet">{skipped}</p>}</Panel>
 }
 
 /** "Tell SimpleCut what to change": the machine turns it into edits (engine/change.py). */

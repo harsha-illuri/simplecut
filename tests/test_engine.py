@@ -556,6 +556,44 @@ def test_a_film_that_makes_itself_stops_when_told_or_when_a_step_fails(lib):
     assert lib.project(p["id"])["has_plan"]
 
 
+def test_a_film_is_made_again_from_a_new_description(lib):
+    e, log = fake_workspace(lib, "Trip"), []
+    runner = Runner(lib, steps_that_write(lib, log), keep_awake=False)
+    c = client(lib, runner)
+    p = lib.create_project("Film", [e["id"]], "The dogs", 0, 0)
+    runner.make(p["id"])
+    runner.run_until_idle()
+    log.clear()
+    c.patch(f"/projects/{p['id']}", json={"brief": "The dogs and the lake"})
+    assert c.post(f"/projects/{p['id']}/make-again").json()["has_plan"], "the cut stays until the new one is made"
+    runner.run_until_idle()
+    assert [x for x in log if x in ("story", "plan")] == ["story", "plan"]
+    runner.project_job("story", p["id"])  # only a new story: the questions come first
+    runner.run_until_idle()
+    assert log[-1] == "story"
+    c.patch(f"/projects/{p['id']}", json={"brief": " "})
+    assert c.post(f"/projects/{p['id']}/make-again").status_code == 409
+
+
+def test_an_analysis_says_how_long_it_still_takes(lib, footage):
+    e = lib.create_event("Trip")
+    lib.add_sources(e["id"], [str(footage)])
+    seen = []
+
+    def describe(cfg, t, lb, o=None):
+        (lb.event_dir(e["id"]) / "media.jsonl").write_text(json.dumps({"duration": 60}) + "\n", encoding="utf-8")
+        for n in range(1, 7):
+            time.sleep(0.02)
+            logs.progress("describe", n, 6)
+            seen.append(runner.job(job["id"])["stages"][-1]["left"])
+        return {}
+    runner = Runner(lib, {**fake_stages([]), "describe": describe}, keep_awake=False)
+    job = runner.analyze(e["id"])
+    runner.run_until_idle()
+    assert seen[:3] == [None] * 3 and seen[3] > seen[4] > seen[5] == 0
+    assert any(k.startswith("describe:") for k in json.loads((lib.root / "pace.json").read_text(encoding="utf-8")))
+
+
 def test_api_projects(lib):
     e = fake_workspace(lib, "Trip")
     runner = Runner(lib, {k: (lambda cfg, t, lb, o=None: {}) for k in ("assemble", "story")}, keep_awake=False)

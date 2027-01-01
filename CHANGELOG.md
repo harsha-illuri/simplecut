@@ -3,6 +3,15 @@
 The section for a version becomes its release notes, and SimpleCut shows them when it finds that version. Write for people
 who use the app.
 
+## 0.3.1
+
+- **Change your mind about the film.** Edit what you wrote about it, and SimpleCut makes a new story and a new cut from it
+- **Asking for a change works better.** "Shorter campfire, more of the dog" keeps some of the campfire and adds the dog. What your
+  description leaves out stays out, unless you ask for it back. And SimpleCut tells you what really changed, clip by clip
+- **No more false alarms about must-haves.** One that's still in the film is no longer called missing. When you take one
+  out yourself, SimpleCut leaves it at that, and you can bring it back beside the storyboard. Press Leave it out on one you don't need
+- **Time left.** While SimpleCut goes through your footage, it says about how long that will take on your computer
+
 ## 0.3.0
 
 - **Full-screen titles.** Start a film or a chapter with a picture made for the occasion: snow around a cottage, balloons

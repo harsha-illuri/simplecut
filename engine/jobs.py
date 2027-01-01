@@ -32,6 +32,7 @@ from spike.config import Config
 from spike.system import MAC, WINDOWS, file_name, on_battery, replace_file, stay_awake
 
 from engine.library import Library, LibraryError
+from engine.pace import Pace
 
 ANALYZE_STAGES = ("ingest", "shots", "audio", "faces", "describe")
 ACTIVE = ("queued", "running", "paused")
@@ -48,7 +49,7 @@ StageFn = Callable[..., dict]
 JOB_KINDS = {
     "analyze": ("event", ANALYZE_STAGES),
     "copy": ("event", ("copy",)),  # runs beside the others (Runner.aside_loop), so a card can be put away soon
-    "story": ("project", ("assemble", "story")),
+    "story": ("project", ("assemble", "story")),  # with {"then": "plan"} the cut follows by itself
     "plan": ("project", ("assemble", "plan")),
     "render": ("project", ("previews", "render")),
     "previews": ("project", ("previews",)),
@@ -147,7 +148,8 @@ def stage_plan(cfg: Config, project: dict, lib: Library, options: dict | None = 
     run_plan(cfg, project["brief"] or project["title"], spec)
     lib.markers.sync(project["id"])
     auto = old.get("auto_color", lib.settings.get("film", "auto_color"))
-    marked = place_in_new_cut(d, spec, skips, auto_color=auto, recordings=old.get("recordings"))  # marked moments are always in
+    marked = place_in_new_cut(d, spec, skips, auto_color=auto, recordings=old.get("recordings"),
+                                must_skips=old.get("must_skips", []))  # marked moments are always in
     plan = lib.plan(project["id"])
     meta = plan["meta"]
     return {"clips": sum(len(c["slots"]) for c in plan["chapters"]), "chapters": len(plan["chapters"]),
@@ -168,7 +170,7 @@ def stage_change(cfg: Config, project: dict, lib: Library, options: dict | None 
     instruction = (options or {}).get("instruction", "").strip()
     if not instruction:
         raise StageError("say what to change")
-    return run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction)
+    return run_change(cfg, lib.project_dir(project["id"]), lib.project_spec(project["id"]), instruction, brief=project["brief"])
 
 
 def stage_title(cfg: Config, project: dict, lib: Library, options: dict | None = None) -> dict:
@@ -378,6 +380,7 @@ class Runner:
         self._stop_job: dict[int, str] = {}  # job id -> "paused" | "cancelled"
         self._current: dict | None = None
         self._last_write = 0.0
+        self._pace: Pace | None = None  # how long the analysis that's running still takes
         self._thread: threading.Thread | None = None
         self._aside: list[threading.Thread] = []
         self._quit = False
@@ -432,6 +435,16 @@ class Runner:
             except LibraryError:
                 self.lib.set_auto(project_id, False)
                 raise
+        return self.lib.project(project_id)
+
+    def make_again(self, project_id: str) -> dict:
+        """A new story and a new cut, after the description changed. Undo brings the cut there was back."""
+        p = self.lib.project(project_id)
+        if not p["has_plan"]:
+            return self.make(project_id)
+        if not p["brief"].strip():
+            raise LibraryError("say what the film is about first")
+        self.project_job("story", project_id, {"then": "plan"})
         return self.lib.project(project_id)
 
     def stop_making(self, project_id: str) -> dict:
@@ -826,6 +839,7 @@ class Runner:
         self.lib.x("update jobs set state = 'running', started = coalesce(started, ?), error = null where id = ?",
                    (time.time(), jid))
         self._current = job
+        self._pace = Pace(self.lib.root, cfg.run_dir, self._model(cfg)) if job["kind"] == "analyze" else None
         self._changed()
         logs.setup(cfg.run_dir, self.local_debug or self.lib.settings.get("debug_log"))
         logs.set_progress_hook(self._hook)
@@ -838,12 +852,15 @@ class Runner:
                 if self.must_wait(st["name"]):  # the AI is still downloading: let other work go first
                     state = "queued"
                     break
-                st.update(state="running", started=time.time(), done=None, total=None)
+                st.update(state="running", started=time.time(), done=None, total=None, since=None)
+                self._time_left(job)
                 self._save(force=True)
                 logs.info("job %d: %s", jid, st["name"])
                 with self._with_machine(cfg, st["name"]) as ready:
                     st["summary"] = self.stages[st["name"]](ready, target, self.lib, job["options"]) or {}
                 st.update(state="done", finished=time.time())
+                if self._pace:
+                    self._pace.learn(st)
                 self._save(force=True)
         except logs.Stopped:
             state = self._stop_job.get(jid, "paused")
@@ -872,6 +889,21 @@ class Runner:
         logs.info("job %d: %s", jid, state)
         return self.job(jid)
 
+    @staticmethod
+    def _model(cfg: Config) -> str:
+        try:
+            return cfg.endpoint(None).model
+        except Exception:  # no machine chosen yet: describing will say so
+            return ""
+
+    def _time_left(self, job: dict) -> None:
+        running = next((s for s in job["stages"] if s["state"] == "running"), None)
+        if self._pace and running is not None:
+            try:
+                running["left"] = self._pace.left(job["stages"])
+            except (OSError, ValueError, KeyError, TypeError):  # a guess is never worth stopping an analysis for
+                running["left"] = None
+
     def _mark_running(self, job: dict, to: str) -> None:
         for st in job["stages"]:
             if st["state"] == "running":
@@ -896,6 +928,8 @@ class Runner:
                     except (LibraryError, KeyError) as e:
                         logs.warn("a film couldn't go on by itself (%s)", type(e).__name__)
         try:
+            if job["kind"] == "story" and job["options"].get("then") == "plan":
+                self.project_job("plan", job["target"], {"auto": True})
             if job["kind"] == "plan" and self.lib.settings.get("film", "titles") and (self.lib.project_dir(job["target"]) / "plan.json").exists():
                 self.queue("title", job["target"], options={"chapter": 0, "index": 0})
             elif job["kind"] == "chapters" and painter.ready(d):
@@ -924,7 +958,10 @@ class Runner:
                 self._save(force=True)
             return
         if running is not None:
-            running.update(done=done, total=total, step=stage)
+            if not running.get("since") or running.get("step") != stage:  # what was done before counts for nothing: it was there already
+                running.update({"from": done, "since": time.time()})
+            running.update(done=done, total=total, step=stage, last=time.time())
+            self._time_left(job)
         self._save()
 
     def _save(self, force: bool = False) -> None:

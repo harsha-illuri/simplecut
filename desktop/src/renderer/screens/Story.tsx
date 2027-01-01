@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { Button, Checkbox, ChoiceCard, EmptyState, Icon, ListRow, MediaRow, Meter, More, OptionRows, Panel, Picture, ProgressRing, SegmentedControl, Status, TextArea, Notice } from '../components'
-import { errorText, fraction, isActive } from '../../shared/jobs'
+import { useEffect, useState } from 'react'
+import { Button, Checkbox, ChoiceCard, EmptyState, Icon, ListRow, MediaRow, Meter, More, OptionRows, Panel, Picture, ProgressRing, SegmentedControl, Sheet, Status, TextArea, Notice } from '../components'
+import { errorText, fraction, isActive, secondsLeft } from '../../shared/jobs'
 import type { Answer, Project, Question, Segment, Story } from '../../shared/types'
 import { act, frame, know, useData, useJob, useJobs, useProjectJob } from '../app/api'
 import { useSegments, useSummaries } from '../app/library'
+import { signal } from '../app/signal'
 import { go } from '../app/state'
-import { capital, chapterTitle, dayRange, plural, timecode } from '../app/words'
+import { capital, chapterTitle, dayRange, plural, timecode, timeLeft } from '../app/words'
 import { useMustHaves } from './Analyze'
 import { BRIEF_HELP } from './Home'
 import { useFilmEvents, usePlan, useTimeline } from './Project'
@@ -31,9 +32,30 @@ export function StoryPage({ project: p }: { project: Project }) {
   if (story === undefined) return null
   if (p.auto && !p.has_plan) return <Making project={p} />
   if (!story && !busy) return <Start project={p} />
-  if (!story) return <main className="page scroll"><EmptyState icon="story" title="Reading the footage…" action={<ProgressRing label="Reading the footage" value={30} size={28} />}>
+  if (!story || busy) return <main className="page scroll"><EmptyState icon="story" title="Reading the footage…" action={<ProgressRing label="Reading the footage" value={30} size={28} />}>
     SimpleCut proposes chapters, must-have moments and a balance from what it found, then asks a few short questions.</EmptyState></main>
   return <Questions project={p} story={story} />
+}
+
+/** Set by "Ask me questions first": the next story opens at its first question, even when there's a cut already. */
+const fromTheStart = signal(false)
+
+/** Other words for a film that has a story: then it's planned again. */
+function EditDescription({ project: p, onClose }: { project: Project; onClose: () => void }) {
+  const [brief, setBrief] = useState(p.brief), [busy, setBusy] = useState(false), words = brief.trim()
+  const jobs = [useProjectJob(p, 'story'), useProjectJob(p, 'plan'), useProjectJob(p, 'change')].some(isActive), ok = !!words && !busy && !jobs
+  const save = async (then: 'make-again' | 'story') => {
+    if (!ok) return
+    setBusy(true)
+    const done = (words === p.brief.trim() || await act('PATCH', `projects/${p.id}`, { brief: words })) && await act('POST', `projects/${p.id}/${then}`)
+    if (done) { fromTheStart.set(then === 'story'); onClose() } else setBusy(false)
+  }
+  const why = !words ? 'Say a few words about the film first' : jobs ? 'SimpleCut is still working on this film' : undefined
+  return <Sheet open title="What is this film about?" width={680} onClose={onClose}
+    actions={<><Button onClick={onClose}>Cancel</Button><span className="grow" /><Button disabled={!ok} title={why} data-testid="askAgain" onClick={() => save('story')}>Ask me questions first</Button><Button variant="primary" icon="suggest" disabled={!ok} title={why} data-testid="makeFilmAgain" onClick={() => save('make-again')}>Make the film again</Button></>}>
+    <TextArea label="What is this film about?" hideLabel value={brief} onChange={setBrief} rows={5} data-testid="editBrief" />
+    <p className="note quiet">SimpleCut plans a new story from these words. {p.has_plan ? 'The new cut takes the place of this one, with the changes you made to it. Undo brings it back.' : ''} The footage isn’t analyzed again, so this takes minutes.</p>
+  </Sheet>
 }
 
 /** No story yet: say what the film is about and SimpleCut makes it, or go through the questions first. */
@@ -52,20 +74,22 @@ function Start({ project: p }: { project: Project }) {
 function Making({ project: p }: { project: Project }) {
   const events = useFilmEvents(p), jobs = useJobs(), story = useProjectJob(p, 'story'), plan = useProjectJob(p, 'plan'), watching = jobs.find((j) => j.kind === 'analyze' && p.events.includes(j.target))
   const broken = events.find((e) => e.analysis === 'failed'), analysis = useJob(broken?.job), failed = broken ? analysis ?? null : [plan, story].find((j) => j?.state === 'failed')
-  const now = !p.events_ready ? 0 : !p.has_story ? 1 : 2, job = [watching, story, plan][now], share = isActive(job) ? Math.floor(fraction(job!) * 100) : 0
+  const now = !p.events_ready ? 0 : !p.has_story ? 1 : 2, job = [watching, story, plan][now], share = isActive(job) ? Math.floor(fraction(job!) * 100) : 0, left = now === 0 ? secondsLeft(watching) : null
   const waits = now === 0 && events.some((e) => e.analysis === 'scheduled'), paused = job?.state === 'paused'
   const steps = ['Watch the footage', 'Plan the story', 'Make the cut']
   return <main className="page scroll"><div className="making stack" data-testid="making"><h1 className="type-question">SimpleCut is making this film</h1>
-    <p className="quiet lead">{now === 0 ? 'Watching the footage takes the longest: minutes to hours, depending on your computer. You can close this film and do something else.' : 'This takes a few minutes. The cut opens here when it’s ready, and you can change all of it.'}</p>
+    <p className="quiet lead">{now === 0 ? `Watching the footage takes the longest: minutes to hours, depending on your computer.${watching?.state === 'running' && left === null ? ' The time left shows once it has watched a few shots.' : ''} You can close this film and do something else.` : 'This takes a few minutes. The cut opens here when it’s ready, and you can change all of it.'}</p>
     <Panel nested><p className="soft">{p.brief}</p></Panel>
-    <ol className="stack steps">{steps.map((s, i) => <li key={s} aria-current={i === now ? 'step' : undefined}><Status dot={i < now ? 'ready' : i === now && !failed ? 'working' : i === now ? 'attention' : 'idle'}>{s}{i === now && !failed ? waits ? ' · starts tonight' : paused ? ' · paused' : share ? ` · ${share}%` : '' : ''}</Status></li>)}</ol>
+    <ol className="stack steps">{steps.map((s, i) => <li key={s} aria-current={i === now ? 'step' : undefined}><Status dot={i < now ? 'ready' : i === now && !failed ? 'working' : i === now ? 'attention' : 'idle'}>{s}{i === now && !failed ? waits ? ' · starts tonight' : paused ? ' · paused' : share ? ` · ${share}%${left === null ? '' : ` · ${timeLeft(left)}`}` : '' : ''}</Status></li>)}</ol>
     {failed !== undefined && <Notice kind="error" actions={<Button size="sm" data-testid="makeAgain" onClick={() => act('POST', `projects/${p.id}/make`)}>Try again</Button>}>This step didn’t work out: {(failed && errorText(failed)) || 'unknown reason'}.</Notice>}
     <div className="row"><Button data-testid="stopMaking" onClick={() => act('DELETE', `projects/${p.id}/make`)}>Stop, I’ll choose myself</Button>
       {now === 0 && <Button variant="ghost" onClick={() => go({ page: 'analyze' })}>See what it’s watching</Button>}</div></div></main>
 }
 
 function Questions({ project: p, story }: { project: Project; story: Story }) {
-  const [step, setStep] = useState(p.has_plan || story.questions.every((q) => story.answers[q.id] !== undefined) ? story.questions.length : 0)
+  const [editing, setEditing] = useState(false), again = fromTheStart.use()
+  useEffect(() => { if (again) fromTheStart.set(false) }, [])
+  const [step, setStep] = useState(again ? 0 : p.has_plan || story.questions.every((q) => story.answers[q.id] !== undefined) ? story.questions.length : 0)
   const segments = useSegments(p.events), q = story.questions[step]
   const answer = async (answers: Record<string, Answer>) => {
     know(`projects/${p.id}/story`, { ...story, answers: { ...story.answers, ...answers } })  // shown at once; the engine's own answer follows
@@ -81,11 +105,12 @@ function Questions({ project: p, story }: { project: Project; story: Story }) {
         {q ? <>{open && <Button variant="ghost" title="Leave it to SimpleCut" onClick={() => setStep(step + 1)}>Skip</Button>}<Button variant="primary" data-testid="nextQuestion" onClick={next}>{step === n - 1 ? 'See the plan' : 'Next question'}</Button></> : <MakeCut project={p} story={story} />}</div>
     </Panel>
     <aside className="side"><Panel title="The film so far" className="side-scroll grow">
-      <Panel nested><p className="soft">{p.brief || p.title}</p></Panel>
+      <Panel nested><p className="soft" data-testid="storyBriefNow">{p.brief || p.title}</p><div><Button size="sm" icon="pencil" data-testid="editDescription" onClick={() => setEditing(true)}>Edit description</Button></div></Panel>
       <div role="listbox" aria-label="Your answers">{story.questions.map((x, i) => <ListRow key={x.id} selected={i === step} data-testid={`answer-${x.id}`} onClick={() => setStep(i)}><span className="answer-name quiet">{LABELS[x.id] ?? x.question}</span><span className="grow">{inWords(x, choiceOf(story, x))}</span></ListRow>)}
         <ListRow selected={!q} data-testid="answer-plan" onClick={() => setStep(n)}><span className="answer-name quiet">The plan</span><span className="grow">{plural(story.spec.chapters.length, 'chapter')}, {plural(story.spec.must_include.length, 'must-have')}</span></ListRow></div>
       <span className="grow" /><p className="note quiet">These become rules. If a first cut breaks one, SimpleCut fixes it before you see it.</p>
     </Panel></aside>
+    {editing && <EditDescription project={p} onClose={() => setEditing(false)} />}
   </main>
 }
 

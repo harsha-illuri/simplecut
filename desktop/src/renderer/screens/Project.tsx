@@ -1,13 +1,13 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppBar, Button, menuButton, type Stage } from '../components'
-import { isActive } from '../../shared/jobs'
-import type { FootageEvent, Job, Plan, Project, ProjectMusic, Timeline } from '../../shared/types'
+import { isActive, secondsLeft } from '../../shared/jobs'
+import type { FootageEvent, Plan, Project, ProjectMusic, Timeline } from '../../shared/types'
 import { act, useData, useEvents, useJobs, useProjectJob } from '../app/api'
 import { useFiles, useSummaries } from '../app/library'
 import { cutTimeline, go, type Page, place } from '../app/state'
 import { WorkButtons } from '../app/Work'
-import { dayRange, duration, here, minutes, plural, timecode } from '../app/words'
+import { dayRange, duration, here, minutes, plural, timecode, timeLeft } from '../app/words'
 import { AnalyzePage } from './Analyze'
 import { AudioPage } from './Audio'
 import { CutPage } from './Cut'
@@ -29,13 +29,6 @@ export const useFilmEvents = (project: Project): FootageEvent[] => { const all =
 export const usePlan = (project: Project): Plan | null | undefined => useData<Plan | null>(`projects/${project.id}/plan`)
 export const useTimeline = (project: Project): Timeline | null | undefined => useData<Timeline | null>(project.has_plan ? `projects/${project.id}/timeline` : null)
 export const useFilmMusic = (project: Project): ProjectMusic | undefined => useData<ProjectMusic>(`projects/${project.id}/music`)
-
-/** Roughly how long the last stage of an analysis still takes. */
-function timeLeft(job: Job | undefined): string | null {
-  const s = job?.stages.at(-1)
-  if (job?.state !== 'running' || s?.state !== 'running' || !s.started || !s.total || !s.done || s.done < 3) return null
-  return `About ${duration((Date.now() / 1000 - s.started) / s.done * (s.total - s.done))} left`
-}
 
 /** One film: its six pages, in the order the work goes. */
 export function ProjectWindow({ project: p }: { project: Project }) {
@@ -65,9 +58,9 @@ export function ProjectWindow({ project: p }: { project: Project }) {
   }, [])
   const making = useRef(false)  // a film that made itself opens its cut, unless the person went elsewhere meanwhile
   useEffect(() => { if (making.current && p.has_plan && place.get().page === 'story') go({ page: 'cut', clip: cutTimeline.get() }); making.current = !!p.auto && !p.has_plan }, [p.auto, p.has_plan])
-  const left = events.map((e) => timeLeft(jobs.find((j) => j.id === e.job))).find(Boolean)
+  const left = events.map((e) => secondsLeft(jobs.find((j) => j.id === e.job))).find((x) => x !== null)
   const [clipNote, setClipNote] = useState<string | null>(null)
-  const note = (inClip ? clipNote : null) ?? left ?? (timeline && page !== 'media' && page !== 'analyze' ? `${timecode(timeline.runtime_s)} · ${plural(timeline.clips.length, 'clip')}` : clips ? `${plural(clips, 'clip')} from ${plural(days, 'day')}` : undefined)
+  const note = (inClip ? clipNote : null) ?? (left === undefined ? null : timeLeft(left)) ?? (timeline && page !== 'media' && page !== 'analyze' ? `${timecode(timeline.runtime_s)} · ${plural(timeline.clips.length, 'clip')}` : clips ? `${plural(clips, 'clip')} from ${plural(days, 'day')}` : undefined)
   const stages = PAGES.map((x, i) => ({ ...x, mark: marks[x.id], title: `${x.label} (${here.key(String(i + 1))})` }))
   return <div className="project">
     <AppBar title={p.title} note={note} stages={stages} stage={page} onStage={(id) => go({ page: id as Page, clip: cutTimeline.get() })} onBack={back} backId="backToLibrary" backLabel={`${inClip ? 'Back to the storyboard' : 'Back to your films'} (${here.key('[')})`}>

@@ -165,7 +165,7 @@ test('a film', async () => {
   await id('page-cut').click(); await open('3-clip-menu', id('clip-T002.01'), page, [SIZES[0]], 'right')
   await id('clip-T001.01').dblclick(); await page.waitForTimeout(500); await look('3-clip')
   await id('moreLikeThis').click(); await expect(id('use-T001.02')).toBeVisible(); await look('3-clip-more')
-  await id('swap-0').click(); await expect(id('removeClip')).toBeEnabled(); await escape(); await expect(id('addMustHave-1')).toBeVisible(); await look('3-cut-notice')
+  await id('swap-0').click(); await expect(id('removeClip')).toBeEnabled(); await id('removeClip').click(); await expect(id('undo')).toBeEnabled(); await escape(); await expect(id('leftOut')).toBeVisible(); await look('3-cut-notice')
   await id('page-deliver').click(); await page.getByRole('radio', { name: '4K' }).click(); await page.getByText('Advanced').click(); await look('1-deliver-advanced'); await id('export').click(); await expect(id('exportDone')).toBeVisible({ timeout: 120_000 }); await look('1-deliver-done')
   await id('backToLibrary').click(); await look('02c-films-saved')
 })

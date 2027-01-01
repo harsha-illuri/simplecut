@@ -90,10 +90,11 @@ def test_remove_move_lock_and_must_haves(tmp_path):
     p = edit.apply(d, spec, {"op": "remove", "chapter": 1, "index": 0})
     assert [s for s, *_ in clips(p)[1]] == ["T003.01"]
     assert p["must_include_coverage"] == []  # its must-have went with it...
-    assert any("must-include item 1" in x for x in p["meta"]["problems"])  # ...and the cut says so
+    assert not any("must-include item 1" in x for x in p["meta"]["problems"])  # ...on purpose, so nobody is told it's missing
+    assert p["must_skips"] == ["the big wave"]
     p = edit.apply(d, spec, {"op": "add_must_have", "item": 1})
     assert [s for s, *_ in clips(p)[1]] == ["T002.01", "T003.01"]  # back, in shooting order
-    assert {"item": 1, "shot": "T002.01"} in p["must_include_coverage"]
+    assert {"item": 1, "shot": "T002.01"} in p["must_include_coverage"] and p["must_skips"] == []
     p = edit.apply(d, spec, {"op": "add_must_have", "item": 2})  # T003.02 is free: day 2 -> Beach
     assert "T003.02" in [s for s, *_ in clips(p)[1]]
 
@@ -153,15 +154,16 @@ def test_candidates_prefer_the_same_day_and_skip_used_footage(tmp_path):
 
 
 class StubModel:
-    """Answers the change box with a fixed reply and keeps the prompt."""
+    """Answers the change box with fixed replies, one after another, and keeps the prompts."""
 
-    def __init__(self, data):
-        self.data, self.messages = data, None
+    def __init__(self, *data):
+        self.data, self.asked, self.messages = list(data), [], None
 
     def chat_json(self, messages, schema, **kw):
         from types import SimpleNamespace
         self.messages = messages
-        return SimpleNamespace(data=self.data)
+        self.asked.append(messages)
+        return SimpleNamespace(data=self.data.pop(0) if len(self.data) > 1 else self.data[0])
 
 
 def test_change_box_applies_the_models_edits(tmp_path):
@@ -170,14 +172,16 @@ def test_change_box_applies_the_models_edits(tmp_path):
     d, spec = workspace(tmp_path)
     model = StubModel({"message": "Moved the reef to the end and dropped the wave.",
                        "ops": [{"op": "move", "chapter": 1, "index": 0, "to_index": 5},
-                               {"op": "replace", "chapter": 1, "index": 0, "shot": "T001.01"}]})
+                               {"op": "replace", "chapter": 1, "index": 0, "shot": "T001.01"}]},
+                      {"message": "I can't", "ops": []})
     out = run_change(Config(), d, spec, "end on the reef", model=model)
     assert out == {"ops": 2, "applied": 1, "skipped": 1}
-    prompt = model.messages[1]["content"]
+    assert "These didn't work:\n- replace: that footage is already in Arrival" in model.asked[1][1]["content"]
+    prompt = model.asked[0][1]["content"]
     assert "Chapter 1: Beach" in prompt and "T002.02" in prompt and "end on the reef" in prompt
     assert "2. the reef (shots T003.02, T002.02) (MISSING)" in prompt
     rec = json.loads((d / "change.json").read_text(encoding="utf-8"))
-    assert rec["message"].startswith("Moved") and rec["skipped"] == ["replace: that footage is already in Arrival"]
+    assert rec["message"] == "Clips changed places." and rec["skipped"] == ["replace: that footage is already in Arrival"]
     assert [s["shot"] for s in json.loads((d / "plan.json").read_text(encoding="utf-8"))["chapters"][1]["slots"]] == ["T003.01", "T002.01"]
     assert edit.undo_steps(d) == 1
 
@@ -224,7 +228,7 @@ def test_trim_limits_and_reaching_into_earlier_footage(tmp_path):
     p = edit.apply(d, spec, {"op": "trim", "chapter": 1, "index": 0, "in": 11, "out": 14})
     s = p["chapters"][1]["slots"][0]
     assert (s["shot"], s["in"], s["out"]) == ("T002.02", 1.0, 4.0)
-    assert p["must_include_coverage"] == [{"item": 1, "shot": "T002.02"}]
+    assert p["must_include_coverage"] == [{"item": 1, "shot": "T002.02"}, {"item": 2, "shot": "T002.02"}]  # it shows the reef too
 
     # a swap is a new clip: it snaps to the beat again
     p = edit.apply(d, spec, {"op": "replace", "chapter": 1, "index": 1, "shot": "T003.02"})
@@ -242,3 +246,97 @@ def test_trimmed_clips_keep_their_edges_on_beats():
     assert not clips[1].snapped and (clips[1].take_in, clips[1].take_out) == (10, 13)
     end_b = clips[0].length + clips[1].length
     assert clips[2].snapped and any(abs(end_b + clips[2].length - b) < 0.04 for b in beats)
+
+
+def chapter_shots(plan, i):
+    return [s["shot"] for s in plan["chapters"][i]["slots"]]
+
+
+def test_a_must_have_swapped_for_the_same_moment_is_not_missing(tmp_path):
+    d, spec = workspace(tmp_path)
+    spec.must_include = ["the big wave (shots T002.01)"]
+    p, _ = edit.apply_many(d, spec, [{"op": "replace", "chapter": 1, "index": 0, "shot": "T002.02"}])
+    assert p["must_include_coverage"] == [{"item": 1, "shot": "T002.02"}]  # the next ten seconds of the same recording
+    p, _ = edit.apply_many(d, spec, [{"op": "replace", "chapter": 1, "index": 0, "shot": "T003.02"}])
+    assert any("must-include item 1" in x for x in p["meta"]["problems"])  # the AI lost it, and nobody asked for that
+    p = edit.apply(d, spec, {"op": "skip_must_have", "item": 1})
+    assert not any("must-include" in x for x in p["meta"]["problems"])
+    with pytest.raises(EditError, match="not in the story"):
+        edit.apply(d, spec, {"op": "skip_must_have", "item": 9})
+
+
+def test_what_someone_left_out_stays_left_out_in_the_next_cut(tmp_path):
+    d, spec = workspace(tmp_path)
+    p = edit.apply(d, spec, {"op": "remove", "chapter": 1, "index": 0})
+    edit.place_in_new_cut(d, spec, [], must_skips=[*p["must_skips"], "gone from the story"])
+    p = json.loads((d / "plan.json").read_text(encoding="utf-8"))
+    assert p["must_skips"] == ["the big wave"] and not any("must-include item 1" in x for x in p["meta"]["problems"])
+
+
+def test_an_unused_shot_can_be_added_where_it_belongs(tmp_path):
+    d, spec = workspace(tmp_path)
+    p = edit.apply(d, spec, {"op": "add", "chapter": 1, "shot": "T002.02"})
+    assert chapter_shots(p, 1) == ["T002.01", "T002.02", "T003.01"]
+    p = edit.apply(d, spec, {"op": "add", "chapter": 1, "shot": "T003.02", "index": 0})
+    assert chapter_shots(p, 1)[0] == "T003.02"
+    with pytest.raises(EditError, match="already in"):
+        edit.apply(d, spec, {"op": "add", "chapter": 0, "shot": "T003.02"})
+
+
+def leave_out(d, shots, what="surfing"):
+    (d / "wishes.json").write_text(json.dumps({"wishes": {"leave_out": {"what": [what], "shots": shots}}}), encoding="utf-8")
+
+
+def test_a_change_never_brings_back_what_the_description_leaves_out(tmp_path):
+    from engine.change import run_change
+    from spike.config import Config
+    d, spec = workspace(tmp_path)
+    spec.must_include = []
+    leave_out(d, ["T002.02"])
+    p = edit.apply(d, spec, {"op": "length", "chapter": 1, "seconds": 20})
+    assert "T003.02" in chapter_shots(p, 1) and "T002.02" not in chapter_shots(p, 1)
+    assert "T002.02" not in [c["shot"] for c in edit.candidates(d, spec, 1, 0)]
+    before = (d / "plan.json").read_text(encoding="utf-8")
+    model = StubModel({"message": "Added the surfer.", "ops": [{"op": "add", "chapter": 1, "shot": "T002.02"}]}, {"message": "", "ops": []})
+    run_change(Config(), d, spec, "a longer beach", model=model, brief="Our week. Leave out the surfing.")
+    asked = model.asked[0][1]["content"]
+    assert "T002.02" not in asked.split("Unused good shots:")[1].split("Must-haves:")[0] and "Leave out the surfing" in asked
+    assert (d / "plan.json").read_text(encoding="utf-8") == before
+    assert json.loads((d / "change.json").read_text(encoding="utf-8"))["message"] == "Nothing changed."
+    # unless that's what they ask for
+    model = StubModel({"message": "", "ops": [{"op": "add", "chapter": 1, "shot": "T002.02"}]})
+    run_change(Config(), d, spec, "put the surfer back", model=model)
+    assert "They changed their mind" in model.asked[0][1]["content"] and "changed their mind" not in asked
+    assert "T002.02" in chapter_shots(json.loads((d / "plan.json").read_text(encoding="utf-8")), 1)
+
+
+def test_people_are_told_what_changed_not_what_the_ai_says(tmp_path):
+    from engine.change import run_change
+    from spike.config import Config
+    d, spec = workspace(tmp_path)
+    told = lambda: json.loads((d / "change.json").read_text(encoding="utf-8"))
+    model = StubModel({"message": "Made the arrival shorter and added lots of reef.",
+                       "ops": [{"op": "trim", "chapter": 0, "index": 0, "in": 1, "out": 4}, {"op": "add", "chapter": 5, "shot": "T002.02"}]},
+                      {"message": "", "ops": [{"op": "add", "chapter": 1, "shot": "T002.02"}]})
+    assert run_change(Config(), d, spec, "shorter arrival, more reef", model=model) == {"ops": 3, "applied": 2, "skipped": 0}
+    assert "“Arrival” is 1 s shorter." in told()["message"] and "1 clip was added: “shot T002.02”." in told()["message"] and "lots" not in told()["message"]
+    assert edit.undo_steps(d) == 1  # both tries are one step
+    run_change(Config(), d, spec, "add a whale", model=StubModel({"message": "There is no whale in your footage.", "ops": []}))
+    assert told()["message"] == "Nothing changed. There is no whale in your footage." and told()["changed"] is False
+
+
+def test_shorter_is_not_gone(tmp_path):
+    from engine.change import still_there
+    d, spec = workspace(tmp_path)
+    cat = [json.loads(x) for x in (d / "catalog.jsonl").read_text(encoding="utf-8").splitlines()]
+    says = {"T002.01": "A campfire burning at night", "T003.01": "A dog by the campfire", "T001.01": "A dog in a campervan"}
+    for r in cat:
+        r["desc"]["summary"] = says.get(r["id"], "The sea")
+    (d / "catalog.jsonl").write_text("".join(json.dumps(r) + "\n" for r in cat), encoding="utf-8")
+    cut = edit.Cut.load(d, spec)
+    gone = lambda i: {"op": "remove", "chapter": 1, "index": i}
+    made = lambda ops, asked: [(o["op"], o.get("out")) for o in still_there(ops, asked, cut)]
+    assert made([gone(0)], "Shorter campfire, more of the dogs") == [("remove", None)]  # another clip still shows it
+    assert made([gone(0), gone(1)], "Shorter campfire, more of the dogs") == [("trim", 3.0), ("remove", None)]
+    assert made([gone(0), gone(1), {"op": "replace", "chapter": 1, "index": 0, "shot": "T002.02"}], "Less campfire") == [("trim", 3.0), ("remove", None)]
+    assert made([gone(0), gone(1)], "Remove the campfire and make the van shorter") == [("remove", None)] * 2

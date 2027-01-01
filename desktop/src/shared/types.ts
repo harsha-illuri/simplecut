@@ -9,7 +9,7 @@ export interface EventSummary {
   strong?: number; unusable?: number; per_day?: Record<string, number>; used_by?: { id: string; title: string }[]; poster?: Poster | null; people?: string[]; new_people?: number
 }
 
-export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null; step?: string }
+export interface Stage { name: string; state: 'pending' | 'running' | 'done' | 'failed'; done: number | null; total: number | null; started: number | null; finished: number | null; summary: Record<string, unknown> | null; step?: string; /** Seconds until the whole analysis is done; null when nobody can know yet. */ left?: number | null }
 export interface Job { id: number; kind: string; target: string; state: 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; not_before: number; created: number; started: number | null; finished: number | null; stages: Stage[]; error: string | null; options?: { models?: string[]; /** Part of a film that makes itself. */ auto?: boolean } }
 
 export interface Segment {
@@ -55,12 +55,12 @@ export interface ChapterOffers { cards: { chapter: number; text: string; paint?:
 export interface TitleOffers { chapter: number; index: number; at: number; titles: TitleOffer[] }
 /** What a whole recording was given: its clips have it unless they were changed on their own. */
 export interface RecordingEdits { color?: ClipColor; frame?: Framing }
-export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
+export interface Plan { title: string; auto_color?: boolean; recordings?: Record<string, RecordingEdits>; must_include_coverage?: { item: number; shot: string }[]; /** Must-haves left out on purpose, by name. */ must_skips?: string[]; chapters: { name: string; slots: PlanClip[] }[]; meta: { runtime_s: number; places_share: number; people_share: number; problems: string[] } }
 export interface TimelineClip { chapter: number; index: number; shot: string; take: string; in: number; out: number; take_in: number; take_out: number; start: number; length: number; snapped: boolean; trimmed: boolean; min_in: number; max_out: number; speed: number; steady?: { path: string; from: number } | null; opening?: { start: number; length: number; path: string } | null }
 export interface Timeline { clips: TimelineClip[]; beats: number[]; runtime_s: number }
 export interface Take { id: string; proxy: string; duration: number; event?: string; event_take?: string }
 export interface Candidate { shot: string; in: number; out: number; summary: string; brief_fit: number; take?: string; take_in?: number }
-export interface ChangeRecord { instruction: string; message: string; applied: number; skipped: string[]; at: number }
+export interface ChangeRecord { instruction: string; message: string; applied: number; /** Whether the cut is any different. */ changed?: boolean; skipped: string[]; at: number }
 
 export type Edit =
   | { op: 'swap'; chapter: number; index: number; alternate: number }
@@ -71,6 +71,7 @@ export type Edit =
   | { op: 'move'; chapter: number; index: number; to_index: number; to_chapter?: number }
   | { op: 'length'; chapter: number; seconds: number }
   | { op: 'add_must_have'; item: number }
+  | { op: 'skip_must_have'; item: number }
   | { op: 'color'; chapter: number; index: number; values?: Partial<ClipColor>; reset?: boolean }
   | { op: 'auto_color'; chapter?: number; index?: number; on: boolean }
   | { op: 'copy_color'; chapter: number; index: number; to: 'recording' | 'chapter' | 'film' }

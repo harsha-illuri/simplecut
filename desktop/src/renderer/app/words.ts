@@ -17,6 +17,14 @@ export function minutes(m: number): string {
 }
 export const duration = (seconds: number): string => seconds < 60 ? 'under a minute' : minutes(seconds / 60)
 
+/** "About 5 min left", "About 1½ hours left": no more exact than anyone can be. */
+export function timeLeft(seconds: number): string {
+  const m = seconds / 60, hours = Math.round(m / 30) / 2
+  if (m < 1.5) return 'About a minute left'
+  if (m < 55) return `About ${m < 10 ? Math.round(m) : Math.round(m / 5) * 5} min left`
+  return `About ${hours <= 1 ? 'an hour' : `${Math.floor(hours)}${hours % 1 ? '½' : ''} hours`} left`
+}
+
 // Dates from the engine carry the camera's own clock. They are shown as the camera showed them, wherever this
 // computer is now: read as if they were GMT, written in GMT.
 const wall = (iso: string): Date | null => {

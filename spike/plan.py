@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import time
 import tomllib
 from collections import defaultdict
@@ -449,11 +450,21 @@ def validate(plan: dict, catalog: dict[str, dict], spec: Spec) -> Check:
     for c in plan.get("must_include_coverage", []):
         if c["shot"] not in used:
             bad("coverage", f"must-include {c['item']} names shot {c['shot']}, which is not in the plan")
-    for i in range(1, len(spec.must_include) + 1):
-        if i not in covered_items:
+    for i, text in enumerate(spec.must_include, 1):
+        if i not in covered_items and must_name(text) not in plan.get("must_skips", []):
             bad("must_include", f"must-include item {i} is not covered by any slot")
 
     return Check(problems, dict(kinds), runtime, share, people / runtime if runtime else 0.0)
+
+
+def must_name(text: str) -> str:
+    """A must-have without its list of shots: "the cake (shots T001.02)" -> "the cake"."""
+    return text.split(" (shot")[0].strip()
+
+
+def must_shots(text: str) -> list[str]:
+    m = re.search(r"\(shots? ([^)]*)\)", text)
+    return [s.strip() for s in m.group(1).split(",")] if m else []
 
 
 # --- planners -------------------------------------------------------------------
