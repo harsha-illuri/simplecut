@@ -24,8 +24,8 @@ TIMEOUT_S = 2.0
 LOAD_S = 300.0  # a big model from a slow disk
 ROOM = 65536  # tokens, as for the built-in AI: planning a long film sends a list of all its shots
 # What we know works, first what to suggest, and the least it may weigh on disk in GB: the small ones of a family miss too
-# much. Qwen3.5 9B comes first: it's good enough for most films, in half the time. A bigger one is offered beside it.
-GOOD = (("qwen-?3\\.5[:-]9b", 5), ("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4", 7))
+# much, and Gemma's (e4b) weigh as much as its larger ones. Qwen3.5 9B comes first: it's good enough for most films, in half the time. A bigger one is offered beside it.
+GOOD = (("qwen-?3\\.5[:-]9b", 5), ("qwen-?3\\.6", 5), ("qwen-?3\\.[5-9]", 5), ("qwen-?[4-9]", 5), ("qwen-?3-?vl", 4.5), ("gemma-?4(?![:-]e\\d)", 7))
 MOST = 0.75  # of the computer's memory, for the model itself
 APPS = {
     "ollama": {"name": "Ollama", "url": "http://127.0.0.1:11434"},
