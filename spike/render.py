@@ -29,7 +29,7 @@ from spike import ff, links, logs, moments as mo
 from spike.audio import load_audio
 from spike.config import Config, load_config
 from spike.files import read_text, write_text
-from spike.ingest import MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
+from spike.ingest import TV, MediaFile, Take, encoder_args, filter_path, load_takes, lut_filter, lut_for, tonemap_filter
 from spike.shots import load_segments
 from spike.system import MAC, replace_file
 
@@ -38,7 +38,6 @@ FPS = 30
 # ffmpeg picks DXVA2, which now and then never finished, and on Linux it fails when an AI has the card's memory.
 DECODE = ["-hwaccel", "auto"] if MAC else []
 AT_ONCE = 3  # clips cut at the same time: keeps the video chip busy; more gains little
-TV = "out_range=tv:out_color_matrix=bt709"  # older videos use other color numbers: convert, as ingest's proxies do
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 MIN_CLIP_S = 1.0
 OPENING_SHIFT_S = 0.6  # an opening title ends on a beat this near its length

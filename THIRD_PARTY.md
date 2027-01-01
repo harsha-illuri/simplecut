@@ -2,7 +2,8 @@
 
 SimpleCut itself is under [GPL-3.0](LICENSE). It stands on the work below. Inside the app, full license texts are in
 `SimpleCut.app/Contents/Resources/licenses`, `…/Resources/engine/licenses`, and beside each Python library. On Windows they're in
-`resources\licenses` and `resources\engine\licenses`, in the folder SimpleCut is installed in.
+`resources\licenses` and `resources\engine\licenses`, in the folder SimpleCut is installed in. On Linux nothing is packed:
+`install.sh` downloads each part from its maker, with its license, and uses your system's own FFmpeg.
 
 ## Inside the app
 
@@ -48,6 +49,8 @@ them. The Windows FFmpeg is made from [this commit](https://github.com/FFmpeg/FF
 | Whisper small, for speech | huggingface.co/Systran | MIT |
 | Beat This model | cloud.cp.jku.at | MIT |
 | PyTorch for NVIDIA cards, on Windows | download.pytorch.org | BSD-3-Clause; NVIDIA's CUDA license |
+| On Linux, by `install.sh`: [uv](https://github.com/astral-sh/uv), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) | github.com, nodejs.org, npmjs.com | MIT or Apache-2.0, MIT, MIT |
+| On Linux, by `install.sh`: PyTorch, with NVIDIA's CUDA libraries for an NVIDIA card | pypi.org or download.pytorch.org | BSD-3-Clause; NVIDIA's CUDA license |
 
 ## Pictures
 

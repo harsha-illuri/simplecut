@@ -59,3 +59,42 @@ jobs:
         working-directory: desktop
       - run: pnpm run dist
         working-directory: desktop
+  linux-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { UV_MANAGED_PYTHON: 1 }  # as install.sh: Ubuntu's own 3.12 is older
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: shellcheck install.sh
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: uv sync --frozen --extra ml --extra audio
+      - run: uv run --frozen pytest -q
+  linux-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { UV_MANAGED_PYTHON: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { package_json_file: desktop/package.json }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26, cache: pnpm, cache-dependency-path: desktop/pnpm-lock.yaml }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0  # Ubuntu lets only known programs make a sandbox (install.sh)
+      - run: uv sync --frozen --extra ml --extra audio
+      - run: pnpm install --frozen-lockfile && node node_modules/electron/install.js
+        working-directory: desktop
+      - run: pnpm build && xvfb-run -a pnpm exec playwright test app design jobs
+        working-directory: desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: linux-test-results, path: desktop/test-results }
+  linux-install:  # what README tells people to run, from this copy of the source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libvulkan1 libgomp1 libatomic1
+      - run: bash install.sh --from . && bash install.sh --from . && bash install.sh --uninstall

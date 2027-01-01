@@ -514,6 +514,7 @@ def lut_filter(path: str | Path) -> str:
 CARD_AT_ONCE = 3  # previews made at the same time on the card; more gains little
 CARD_BYTES = 1_600_000_000  # of the card's memory for one: 1.3 GB for 4K, and a little to spare
 CARD_STARTS_S = 3.0  # until one has taken its memory
+TV = "out_range=tv:out_color_matrix=bt709"  # older videos use other color numbers: convert. ffmpeg before 7 doesn't by itself
 TURN = {90: "transpose=cclock", 180: "hflip,vflip", 270: "transpose=clock"}
 
 
@@ -575,7 +576,7 @@ def make_proxy(take: Take, files: dict[str, MediaFile], root: Path, out: Path, c
         if lut:
             f.append(lut_filter(lut))
         f += [
-            f"scale={size}",
+            f"scale={size}:{TV}",
             "setsar=1", f"fps={fps}", "format=yuv420p",
         ]
         chains.append(f"[{i}:v]{','.join(f)}[v{i}]")

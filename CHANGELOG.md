@@ -11,6 +11,8 @@ who use the app.
 - **No more false alarms about must-haves.** One that's still in the film is no longer called missing. When you take one
   out yourself, SimpleCut leaves it at that, and you can bring it back beside the storyboard. Press Leave it out on one you don't need
 - **Time left.** While SimpleCut goes through your footage, it says about how long that will take on your computer
+- **SimpleCut for Linux.** One command installs it, updates it and removes it. It uses your graphics card, and finds Ollama and
+  LM Studio. It's new, and has only been tested on one PC with an NVIDIA card
 
 ## 0.3.0
 
