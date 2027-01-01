@@ -110,6 +110,8 @@ def test_the_graphics_card_makes_the_same_previews(media, ingested, tmp_path, lu
 
 
 def test_the_processor_makes_what_the_card_cannot(monkeypatch, capsys):
+    from types import SimpleNamespace
+
     from spike.config import Config
     from types import SimpleNamespace
     asked, fails = [], {}
@@ -139,6 +141,8 @@ def test_the_processor_makes_what_the_card_cannot(monkeypatch, capsys):
 
 
 def test_without_a_working_card_the_processor_makes_previews(monkeypatch):
+    from types import SimpleNamespace
+
     from spike.config import Config
     asked = []
 
@@ -275,6 +279,8 @@ def test_sony_metadata_is_read(tmp_path):
 
 
 def test_lut_only_for_log_clips_and_cache_kept_for_others():
+    from types import SimpleNamespace
+
     from spike.config import Config
     from spike.ingest import lut_for, proxy_settings
 
