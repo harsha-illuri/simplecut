@@ -79,7 +79,8 @@ curl -fsSL https://raw.githubusercontent.com/harsha-illuri/simplecut/main/instal
 
 It downloads SimpleCut and builds it on your computer, which takes a few minutes. Then open SimpleCut from your menu. If
 something is missing, such as ffmpeg, it tells you the command for Arch, Debian, Ubuntu or Fedora, and asks before it runs it.
-It needs about 750 MB of downloads, or 3.5 GB with an NVIDIA card, for a much faster analysis.
+It downloads about 750 MB and takes up to 5 GB of space. With an NVIDIA card it's 3.5 GB and up to 13 GB, for a much faster
+analysis.
 
 To read the script before you run it:
 
